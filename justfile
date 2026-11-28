@@ -66,6 +66,8 @@ prove:
         '"range-insert", "{{emulator_release}}/examples/raw_vec",' \
         '"reject-range-insert", "{{linked}}/negative/range-insert.elf",' \
         '"reject-range-insert", "{{linked}}/negative/range-insert-call.elf",' \
+        '"reject-range-insert-callee", "{{emulator_release}}/examples/raw_vec",' \
+        '"reject-range-insert-callee", "{{firmware_release}}/examples/raw_vec",' \
         '"reject-range-insert-shim", "{{linked}}/negative/range-insert-shim.elf",' \
         '"uncompressed", "{{emulator_release}}/examples/raw_vec",' \
         '"reject-popcount", "{{linked}}/negative/popcount.elf",' \

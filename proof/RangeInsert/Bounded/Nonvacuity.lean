@@ -33,7 +33,7 @@ private theorem upperLength : (SortedMap.Search.instructions .upper).length = 13
 private theorem helperLength : DeleteTable.instructions.length = 120 := rfl
 private theorem entryLength : InsertTable.instructions.length = 116 := rfl
 
-private def image : Model.Image where
+private def image (cached : Word) : Model.Image where
   word index :=
     if index < 0x448 then Model.tableWord 0x427 RawVec.PairInsert.instructions index
     else if index < 0x466 then Model.tableWord 0x448 RawVec.instructions index
@@ -44,7 +44,7 @@ private def image : Model.Image where
     else if index < 0x500 then Model.tableWord 0x4f3 (SortedMap.Search.instructions .upper) index
     else if index < 0x578 then Model.tableWord 0x500 DeleteTable.instructions index
     else if index < 0x5ec then Model.tableWord 0x578 InsertTable.instructions index
-    else if index = 0x940 then some 15
+    else if index = 0x940 then some cached
     else if index = 0x941 then some 0
     else none
   keys := List.range' 0x109c (0x17b0 - 0x109c) ++ List.range' 0x2500 8
@@ -55,29 +55,29 @@ private def entries (index : Nat) : Pair :=
   | 1 => ⟨12, 16⟩
   | _ => ⟨20, 23⟩
 
-private def call (start stop : Word) : Nonempty.Call := ⟨0x3000, 3, 0x4000, entries, start, stop⟩
-private def contents (capacity : Word) : Model.Contents Pair := ⟨3, capacity, entries⟩
+private def call (length start stop : Word) : Nonempty.Call := ⟨0x3000, length, 0x4000, entries, start, stop⟩
+private def contents (length capacity : Word) : Model.Contents Pair := ⟨length, capacity, entries⟩
 
 private def initial (start stop room : Word) : Empty.Snapshot :=
   { ra := Model.returnTo, sp := stackTop, s0 := 17, s1 := 18, s2 := 19, s3 := 20, s4 := 21, s5 := 22,
     a0 := 0x3000, a1 := 0x2500, a2 := start, a3 := stop, a4 := 0x6000, a5 := room }
 
-/-- The witnessed capacities: a map allocation of three or four entries and
-up to three scratch words, including none. -/
-structure Sizes (capacity room : Word) : Prop where
-  atLeast : 3 ≤ capacity.toNat
+/-- The witnessed sizes: a map allocation of up to four entries holding
+`length` of them, and up to three scratch words, including none. -/
+structure Sizes (length capacity room : Word) : Prop where
+  atLeast : length.toNat ≤ capacity.toNat
   atMost : capacity.toNat ≤ 4
   scratch : room.toNat ≤ 3
 
-private def machine (start stop capacity room : Word) : Machine :=
-  sync base (Model.frame image (contents capacity)) (initial start stop room)
+private def machine (cached length start stop capacity room : Word) : Machine :=
+  sync base (Model.frame (image cached) (contents length capacity)) (initial start stop room)
 
-private theorem modeled (start stop capacity room : Word) :
-    Model.Modeled image (contents capacity) (machine start stop capacity room) :=
+private theorem modeled (cached length start stop capacity room : Word) :
+    Model.Modeled (image cached) (contents length capacity) (machine cached length start stop capacity room) :=
   Model.syncModeled _ base _
 
-private theorem modelCode {capacity : Word} {machine : Machine}
-    (modeled : Model.Modeled image (contents capacity) machine) :
+private theorem modelCode {cached length capacity : Word} {machine : Machine}
+    (modeled : Model.Modeled (image cached) (contents length capacity) machine) :
     CodeImages base machine := by
   have entry := Model.tableImage modeled InsertTable.instructions (0x15e0#32) 0x15e0
     rfl (by decide) (by decide) (by
@@ -225,7 +225,8 @@ private theorem modelCode {capacity : Word} {machine : Machine}
       exact Model.tableWordAt _ _ inside)
   exact ⟨entry, helper, upper, lower, mapInsert, mapRemove, scratchInsert, pairInsert, pairRemove⟩
 
-private theorem dataFree (index : Nat) (above : 0xc00 ≤ index) : image.word index = none := by
+private theorem dataFree (cached : Word) (index : Nat) (above : 0xc00 ≤ index) :
+    (image cached).word index = none := by
   have lt (limit : Nat) (bound : limit < 0xc00) : ¬ index < limit := by omega
   have neq (limit : Nat) (bound : limit < 0xc00) : index ≠ limit := by omega
   unfold image
@@ -235,13 +236,13 @@ private theorem dataFree (index : Nat) (above : 0xc00 ≤ index) : image.word in
     if_neg (lt 0x500 (by decide)), if_neg (lt 0x578 (by decide)),
     if_neg (lt 0x5ec (by decide)), if_neg (neq 0x940 (by decide)), if_neg (neq 0x941 (by decide))]
 
-private theorem cacheWord {capacity : Word} {machine : Machine}
-    (modeled : Model.Modeled image (contents capacity) machine)
+private theorem cacheWord {cached length capacity : Word} {machine : Machine}
+    (modeled : Model.Modeled (image cached) (contents length capacity) machine)
     (address : Nat) (value : Word) (low : 0x2500 ≤ address) (high : address + 4 ≤ 0x2508)
-    (aligned : address % 4 = 0) (choice : image.word (address / 4) = some value) :
+    (aligned : address % 4 = 0) (choice : (image cached).word (address / 4) = some value) :
     WordAt machine.mem address value := by
   rw [modeled.mem]
-  have word := wordMemoryWord (Model.keys image (contents capacity)) (Model.contents image (contents capacity))
+  have word := wordMemoryWord (Model.keys (image cached) (contents length capacity)) (Model.contents (image cached) (contents length capacity))
     address aligned (by
       intro byte within
       simp only [Model.keys, image, List.mem_append, List.mem_range'_1]
@@ -249,11 +250,12 @@ private theorem cacheWord {capacity : Word} {machine : Machine}
   rw [Model.contents, choice, Option.getD_some] at word
   exact word
 
-private theorem mapStorage (start stop capacity room : Word) (sizes : Sizes capacity room) :
-    MapStorage (machine start stop capacity room) (call start stop) capacity := by
-  have modeled := modeled start stop capacity room
-  have header := Model.modelRemoveHeader (index := 0) modeled dataFree
-  have buffer := Model.modelRemoveBuffer (index := 0) modeled dataFree (codeBytes := 0) (by decide) (by decide)
+private theorem mapStorage (cached length start stop capacity room : Word) (sizes : Sizes length capacity room) :
+    MapStorage (machine cached length start stop capacity room) (call length start stop) capacity := by
+  have modeled := modeled cached length start stop capacity room
+  have header := Model.modelRemoveHeader (index := 0) modeled (dataFree cached)
+  have buffer := Model.modelRemoveBuffer (index := 0) modeled (dataFree cached) (codeBytes := 0) (by decide)
+    (by rw [pairBytes]; have := sizes.atLeast; have := sizes.atMost; omega)
   have atMost := sizes.atMost
   refine ⟨by exact of_decide_eq_true rfl, ?_, by exact of_decide_eq_true rfl, ?_, ?_, buffer.lengthWritable,
     buffer.dataWord, header.lengthWord, header.capacityWord, buffer.live, ?_, ?_⟩
@@ -261,7 +263,7 @@ private theorem mapStorage (start stop capacity room : Word) (sizes : Sizes capa
     omega
   · exact sizes.atLeast
   · intro offset member
-    change Readable (machine start stop capacity room) (0x3000#32 + offset)
+    change Readable (machine cached length start stop capacity room) (0x3000#32 + offset)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl <;> exact Model.readable modeled (by decide) (by decide)
   · intro index inside
@@ -275,8 +277,8 @@ private theorem mapStorage (start stop capacity room : Word) (sizes : Sizes capa
       omega
     exact Model.elementWritable modeled small
 
-private theorem scratchStorage (start stop capacity room : Word) (sizes : Sizes capacity room) :
-    ScratchStorage (machine start stop capacity room) ⟨0x6000, room⟩ := by
+private theorem scratchStorage (cached length start stop capacity room : Word) (sizes : Sizes length capacity room) :
+    ScratchStorage (machine cached length start stop capacity room) ⟨0x6000, room⟩ := by
   let scratch : DeleteExtra.Scratch := ⟨0x6000, room⟩
   have bound := sizes.scratch
   have geometry (index : Nat) (within : index < room.toNat) :
@@ -287,15 +289,15 @@ private theorem scratchStorage (start stop capacity room : Word) (sizes : Sizes 
     rw [scratch.wordSlotNat withinAddress]
     change (0x6000 + 4 * index) % 4 = 0 ∧ 0x6000 + 4 * index + 4 ≤ 2 ^ 32
     omega
-  refine ⟨?_, fun index inside => Model.readable (modeled start stop capacity room)
+  refine ⟨?_, fun index inside => Model.readable (modeled cached length start stop capacity room)
     (geometry index inside).1 (geometry index inside).2,
-    fun index inside => Model.writable (modeled start stop capacity room)
+    fun index inside => Model.writable (modeled cached length start stop capacity room)
       (geometry index inside).1 (geometry index inside).2⟩
   change 0x6000 + 4 * room.toNat ≤ 2 ^ 32
   omega
 
-private theorem stackStorage (start stop capacity room : Word) :
-    StackSpace (machine start stop capacity room) stackTop := by
+private theorem stackStorage (cached length start stop capacity room : Word) :
+    StackSpace (machine cached length start stop capacity room) stackTop := by
   have geometry (words : Nat) (high : words ≤ 28) :
       (stackTop - BitVec.ofNat 32 (4 * words)).toNat % 4 = 0 ∧
         (stackTop - BitVec.ofNat 32 (4 * words)).toNat + 4 ≤ 2 ^ 32 := by
@@ -309,17 +311,17 @@ private theorem stackStorage (start stop capacity room : Word) :
     rw [BitVec.toNat_sub_of_le ordered, natural]
     change (0x2800 - 4 * words) % 4 = 0 ∧ 0x2800 - 4 * words + 4 ≤ 2 ^ 32
     omega
-  exact ⟨by decide, fun words _ high => Model.readable (modeled start stop capacity room)
+  exact ⟨by decide, fun words _ high => Model.readable (modeled cached length start stop capacity room)
     (geometry words high).1 (geometry words high).2,
-    fun words _ high => Model.writable (modeled start stop capacity room) (geometry words high).1 (geometry words high).2⟩
+    fun words _ high => Model.writable (modeled cached length start stop capacity room) (geometry words high).1 (geometry words high).2⟩
 
-private theorem cacheStorage (start stop capacity room : Word) :
-    CacheStorage (machine start stop capacity room) 0x2500 15 0 := by
-  have modeled := modeled start stop capacity room
+private theorem cacheStorage (cached length start stop capacity room : Word) :
+    CacheStorage (machine cached length start stop capacity room) 0x2500 cached 0 := by
+  have modeled := modeled cached length start stop capacity room
   exact ⟨by decide, ⟨Model.readable modeled (by decide) (by decide), Model.readable modeled (by decide) (by decide)⟩,
     ⟨Model.writable modeled (by decide) (by decide), Model.writable modeled (by decide) (by decide)⟩,
-    cacheWord modeled 0x2500 15 (by decide) (by decide) (by decide) (by decide),
-    cacheWord modeled 0x2504 0 (by decide) (by decide) (by decide) (by decide)⟩
+    cacheWord modeled 0x2500 cached (by decide) (by decide) (by decide) (by simp [image]),
+    cacheWord modeled 0x2504 0 (by decide) (by decide) (by decide) (by simp [image])⟩
 
 private theorem disjointBefore {left right : Span} (before : left.start + left.size ≤ right.start) :
     left.Disjoint right := by
@@ -327,12 +329,12 @@ private theorem disjointBefore {left right : Span} (before : left.start + left.s
   unfold Span.Contains at leftIn rightIn
   omega
 
-private theorem separation (start stop capacity room : Word) (sizes : Sizes capacity room) :
-    Separation base stackTop (call start stop) capacity 0x2500 ⟨0x6000, room⟩ := by
+private theorem separation (length start stop capacity room : Word) (sizes : Sizes length capacity room) :
+    Separation base stackTop (call length start stop) capacity 0x2500 ⟨0x6000, room⟩ := by
   have atMost := sizes.atMost
   have scratchBound := sizes.scratch
-  have mapEnd : (mapAllocation (call start stop) capacity).start +
-      (mapAllocation (call start stop) capacity).size ≤ 0x4020 := by
+  have mapEnd : (mapAllocation (call length start stop) capacity).start +
+      (mapAllocation (call length start stop) capacity).size ≤ 0x4020 := by
     change 0x4000 + 8 * capacity.toNat ≤ 0x4020
     omega
   refine ⟨disjointBefore (by exact of_decide_eq_true rfl), (disjointBefore (by exact of_decide_eq_true rfl)).symm,
@@ -352,98 +354,142 @@ private theorem separation (start stop capacity room : Word) (sizes : Sizes capa
   · exact last.trans (by exact of_decide_eq_true rfl)
   · exact last.trans (by exact of_decide_eq_true rfl)
 
-private theorem layout (start stop capacity room : Word) (sizes : Sizes capacity room) :
-    InitialLayout base (machine start stop capacity room) (initial start stop room) (call start stop)
-      capacity 15 0 :=
-  ⟨modelCode (modeled start stop capacity room), mapStorage start stop capacity room sizes,
-    scratchStorage start stop capacity room sizes, cacheStorage start stop capacity room,
-    stackStorage start stop capacity room, separation start stop capacity room sizes⟩
+private theorem layout (cached length start stop capacity room : Word) (sizes : Sizes length capacity room) :
+    InitialLayout base (machine cached length start stop capacity room) (initial start stop room) (call length start stop)
+      capacity cached 0 :=
+  ⟨modelCode (modeled cached length start stop capacity room), mapStorage cached length start stop capacity room sizes,
+    scratchStorage cached length start stop capacity room sizes, cacheStorage cached length start stop capacity room,
+    stackStorage cached length start stop capacity room, separation length start stop capacity room sizes⟩
 
-private theorem mode (start stop capacity room : Word) :
-    MachineMode (machine start stop capacity room) Model.returnTo :=
-  { (Model.frameState (contents capacity)).atSync base (initial start stop room) with
+private theorem mode (cached length start stop capacity room : Word) :
+    MachineMode (machine cached length start stop capacity room) Model.returnTo :=
+  { (Model.frameState (contents length capacity)).atSync base (initial start stop room) with
     returnLow := by decide
     returnNext := by decide
-    ra := syncRead (base := base) (frame := Model.frame image (contents capacity))
+    ra := syncRead (base := base) (frame := Model.frame (image cached) (contents length capacity))
       (initial start stop room) (index := 1) (by decide) }
 
-private theorem entry (start stop capacity room : Word) :
-    machine start stop capacity room =
-      sync base (machine start stop capacity room) { initial start stop room with pc := 0 } :=
+private theorem entry (cached length start stop capacity room : Word) :
+    machine cached length start stop capacity room =
+      sync base (machine cached length start stop capacity room) { initial start stop room with pc := 0 } :=
   (syncSync _ _).symm
 
 /-! ## The bundled premises -/
 
 open Nonempty.Contained.Nonvacuity (threeRanges)
 
-private theorem representsThree (start stop : Word) : Represents threeRanges (call start stop) :=
-  show Represents threeRanges (call 0 0) by unfold Represents; decide +kernel
+private def emptySet : RangeSetBlaze := ⟨[], by simp⟩
+
+private theorem representsThree (start stop : Word) : Represents threeRanges (call 3 start stop) :=
+  show Represents threeRanges (call 3 0 0) by unfold Represents; decide +kernel
 
 private theorem accurateThree : (BitVec.append (0#32) (15#32)).toNat = threeRanges.cardinality := by
   decide +kernel
 
-/-- The bundle holds for every input range, map capacity 3 or 4, and up to
-three scratch words. -/
-theorem insertionSatisfiable (start stop capacity room : Word) (sizes : Sizes capacity room) :
-    InsertionPremises base Model.returnTo (machine start stop capacity room) (initial start stop room)
-      (call start stop) capacity 15 0 threeRanges :=
-  ⟨entry start stop capacity room, mode start stop capacity room, ⟨rfl, rfl, rfl⟩,
-    layout start stop capacity room sizes, representsThree start stop, accurateThree⟩
+private theorem representsEmpty (start stop : Word) : Represents emptySet (call 0 start stop) :=
+  show Represents emptySet (call 0 0 0) by unfold Represents; decide +kernel
 
-private def outcome (start stop capacity room : Word) : Nonempty.CapacityOutcome :=
-  (call start stop).capacityOutcome (initial start stop room) 15 0 capacity
+private theorem accurateEmpty : (BitVec.append (0#32) (0#32)).toNat = emptySet.cardinality := by
+  decide +kernel
+
+/-- The bundle holds for every input range and the witnessed sizes, given a
+set the map represents and an accurate cached count. -/
+theorem insertionSatisfiable (cached length start stop capacity room : Word)
+    (sizes : Sizes length capacity room) (set : RangeSetBlaze)
+    (represents : Represents set (call length start stop))
+    (accurate : (BitVec.append (0#32) cached).toNat = set.cardinality) :
+    InsertionPremises base Model.returnTo (machine cached length start stop capacity room)
+      (initial start stop room) (call length start stop) capacity cached 0 set :=
+  ⟨entry cached length start stop capacity room, mode cached length start stop capacity room,
+    ⟨rfl, rfl, rfl⟩, layout cached length start stop capacity room sizes, represents, accurate⟩
+
+private def outcome (cached length start stop capacity room : Word) : Nonempty.CapacityOutcome :=
+  (call length start stop).capacityOutcome (initial start stop room) cached 0 capacity
 
 /-- The witnessed inputs cover every path and every capacity outcome. -/
 theorem everyOutcome :
-    (call 11 10).path = .empty ∧ outcome 11 10 4 3 = .success ∧
-    (call 5 7).path = .contained ∧ outcome 5 7 4 3 = .success ∧
-    (call 10 11).path = .extension ∧ outcome 10 11 4 3 = .success ∧ outcome 10 11 4 0 = .scratchFull ∧
-    (call 1 2).path = .fresh ∧ outcome 1 2 4 3 = .success ∧ outcome 1 2 3 3 = .mapFull ∧
-    (call 18 19).path = .fresh ∧ outcome 18 19 4 3 = .success ∧ outcome 18 19 4 0 = .scratchFull := by
+    (call 3 11 10).path = .empty ∧ outcome 15 3 11 10 4 3 = .success ∧
+    (call 3 5 7).path = .contained ∧ outcome 15 3 5 7 4 3 = .success ∧
+    (call 3 10 11).path = .extension ∧ outcome 15 3 10 11 4 3 = .success ∧
+      outcome 15 3 10 11 4 0 = .scratchFull ∧
+    (call 3 1 2).path = .fresh ∧ outcome 15 3 1 2 4 3 = .success ∧ outcome 15 3 1 2 3 3 = .mapFull ∧
+    (call 3 18 19).path = .fresh ∧ outcome 15 3 18 19 4 3 = .success ∧
+      outcome 15 3 18 19 4 0 = .scratchFull ∧
+    (call 3 2 11).path = .fresh ∧ outcome 15 3 2 11 4 1 = .scratchFull ∧
+      outcome 15 3 2 11 4 2 = .success ∧
+    (call 0 2 1).path = .empty ∧ outcome 0 0 2 1 0 0 = .success ∧
+    (call 0 5 5).path = .fresh ∧ outcome 0 0 5 5 0 0 = .mapFull := by
   decide
 
 /-- The bundle invokes the bounded theorem on the concrete machine. -/
-theorem modelRuns (start stop capacity room : Word) (sizes : Sizes capacity room) :
-    let result := boundedResult (call start stop) (initial start stop room) capacity 15 0
-    let model := threeRanges.internalAddProduction 15 (call start stop).input
-    ∃ final, run result.count (machine start stop capacity room) = some final ∧
-      Claims Model.returnTo (machine start stop capacity room) final (initial start stop room)
-        (call start stop) capacity 15 0 ∧
-      WordAt final.mem (call start stop).header.toNat (call start stop).data ∧
-      WordAt final.mem ((call start stop).header.toNat + 8) capacity ∧
-      (outcome start stop capacity room = .success →
+theorem modelRuns (cached length start stop capacity room : Word) (sizes : Sizes length capacity room)
+    (set : RangeSetBlaze) (represents : Represents set (call length start stop))
+    (accurate : (BitVec.append (0#32) cached).toNat = set.cardinality) :
+    let result := boundedResult (call length start stop) (initial start stop room) capacity cached 0
+    let model := set.internalAddProduction (BitVec.append (0#32) cached).toNat (call length start stop).input
+    ∃ final, run result.count (machine cached length start stop capacity room) = some final ∧
+      Claims Model.returnTo (machine cached length start stop capacity room) final (initial start stop room)
+        (call length start stop) capacity cached 0 ∧
+      WordAt final.mem (call length start stop).header.toNat (call length start stop).data ∧
+      WordAt final.mem ((call length start stop).header.toNat + 8) capacity ∧
+      (outcome cached length start stop capacity room = .success →
         result.Represents model ∧
-        model.setResult.toSet = threeRanges.toSet ∪ (call start stop).input.toSet ∧
+        model.setResult.toSet = set.toSet ∪ (call length start stop).input.toSet ∧
         model.cachedLength = model.setResult.cardinality) :=
-  (insertionSatisfiable start stop capacity room sizes).run
+  (insertionSatisfiable cached length start stop capacity room sizes set represents accurate).run
 
 /-- A concrete machine on which the bundle holds, with the stated path and
 capacity outcome. `modelRuns` then gives the bounded theorem's conclusion. -/
-def Witness (start stop capacity room : Word) (path : Path) (result : Nonempty.CapacityOutcome) : Prop :=
-  (call start stop).path = path ∧ outcome start stop capacity room = result ∧
-    InsertionPremises base Model.returnTo (machine start stop capacity room) (initial start stop room)
-      (call start stop) capacity 15 0 threeRanges
+def Witness (cached length start stop capacity room : Word) (set : RangeSetBlaze) (path : Path)
+    (result : Nonempty.CapacityOutcome) : Prop :=
+  (call length start stop).path = path ∧ outcome cached length start stop capacity room = result ∧
+    InsertionPremises base Model.returnTo (machine cached length start stop capacity room)
+      (initial start stop room) (call length start stop) capacity cached 0 set
+
+private theorem three {start stop capacity room : Word} {path : Path} {result : Nonempty.CapacityOutcome}
+    (sizes : Sizes 3 capacity room) (selects : (call 3 start stop).path = path)
+    (outcomeIs : outcome 15 3 start stop capacity room = result) :
+    Witness 15 3 start stop capacity room threeRanges path result :=
+  ⟨selects, outcomeIs, insertionSatisfiable _ _ _ _ _ _ sizes _ (representsThree _ _) accurateThree⟩
+
+private theorem empty {start stop : Word} {path : Path} {result : Nonempty.CapacityOutcome}
+    (selects : (call 0 start stop).path = path) (outcomeIs : outcome 0 0 start stop 0 0 = result) :
+    Witness 0 0 start stop 0 0 emptySet path result :=
+  ⟨selects, outcomeIs, insertionSatisfiable _ _ _ _ _ _ ⟨by decide, by decide, by decide⟩ _
+    (representsEmpty _ _) accurateEmpty⟩
 
 /-- Every path and every capacity outcome has a witness: the four
-successful paths (two causes of fresh insertion), a full map, and zero
-scratch on both modifying paths. -/
+successful paths (two causes of fresh insertion), a full map, zero scratch
+on both modifying paths, an empty map with no map or scratch capacity (a
+backward range succeeds and a singleton returns FULL), and a fresh input
+that accepts two successors, which returns FULL with one scratch word after
+one successful append and succeeds with two (exact fit). -/
 theorem allOutcomes :
-    Witness 11 10 4 3 .empty .success ∧ Witness 5 7 4 3 .contained .success ∧
-    Witness 10 11 4 3 .extension .success ∧ Witness 10 11 4 0 .extension .scratchFull ∧
-    Witness 1 2 4 3 .fresh .success ∧ Witness 1 2 3 3 .fresh .mapFull ∧
-    Witness 18 19 4 3 .fresh .success ∧ Witness 18 19 4 0 .fresh .scratchFull := by
-  have large : Sizes 4 3 := ⟨by decide, by decide, by decide⟩
-  have noScratch : Sizes 4 0 := ⟨by decide, by decide, by decide⟩
-  have fullMap : Sizes 3 3 := ⟨by decide, by decide, by decide⟩
-  obtain ⟨empty, emptyOk, contained, containedOk, extension, extensionOk, extensionFull,
-    first, firstOk, firstFull, gap, gapOk, gapFull⟩ := everyOutcome
-  exact ⟨⟨empty, emptyOk, insertionSatisfiable _ _ _ _ large⟩,
-    ⟨contained, containedOk, insertionSatisfiable _ _ _ _ large⟩,
-    ⟨extension, extensionOk, insertionSatisfiable _ _ _ _ large⟩,
-    ⟨extension, extensionFull, insertionSatisfiable _ _ _ _ noScratch⟩,
-    ⟨first, firstOk, insertionSatisfiable _ _ _ _ large⟩,
-    ⟨first, firstFull, insertionSatisfiable _ _ _ _ fullMap⟩,
-    ⟨gap, gapOk, insertionSatisfiable _ _ _ _ large⟩,
-    ⟨gap, gapFull, insertionSatisfiable _ _ _ _ noScratch⟩⟩
+    Witness 15 3 11 10 4 3 threeRanges .empty .success ∧
+    Witness 15 3 5 7 4 3 threeRanges .contained .success ∧
+    Witness 15 3 10 11 4 3 threeRanges .extension .success ∧
+    Witness 15 3 10 11 4 0 threeRanges .extension .scratchFull ∧
+    Witness 15 3 1 2 4 3 threeRanges .fresh .success ∧
+    Witness 15 3 1 2 3 3 threeRanges .fresh .mapFull ∧
+    Witness 15 3 18 19 4 3 threeRanges .fresh .success ∧
+    Witness 15 3 18 19 4 0 threeRanges .fresh .scratchFull ∧
+    Witness 15 3 2 11 4 1 threeRanges .fresh .scratchFull ∧
+    Witness 15 3 2 11 4 2 threeRanges .fresh .success ∧
+    Witness 0 0 2 1 0 0 emptySet .empty .success ∧
+    Witness 0 0 5 5 0 0 emptySet .fresh .mapFull := by
+  have large : Sizes 3 4 3 := ⟨by decide, by decide, by decide⟩
+  have noScratch : Sizes 3 4 0 := ⟨by decide, by decide, by decide⟩
+  have fullMap : Sizes 3 3 3 := ⟨by decide, by decide, by decide⟩
+  have oneWord : Sizes 3 4 1 := ⟨by decide, by decide, by decide⟩
+  have twoWords : Sizes 3 4 2 := ⟨by decide, by decide, by decide⟩
+  obtain ⟨emptyPath, emptyOk, contained, containedOk, extension, extensionOk, extensionFull,
+    first, firstOk, firstFull, gap, gapOk, gapFull, absorbs, absorbsShort, absorbsFit,
+    emptyMap, emptyMapOk, singleton, singletonFull⟩ := everyOutcome
+  exact ⟨three large emptyPath emptyOk, three large contained containedOk,
+    three large extension extensionOk, three noScratch extension extensionFull,
+    three large first firstOk, three fullMap first firstFull,
+    three large gap gapOk, three noScratch gap gapFull,
+    three oneWord absorbs absorbsShort, three twoWords absorbs absorbsFit,
+    empty emptyMap emptyMapOk, empty singleton singletonFull⟩
 
 end Riscfree.RangeInsert.Bounded.Nonvacuity

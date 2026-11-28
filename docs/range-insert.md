@@ -175,14 +175,22 @@ decode table, the search theorem, and the empty path's frame lemmas.
   within capacity. `just test-range-insert-exhaustion` runs these cases.
 - `just build-raw-vec` checks the ESP32-C3 ELF. After flashing with
   `just run-raw-vec`, the firmware should print `Range insertion PASS`.
-  The physical ESP32-C3 run passed on November 27, 2026, printing
-  `Range insertion PASS`. That run goes through the compressed caller's
-  firmware shim, whose formal proof is still pending.
+  The physical ESP32-C3 run on November 27, 2026 tested the pre-OOM
+  (trapping) firmware and printed `Range insertion PASS`. The bounded OOM
+  firmware, with its `FULL` cases, has not yet run on the board. Both runs
+  go through the compressed caller's firmware shim, whose formal proof is
+  still pending.
 - The ELF checks compare both bounded range insertion symbols with
   `Bounded/InsertTable.lean` and `Bounded/DeleteTable.lean`, including trap
   bytes, their eight call sites, the existing collection callees, and the firmware
   shim. The negative fixtures modify an instruction byte, a linked call
-  immediate, and a shim byte.
+  immediate, and a shim byte. A separate negative test,
+  `reject-range-insert-callee`, keeps the genuine bytes of both ELFs but
+  expects the upper-bound call 4 bytes away, so the rejection comes from
+  call-target validation alone.
+- The shared algorithm and its production `BTreeMap`/`Vec` adapters are
+  extracted copies. Integrating them into RangeSetBlaze itself, so that
+  riscfree compiles the same source, remains open.
 
 `RangeInsert.DeleteExtra.Premises.run` proves the linked deletion helper
 from entry to return. It reuses the proved lower bound, word append, and
@@ -396,7 +404,13 @@ bounded image. The helper is 12 bytes longer, so the entry point starts at
 satisfies the bundled premises and selects the stated path and outcome
 for the empty, contained, and extension paths, both causes of fresh
 insertion, extension and fresh insertion with zero scratch (`FULL`), and
-fresh insertion into a full map (`FULL`). `modelRuns` applies the theorem.
+fresh insertion into a full map (`FULL`). An empty map with zero map and
+scratch capacity returns `OK` for a backward range and `FULL` for a
+singleton. A fresh input that absorbs two successors returns `FULL` with
+one scratch word, after one successful append, and `OK` with two (exact
+fit). The machine takes the map length and cached count as parameters, so
+the three-range map (cache 15) and the empty map (cache 0) share one
+layout proof. `modelRuns` applies the theorem.
 
 The bounded theorem reaches exactly the trapping theorem's 71 axioms: the
 Sail model's external declarations, `Classical.choice`, and `Quot.sound`.

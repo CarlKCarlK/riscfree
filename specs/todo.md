@@ -27,7 +27,7 @@ This checklist governs project priorities across development sessions.
 - [ ] Connect cardinality to `ncard`.
 - [ ] Prove compositional stack-space bounds, including the complete range-insertion routine.
 - [ ] Prove the firmware shim. Do this after the OOM work, since the calling convention or return-value handling may change. The OOM work kept the seven-instruction shim; only its `jalr` immediate changed, and the linked-byte check now expects the new words.
-- [ ] Add a negative test for `checkCalls`.
+- [x] Add a negative test for `checkCalls`. `reject-range-insert-callee` checks genuine ELF bytes against a wrong expected callee address and accepts only a call-target rejection; the byte-corruption tests remain.
 
 ## Phase 3: Testing and reproducibility
 
