@@ -177,7 +177,8 @@ decode table, the search theorem, and the empty path's frame lemmas.
   `just run-raw-vec`, the firmware should print `Range insertion PASS`.
   The physical ESP32-C3 run on November 27, 2026 tested the pre-OOM
   (trapping) firmware and printed `Range insertion PASS`. The bounded OOM
-  firmware, with its `FULL` cases, has not yet run on the board. Both runs
+  firmware, including its `FULL` cases, passed on the board on November 28,
+  2026, printing `Range insertion PASS` (commit `06837d2`). Both runs
   go through the compressed caller's firmware shim, whose formal proof is
   still pending.
 - The ELF checks compare both bounded range insertion symbols with

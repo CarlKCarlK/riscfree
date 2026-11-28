@@ -31,7 +31,7 @@ This checklist governs project priorities across development sessions.
 
 ## Phase 3: Testing and reproducibility
 
-- [ ] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`; rerun after the OOM changes.
+- [x] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`. The bounded OOM firmware (commit `06837d2`), including its `FULL` cases, passed on November 28, 2026, with every collection test and `Range insertion PASS`.
 - [ ] Integrate with the QEMU harness.
 - [x] Pin the Rust toolchain. `rust-toolchain.toml` pins rustc 1.100.0, which built the verified binaries; `just prove` passed with it on November 27, 2026.
 - [ ] Run `just prove` in CI. On a fresh checkout, `just prove` fails because `scripts/check_proof_sources.py` runs before `lake build` has fetched the range-set-blaze-vibe-validation dependency. Fix this ordering when adding CI.
