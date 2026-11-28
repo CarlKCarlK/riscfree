@@ -58,7 +58,7 @@ jobs:
   proof:
     name: Lean proofs, linked ELFs, and kernel replay
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     env:
       LEAN_NUM_THREADS: 2
       LAKE_NO_CACHE: true
@@ -87,20 +87,33 @@ jobs:
           df -h .
       - name: Fetch locked Lake sources
         run: lake env true
-      - name: Restore Lean build artifacts
+      - name: Restore locked Lean dependency build artifacts
+        id: lean-dependencies
         if: github.event_name != 'schedule' && !inputs.clean
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: |
-            .lake/build
-            .lake/packages/*/.lake/build
-          key: lean-ubuntu-24.04-x64-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml', 'proof/**/*.lean') }}
+          path: .lake/packages/*/.lake/build
+          key: lean-dependencies-ubuntu-24.04-x64-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml') }}
+      - name: Restore riscfree proof build artifacts
+        if: github.event_name != 'schedule' && !inputs.clean
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .lake/build
+          key: lean-proofs-ubuntu-24.04-x64-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml', 'proof/**/*.lean') }}
       - name: Restore Cargo downloads
         if: github.event_name != 'schedule' && !inputs.clean
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.cargo/registry/cache
           key: cargo-proof-ubuntu-24.04-x64-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'emulator/Cargo.lock') }}
+      - name: Elaborate Mathlib from locked sources
+        if: steps.lean-dependencies.outputs.cache-hit != 'true'
+        env:
+          LEAN_NUM_THREADS: 4
+        run: |
+          python3 scripts/check_proof_sources.py
+          lake build proofwidgets:release
+          /usr/bin/time -v lake build --rehash +Mathlib
       - name: Elaborate proofs, audit axioms, and check the linked ELFs
         run: /usr/bin/time -v just prove
       - name: Replay declarations through Lean's kernel

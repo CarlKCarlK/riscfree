@@ -75,15 +75,17 @@ QEMU package for a proof-only run.
 
 CI uses the public x86-64 `ubuntu-24.04` runner with four vCPUs, 16 GB of RAM,
 and 14 GB of advertised SSD space. GitHub allows up to six hours per hosted
-job. The workflow gives the proof and replay job three hours and the execution
-tests 30 minutes.
+job. The workflow gives the proof and replay job five hours and the execution
+tests 30 minutes. A dependency cache miss builds Mathlib separately with four
+workers. Proof elaboration and kernel replay use two workers.
 [Runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) ·
 [Actions limits](https://docs.github.com/en/actions/reference/limits)
 
 Ordinary runs cache Cargo crate downloads and Lean build artifacts. The Lean
-cache key includes the runner platform, toolchain, manifest, Lake configuration,
-and all Lean sources under `proof/`. Lake fetches package sources before cache
-restore and rehashes build inputs in `just prove`. Source and axiom checks,
+dependency cache key includes the runner platform, toolchain, manifest, and
+Lake configuration. The riscfree proof cache key also includes all Lean sources
+under `proof/`. Lake fetches package sources before cache restore and rehashes
+build inputs in `just prove`. Source and axiom checks,
 fresh Rust ELF builds, linked-byte checks and their negative tests, and kernel
 replay run on cache hits. The weekly run on the default branch and a manual
 dispatch with `clean` selected skip GitHub Actions cache restore and save.
@@ -92,6 +94,20 @@ Mathlib configuration requires ProofWidgets' packaged JavaScript assets, so
 `just prove` explicitly fetches that dependency's release archive, which also
 contains its compiled Lean files. A clean run builds Mathlib, Pico FV, and
 the riscfree proofs from source.
+
+### Build time and workspace size
+
+Allow 16 GB of RAM and 20 GiB of free disk space for a fresh checkout and
+the toolchains. Use a fresh clone for a clean measurement. For warm runs,
+keep the existing `.lake` and Cargo output directories.
+
+On Ubuntu 22.04 under WSL 2, with four logical CPUs available on an AMD
+Ryzen 9 7950X, `just prove` took 1 min 33 s after the first build.
+The process group used a sampled peak of 10.6 GiB during the initial build,
+which was interrupted and resumed, and 9.0 GiB on the warm run. These
+measurements sum proportional set size across processes every five seconds.
+The checkout used 13.6 GiB at peak, including `.lake` and Rust build output.
+The installed Lean toolchain used another 2.6 GiB.
 
 ## Lean proof
 
@@ -117,12 +133,14 @@ from the Sail model and Lean's standard axioms. Neither proof uses `sorry`,
 
 `just prove` runs the source scan before elaboration, then audits axioms and checks linked ELFs:
 
-- `scripts/check_proof_sources.py` scans `proof/` (outside comments and
-  strings) for shortcuts such as `sorry`, `native_decide`, `bv_decide`, new
-  `axiom` declarations, `unsafe` code, `#exit`, and code that runs during
-  elaboration.
-- `scripts/AxiomAudit.lean` imports every module under `proof/` and collects
-  the axioms the kernel recorded for all their declarations. It accepts only
+- `scripts/check_proof_sources.py` scans `proof/` and its imported mathematical
+  dependency sources outside comments and strings. It checks for shortcuts
+  such as `sorry`, `native_decide`, `bv_decide`, new `axiom` declarations,
+  `unsafe` code, `#exit`, and code that runs during elaboration. It also
+  checks the Lake configuration.
+- `scripts/AxiomAudit.lean` imports those proof and mathematical dependency
+  modules and collects the axioms the kernel recorded for their declarations.
+  It accepts only
   Lean's `propext`, `Classical.choice`, and `Quot.sound`, plus the 69 listed
   Sail extern stubs (floating-point, reservation, terminal, and entropy
   functions). Each stub must be declared in `LeanRV32D.RiscvExtras` and have a
@@ -132,11 +150,12 @@ from the Sail model and Lean's standard axioms. Neither proof uses `sorry`,
   module's own constant table. `--reference` additionally runs the original,
   much slower scan of the whole environment and fails unless both select the
   same declarations and reach the same axioms.
-- `scripts/AxiomPaths.lean` (`just axiom-paths`) prints a shortest dependency
-  chain to each axiom of `rawVecU32InsertSailCorrect`. It fails unless the
-  instructions the routine executes reach only Lean's three axioms and four
-  Sail stubs. [docs/rawvec-assurance.md](docs/rawvec-assurance.md) explains
-  why none of the four affects this routine.
+- `scripts/AxiomPaths.lean` (`just axiom-paths`) checks dependency chains
+  for the RawVec, sorted-map, and range-insertion proofs. Its 16 checks require
+  that the restricted search from each theorem statement and its executed
+  instruction roots reaches exactly Lean's three standard axioms and four Sail
+  stubs. [docs/rawvec-assurance.md](docs/rawvec-assurance.md) explains why none of
+  the four affects the `RawVec<u32>` insertion routine.
 - `scripts/LinkedBytes.lean` compares each routine's linked bytes in every
   firmware and QEMU ELF with the instruction table its proof decodes. It also
   checks the shim offset and the QEMU harness's lack of compressed
