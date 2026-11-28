@@ -7,14 +7,16 @@ namespace Riscfree.RangeInsert.Bounded.EntryFresh
 open LeanRV32D RV32IM
 open Riscfree.RV32
 open Riscfree.RawVec (Word Readable)
-open Empty (Snapshot frameBase pushed restore)
+open Empty (Snapshot restore)
+open EntryFrame (frameBase pushed)
 open EntryEmpty (Frame)
 open EntryPredecessor (Map toPredecessor afterSearch calling inspectPredecessor)
 open Entry
 open Nonempty (Arguments Call insertView insertReturned)
 set_option maxHeartbeats 1500000
 
-def mapInsertOffset : Word := 0xfffffc78
+-- `sorted_map_insert` lies 0x390 bytes before the entry point.
+def mapInsertOffset : Word := 0xfffffc70
 def mapInsertBase (base : Word) : Word := base + mapInsertOffset
 
 def insertReturn (call : Call) : Word := if call.rank = 0 then 0xd0#32 else 0xa0#32
@@ -72,13 +74,13 @@ theorem toInsert {base returnAddress : Word} {original : Machine} {initial : Sna
       refine runStep (step54 machine image before rfl) ?_
       rw [if_pos zero]
       let rankZeroArm : Snapshot := { before with pc := 0xb4 }
-      let cleared : Snapshot := { rankZeroArm with pc := 0xb8, a1 := 0 }
+      let cleared : Snapshot := { rankZeroArm with pc := 0xb8, a2 := 0 }
       let skipBranch : Snapshot := { cleared with pc := 0xbc, a0 := initial.a0 }
       let ready : Snapshot := { skipBranch with pc := 0xc0 }
       have setup : step (sync base { original with mem := pushed original.mem initial } skipBranch) =
           some (sync base { original with mem := pushed original.mem initial } ready) := by
         have single := stepbc machine image skipBranch rfl
-        have clearedWord : skipBranch.a1 = 0#32 := rfl
+        have clearedWord : skipBranch.a2 = 0#32 := rfl
         rw [if_pos clearedWord] at single
         exact single
       refine runStep (stepb4 machine image rankZeroArm rfl) ?_
@@ -109,9 +111,9 @@ theorem returnFull {base ret : Word} {original background : Machine} {initial st
     {call : Call}
     (frame : Frame base ret original initial)
     (machine : MachineState background) (image : CodeImage InsertTable.instructions base background)
-    (readable : ∀ offset ∈ ([44, 40, 36, 32, 28, 24, 20] : List Word),
+    (readable : ∀ offset ∈ ([28, 24, 20, 16, 12, 8, 4] : List Word),
       Readable background (frameBase initial.sp + offset))
-    (saved : ∀ (offset value : Word), offset ∈ ([44, 40, 36, 32, 28, 24, 20] : List Word) →
+    (saved : ∀ (offset value : Word), offset ∈ ([28, 24, 20, 16, 12, 8, 4] : List Word) →
       WordAt (pushed original.mem initial) (frameBase initial.sp + offset).toNat value →
       WordAt background.mem (frameBase initial.sp + offset).toNat value)
     (arrived : state.pc = insertReturn call) (lowered : state.sp = frameBase initial.sp)
@@ -120,16 +122,16 @@ theorem returnFull {base ret : Word} {original background : Machine} {initial st
       some (sync base background (restore initial { state with a0 := 1, a1 := 1 } (ret - base))) := by
   have notOk : state.a0 ≠ 0#32 := by rw [full]; decide
   have beforeRestore : run 4 (sync base background state) =
-      some (sync base background { state with pc := 0x1a4, a0 := 1, a1 := 1 }) := by
+      some (sync base background { state with pc := 0x194, a0 := 1, a1 := 1 }) := by
     by_cases rankZero : call.rank = 0
     · have pc : state.pc = 0xd0#32 := by simpa only [insertReturn, if_pos rankZero] using arrived
       refine runStep (stepd0 machine image state pc) ?_
       rw [if_neg notOk]
-      refine runStep (step198 machine image _ rfl) ?_
-      refine runStep (step19c machine image _ rfl) ?_
+      refine runStep (step188 machine image _ rfl) ?_
+      refine runStep (step18c machine image _ rfl) ?_
       have equal : state.a0 = (0#32 + 1#32) := full
       rw [if_pos equal]
-      exact runStep (step1a0 machine image _ rfl) rfl
+      exact runStep (step190 machine image _ rfl) rfl
     · have pc : state.pc = 0xa0#32 := by simpa only [insertReturn, if_neg rankZero] using arrived
       refine runStep (stepa0 machine image state pc) ?_
       rw [if_neg notOk]
@@ -137,7 +139,7 @@ theorem returnFull {base ret : Word} {original background : Machine} {initial st
       refine runStep (stepa8 machine image _ rfl) ?_
       have equal : state.a0 = (0#32 + 1#32) := full
       rw [if_pos equal]
-      exact runStep (step1a0 machine image _ rfl) rfl
+      exact runStep (step190 machine image _ rfl) rfl
   rw [show 13 = 4 + 9 by decide, runAdd, beforeRestore, Option.bind_some]
   exact frame.epilogueFrom machine image readable saved _ rfl lowered
 

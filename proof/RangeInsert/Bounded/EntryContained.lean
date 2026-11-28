@@ -11,7 +11,8 @@ namespace Riscfree.RangeInsert.Bounded.EntryContained
 
 open LeanRV32D LeanRV32D.Functions RV32IM
 open Riscfree.RV32 Riscfree.RawVec
-open Empty (Snapshot frameBase OutsideFrame pushed pushedOutside restore restoreRegisters returnPc)
+open Empty (Snapshot restore restoreRegisters returnPc)
+open EntryFrame (frameBase OutsideFrame pushed pushedOutside)
 open EntryEmpty (Frame)
 open EntryPredecessor (Map Inspected inspectPredecessor)
 open Entry
@@ -49,29 +50,29 @@ theorem runContained {base returnAddress : Word} {original : Machine} {initial :
   have touches : state.a4 = 0#32 := by
     rw [regs.gap]
     exact noStrictGap (Nat.le_trans premises.nonempty premises.covered)
-  have covered : state.s1.toNat ≤ state.a2.toNat := by
+  have covered : state.s1.toNat ≤ state.a3.toNat := by
     rw [regs.stop, regs.predecessorEnd]
     exact premises.covered
   have tail : run 13 (sync base { original with mem := pushed original.mem initial } state) =
       some (sync base { original with mem := pushed original.mem initial }
-        (restore initial { state with pc := 0x1a4, a0 := 0 } (returnAddress - base))) := by
+        (restore initial { state with pc := 0x194, a0 := 0 } (returnAddress - base))) := by
     have gapStep := step8c machine image state regs.pc
     rw [if_pos touches] at gapStep
     refine runStep gapStep ?_
-    have coveredStep := step130 machine image { state with pc := 0x130 } rfl
+    have coveredStep := step128 machine image { state with pc := 0x128 } rfl
     simp only [if_pos covered] at coveredStep
     refine runStep coveredStep ?_
     refine runStep (step28 machine image _ rfl) ?_
     refine runStep (step2c machine image _ rfl) ?_
     exact premises.toFrame.epilogue _ rfl regs.sp
-  refine ⟨{ state with pc := 0x1a4 }, ?_, regs.untouched⟩
+  refine ⟨{ state with pc := 0x194 }, ?_, regs.untouched⟩
   rw [show containedCount call = (33 + call.search.count .upper) + 13 by
     unfold containedCount; omega, runAdd, inspected, Option.bind_some]
   exact tail
 
 /-- A nonempty input covered by its predecessor returns OK after exactly
 `46 + upper-bound count` instructions. Every register except PC, nextPC,
-and a0–a5 is preserved. Only the entry's 48-byte stack frame can be
+and a0–a5 is preserved. Only the entry's 32-byte stack frame can be
 modified, so the map and the cached length are unchanged. -/
 theorem Premises.run {base returnAddress : Word} {original : Machine}
     {initial : Snapshot} {call : Call}

@@ -13,7 +13,8 @@ open Nonempty (Span Call MapStorage ScratchStorage CacheStorage StackSpace mapHe
   cacheWords scratchAllocation stackAllocation codeSpan stackDisjointOuter mappedTransfer
   WritableByte mapLengthWord stackOffset)
 
-def helperOffset : Word := 0xfffffe20
+-- `delete_extra` lies 0x1e8 bytes before the entry point.
+def helperOffset : Word := 0xfffffe18
 def helperBase (base : Word) : Word := base + helperOffset
 
 /-- The decoded code images at the actual linked offsets. The lower-bound
@@ -85,6 +86,57 @@ theorem lowerBoundFromInsert (base : Word) :
   rw [BitVec.add_assoc, BitVec.add_assoc]
   rfl
 
+/-- Outside the 112-byte stack allocation is outside the entry's frame. -/
+theorem stackDisjointEntry {sp : Word} (fits : 112 ≤ sp.toNat) {byte : Nat}
+    (outside : ¬ (stackAllocation sp).Contains byte) : EntryFrame.OutsideFrame sp byte := by
+  change ¬ (sp.toNat - 112 ≤ byte ∧ byte < sp.toNat - 112 + 112) at outside
+  unfold EntryFrame.OutsideFrame
+  omega
+
+theorem StackSpace.entryReadable {original : Machine} {sp : Word} (stack : StackSpace original sp)
+    (offset : Word) (member : offset ∈ ([28, 24, 20, 16, 12, 8, 4] : List Word)) :
+    Readable original (EntryFrame.frameBase sp + offset) := by
+  change Readable original (sp - 32#32 + offset)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 28#32 1 (by decide))).mpr
+      (stack.readable 1 (by decide) (by decide))
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 24#32 2 (by decide))).mpr
+      (stack.readable 2 (by decide) (by decide))
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 20#32 3 (by decide))).mpr
+      (stack.readable 3 (by decide) (by decide))
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 16#32 4 (by decide))).mpr
+      (stack.readable 4 (by decide) (by decide))
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 12#32 5 (by decide))).mpr
+      (stack.readable 5 (by decide) (by decide))
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 8#32 6 (by decide))).mpr
+      (stack.readable 6 (by decide) (by decide))
+  · exact (congrArg (Readable original) (stackOffset sp 32#32 4#32 7 (by decide))).mpr
+      (stack.readable 7 (by decide) (by decide))
+
+theorem StackSpace.entryWritable {original : Machine} {sp : Word} (stack : StackSpace original sp)
+    (offset : Word) (member : offset ∈ ([28, 24, 20, 16, 12, 8, 4, 0] : List Word)) :
+    Writable original (EntryFrame.frameBase sp + offset) := by
+  change Writable original (sp - 32#32 + offset)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 28#32 1 (by decide))).mpr
+      (stack.writable 1 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 24#32 2 (by decide))).mpr
+      (stack.writable 2 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 20#32 3 (by decide))).mpr
+      (stack.writable 3 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 16#32 4 (by decide))).mpr
+      (stack.writable 4 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 12#32 5 (by decide))).mpr
+      (stack.writable 5 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 8#32 6 (by decide))).mpr
+      (stack.writable 6 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 4#32 7 (by decide))).mpr
+      (stack.writable 7 (by decide) (by decide))
+  · exact (congrArg (Writable original) (stackOffset sp 32#32 0#32 8 (by decide))).mpr
+      (stack.writable 8 (by decide) (by decide))
+
 theorem InitialLayout.outerFrame {base returnAddress : Word} {original : Machine}
     {initial : Empty.Snapshot} {call : Call} {capacity low high : Word}
     (layout : InitialLayout base original initial call capacity low high)
@@ -93,9 +145,9 @@ theorem InitialLayout.outerFrame {base returnAddress : Word} {original : Machine
     EntryEmpty.Frame base returnAddress original initial := by
   have fits := layout.stack.fits
   refine ⟨entry, link, mode, layout.code.entry, by omega, ?_,
-    layout.stack.outerReadable, layout.stack.outerWritable⟩
+    StackSpace.entryReadable layout.stack, StackSpace.entryWritable layout.stack⟩
   intro byte low high
-  apply stackDisjointOuter fits
+  apply stackDisjointEntry fits
   exact (layout.apart.code _ (List.mem_cons_self ..)).2.2.2.2 byte ⟨low, high⟩
 
 theorem InitialLayout.predecessorMap {base : Word} {original : Machine}
@@ -108,7 +160,7 @@ theorem InitialLayout.predecessorMap {base : Word} {original : Machine}
   refine ⟨layout.code.upper, ?_, ⟨by change call.header.toNat + 8 ≤ 2 ^ 32; omega,
     map.headerReadable 4 (by decide), map.lengthWord⟩, ?_, ?_, ?_, ?_, ?_, map.dataNonnull⟩
   · intro byte low high
-    apply stackDisjointOuter layout.stack.fits
+    apply stackDisjointEntry layout.stack.fits
     have member : codeSpan (upperBoundBase base) (SortedMap.Search.instructions .upper).length ∈
         linkedCode base := by
       unfold linkedCode
@@ -128,10 +180,10 @@ theorem InitialLayout.predecessorMap {base : Word} {original : Machine}
       change index < call.length.toNat at inside
       exact (map.pairsReadable index (by omega)).1
   · intro byte low high
-    exact stackDisjointOuter layout.stack.fits (layout.apart.headerStack byte ⟨low, by
+    exact stackDisjointEntry layout.stack.fits (layout.apart.headerStack byte ⟨low, by
       change byte < call.header.toNat + 12; omega⟩)
   · intro index inside byte low high
-    exact stackDisjointOuter layout.stack.fits
+    exact stackDisjointEntry layout.stack.fits
       (layout.apart.mapStack byte (map.entryContained inside low high))
   · intro index inside
     exact (map.pairsReadable index (by omega)).2
@@ -218,16 +270,15 @@ theorem MapStorage.insertBuffer {base : Word} {original : Machine} {call : Call}
     exact skip.2.1 byte code (mapSlotContained call capacity (by omega) low high)
 
 private theorem stackTopNat (sp : Word) (fits : 112 ≤ sp.toNat) :
-    (Empty.frameBase sp).toNat = sp.toNat - 48 := by
-  have zero := Empty.frameAddress (sp := sp) (by omega) 0#32 (by decide)
-  simpa only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] using zero
+    (EntryFrame.frameBase sp).toNat = sp.toNat - 32 :=
+  EntryFrame.frameBaseNat (by omega)
 
 private theorem insertStackOutside (sp : Word) (fits : 112 ≤ sp.toNat) {span : Span}
     (positive : 0 < span.size) (apart : span.Disjoint (stackAllocation sp)) :
-    SortedMap.Insert.outsideFrame (Empty.frameBase sp) span.start span.size := by
+    SortedMap.Insert.outsideFrame (EntryFrame.frameBase sp) span.start span.size := by
   have lower := stackTopNat sp fits
   have disjoint := DeleteExtra.intervalApart (first := span.start) (width := span.size)
-    (other := (Empty.frameBase sp).toNat - 32) (otherWidth := 32) positive (by decide) (by
+    (other := (EntryFrame.frameBase sp).toNat - 32) (otherWidth := 32) positive (by decide) (by
       intro byte low high near
       apply apart byte ⟨low, high⟩
       change sp.toNat - 112 ≤ byte ∧ byte < sp.toNat - 112 + 112
@@ -239,34 +290,34 @@ private theorem insertStackOutside (sp : Word) (fits : 112 ≤ sp.toNat) {span :
 
 private theorem insertStackSlot {sp : Word} {offset : Nat} (member : offset ∈ [12, 16, 20, 24, 28]) :
     ∃ words : Nat, 1 ≤ words ∧ words ≤ 28 ∧
-      SortedMap.Insert.frameBase (Empty.frameBase sp) + BitVec.ofNat 32 offset =
+      SortedMap.Insert.frameBase (EntryFrame.frameBase sp) + BitVec.ofNat 32 offset =
         sp - BitVec.ofNat 32 (4 * words) := by
-  have address : SortedMap.Insert.frameBase (Empty.frameBase sp) = sp - 80#32 := by
-    change sp - 48#32 + 0xffffffe0#32 = sp - 80#32
+  have address : SortedMap.Insert.frameBase (EntryFrame.frameBase sp) = sp - 64#32 := by
+    change sp - 32#32 + 0xffffffe0#32 = sp - 64#32
     rw [show (0xffffffe0#32) = -32#32 by decide, ← BitVec.sub_eq_add_neg, BitVec.sub_sub]
     rfl
   rw [address]
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl
-  · exact ⟨17, by decide, by decide, stackOffset sp 80 12 17 (by decide)⟩
-  · exact ⟨16, by decide, by decide, stackOffset sp 80 16 16 (by decide)⟩
-  · exact ⟨15, by decide, by decide, stackOffset sp 80 20 15 (by decide)⟩
-  · exact ⟨14, by decide, by decide, stackOffset sp 80 24 14 (by decide)⟩
-  · exact ⟨13, by decide, by decide, stackOffset sp 80 28 13 (by decide)⟩
+  · exact ⟨13, by decide, by decide, stackOffset sp 64 12 13 (by decide)⟩
+  · exact ⟨12, by decide, by decide, stackOffset sp 64 16 12 (by decide)⟩
+  · exact ⟨11, by decide, by decide, stackOffset sp 64 20 11 (by decide)⟩
+  · exact ⟨10, by decide, by decide, stackOffset sp 64 24 10 (by decide)⟩
+  · exact ⟨9, by decide, by decide, stackOffset sp 64 28 9 (by decide)⟩
 
 theorem stackForInsert {base : Word} {original : Machine} {call : Call} {capacity cache sp : Word}
     {scratch : DeleteExtra.Scratch} (stack : StackSpace original sp)
     (apart : Separation base sp call capacity cache scratch)
     (lengthFits : call.length.toNat ≤ capacity.toNat) :
-    SortedMap.Insert.Stack (mapInsertBase base) original (call.freshInsert capacity) (Empty.frameBase sp) := by
+    SortedMap.Insert.Stack (mapInsertBase base) original (call.freshInsert capacity) (EntryFrame.frameBase sp) := by
   have fits := stack.fits
   have outer := stackTopNat sp fits
   have code (address : Word) (count : Nat) (positive : 0 < 4 * count)
       (member : codeSpan address count ∈ linkedCode base) :
-      SortedMap.Insert.outsideFrame (Empty.frameBase sp) address.toNat (4 * count) :=
+      SortedMap.Insert.outsideFrame (EntryFrame.frameBase sp) address.toNat (4 * count) :=
     insertStackOutside sp fits positive (apart.code _ member).2.2.2.2
   have slot (index : Nat) (inside : index < capacity.toNat) :
-      SortedMap.Insert.outsideFrame (Empty.frameBase sp) (call.search.slot index) 8 :=
+      SortedMap.Insert.outsideFrame (EntryFrame.frameBase sp) (call.search.slot index) 8 :=
     insertStackOutside sp fits (span := ⟨call.search.slot index, 8⟩) (by change 0 < 8; decide)
       fun byte near => apart.mapStack byte (mapSlotContained call capacity inside near.1 near.2)
   refine {
