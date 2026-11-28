@@ -51,9 +51,7 @@ cargo install just --locked --version 1.58.0
 
 `rust-toolchain.toml` selects Rust 1.100.0 and both RV32 bare-metal targets.
 `lean-toolchain` selects Lean 4.28.0-rc1, and `lake-manifest.json` pins the
-Lean dependencies. On the first `just prove`, Lake checks out those sources
-before the source scan and elaboration. You can reproduce the CI commands from
-the repository root.
+Lean dependencies. You can reproduce the CI commands from the repository root.
 
 ```bash
 just test-range-insert-host
@@ -61,7 +59,7 @@ cargo test --locked --manifest-path research/vec-ffi/Cargo.toml --target x86_64-
 just emulate
 just emulate swar
 just test-range-insert-exhaustion
-export LEAN_NUM_THREADS=2 LAKE_NO_CACHE=true
+export LEAN_NUM_THREADS=2
 just prove
 just kernel-check 2
 ```
@@ -73,41 +71,28 @@ execute test cases. GitHub Actions runs all three kinds of checks, and flashing
 and observing the ESP32-C3 serial test results are manual. You can omit the
 QEMU package for a proof-only run.
 
+On a fresh checkout, `just prove` fetches the pinned Lake sources before
+scanning them and uses Mathlib's official precompiled cache via
+`lake exe cache get Mathlib`. It checks that the cache is complete before
+elaborating the riscfree proofs. Mathlib's cache client also fetches the pinned
+ProofWidgets JavaScript assets.
+[Mathlib cache documentation](https://github.com/leanprover-community/mathlib4/blob/5352afccd6866369be9de43f5b7ec47203555f44/Cache/README.md)
+
 CI uses the public x86-64 `ubuntu-24.04` runner with four vCPUs, 16 GB of RAM,
 and 14 GB of advertised SSD space. GitHub allows up to six hours per hosted
-job. The workflow gives the proof and replay job five hours and the execution
-tests 30 minutes. A dependency cache miss builds Mathlib separately with four
-workers. Proof elaboration and kernel replay use two workers.
+job. The workflow gives the proof and replay job two hours and the execution
+tests 30 minutes. Lean uses two workers.
 [Runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) ·
 [Actions limits](https://docs.github.com/en/actions/reference/limits)
 
-Ordinary runs cache Cargo crate downloads and Lean build artifacts. The Lean
-dependency cache key includes the runner platform, toolchain, manifest, and
-Lake configuration. The riscfree proof cache key also includes all Lean sources
-under `proof/`. Lake fetches package sources before cache restore and rehashes
-build inputs in `just prove`. Source and axiom checks,
-fresh Rust ELF builds, linked-byte checks and their negative tests, and kernel
-replay run on cache hits. The weekly run on the default branch and a manual
-dispatch with `clean` selected skip GitHub Actions cache restore and save.
-CI disables Lake's automatic remote build cache in both modes. The pinned
-Mathlib configuration requires ProofWidgets' packaged JavaScript assets, so
-`just prove` explicitly fetches that dependency's release archive, which also
-contains its compiled Lean files. A clean run builds Mathlib, Pico FV, and
-the riscfree proofs from source.
-
-### Build time and workspace size
-
-Allow 16 GB of RAM and 20 GiB of free disk space for a fresh checkout and
-the toolchains. Use a fresh clone for a clean measurement. For warm runs,
-keep the existing `.lake` and Cargo output directories.
-
-On Ubuntu 22.04 under WSL 2, with four logical CPUs available on an AMD
-Ryzen 9 7950X, `just prove` took 1 min 33 s after the first build.
-The process group used a sampled peak of 10.6 GiB during the initial build,
-which was interrupted and resumed, and 9.0 GiB on the warm run. These
-measurements sum proportional set size across processes every five seconds.
-The checkout used 13.6 GiB at peak, including `.lake` and Rust build output.
-The installed Lean toolchain used another 2.6 GiB.
+GitHub Actions also caches Cargo crate downloads and the compiled riscfree,
+Pico FV, Sail RISC-V, and RangeSetBlaze proof artifacts. The Lean cache key
+includes the runner platform, toolchain, manifest, Lake configuration, and
+all Lean sources under `proof/`. Lake rehashes build inputs. The source and
+axiom checks, fresh Rust ELF builds, linked-byte checks and their negative
+tests, and kernel replay run on cache hits. A manual dispatch with `clean`
+selected skips the GitHub Actions caches and still uses Mathlib's official
+cache.
 
 ## Lean proof
 

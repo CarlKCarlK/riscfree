@@ -20,7 +20,7 @@ build-raw-vec:
     set -euo pipefail
     cargo build --locked --release --example raw_vec --features raw-vec-demo
     python3 research/vec-ffi/linked/check_elf.py {{firmware_release}}/examples/raw_vec
-    lake build
+    just build-proofs
     {
         cat scripts/LinkedBytes.lean
         printf '%s\n' '#eval linkedBytes ["range-insert", "{{firmware_release}}/examples/raw_vec", "range-insert-shim", "{{firmware_release}}/examples/raw_vec", "sorted-map", "{{firmware_release}}/examples/raw_vec"]'
@@ -50,9 +50,7 @@ prove:
     # Load the locked workspace and fetch sources before building any proofs.
     lake env true
     python3 scripts/check_proof_sources.py
-    # Mathlib requires the JS assets from its pinned ProofWidgets release.
-    lake build proofwidgets:release
-    lake build --rehash
+    just build-proofs
     dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
     # Lean module names are whitespace-free. Pass them as separate arguments.
     mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
@@ -129,7 +127,7 @@ empty-range-axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
 kernel-check jobs="16":
     #!/usr/bin/env bash
     set -euo pipefail
-    lake build
+    just build-proofs
     dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
     { printf '%s\n' {{ slowest-replays }}; \
         { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
@@ -141,6 +139,19 @@ kernel-check jobs="16":
 # them starts late and finishes last. The rest follow alphabetically, so every module still
 # replays exactly once; a module listed here that no longer exists fails its replay.
 slowest-replays := "Riscfree.RV32.DecoderNormalForm RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
+
+# Fetch Mathlib's official artifacts when needed, then build the project proofs.
+[private]
+build-proofs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! lake -q build --rehash --no-build +Mathlib; then
+        # The pinned cache client predates the current official endpoint.
+        MATHLIB_CACHE_GET_URL="${MATHLIB_CACHE_GET_URL:-https://cache.mathlib.org/mathlib4}" lake exe cache get Mathlib
+        # The cache client can succeed with missing files. Check before building.
+        lake -q build --rehash --no-build +Mathlib
+    fi
+    lake build --rehash
 
 # Build every firmware and QEMU ELF file that `prove` checks.
 [private]
