@@ -19,18 +19,19 @@ This checklist governs project priorities across development sessions.
 
 ## Phase 2: Additional verification
 
-- [ ] Return OOM status and prove failure semantics.
-- [ ] Prove that discarding the set after OOM is safe.
-- [ ] Verify zero production overhead from `Infallible`.
+- [x] Return OOM status and prove failure semantics. `RangeInsert.Bounded.Unified.Premises.run` covers every path and every map and scratch capacity, including zero, with no capacity premise. It returns `OK` exactly when `Call.capacityOutcome` is `success`, so `FULL` is never spurious, and on both outcomes it proves termination, return, saved registers, and preservation outside the writable regions. Witnesses cover every path and outcome.
+- [x] Prove that discarding the set after OOM is safe. After `FULL` the header's data pointer and capacity are unchanged and its length is within capacity.
+- [x] Verify zero production overhead from `Infallible`. Optimized x86-64 assembly for the extracted `u32` production adapter matches the trapping version on Rust 1.89 and 1.100.0 after renaming generic symbols.
+- [ ] Retire the trapping version's execution proofs (`Correct.lean`, `Theorem.lean`, the extension and fresh runs, and their tables and witnesses), which no longer describe a built binary. This requires moving the shared definitions out of about 45 mixed modules first.
 - [ ] Prove correctness over a sequence of successful insertions.
 - [x] Connect cardinality to `ncard`. `RangeSetBlaze.cardinality_eq_ncard` proves that every canonical range set's count equals `s.toSet.ncard`. Lean 4.33.1 and 4.28.0-rc1 both passed the build, regression checks, and kernel replay of the new module. The theorem composes with production insertion's cached-length and union guarantees. See [the mathematical proof](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/blob/fe8832a/RangeSetBlaze/Cardinality.lean).
 - [ ] Prove compositional stack-space bounds, including the complete range-insertion routine.
-- [ ] Prove the firmware shim. Do this after the OOM work, since the calling convention or return-value handling may change.
-- [ ] Add a negative test for `checkCalls`.
+- [ ] Prove the firmware shim. Do this after the OOM work, since the calling convention or return-value handling may change. The OOM work kept the seven-instruction shim; only its `jalr` immediate changed, and the linked-byte check now expects the new words.
+- [x] Add a negative test for `checkCalls`. `reject-range-insert-callee` checks genuine ELF bytes against a wrong expected callee address and accepts only a call-target rejection; the byte-corruption tests remain.
 
 ## Phase 3: Testing and reproducibility
 
-- [ ] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`; rerun after the OOM changes.
+- [x] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`. The bounded OOM firmware (commit `06837d2`), including its `FULL` cases, passed on November 28, 2026, with every collection test and `Range insertion PASS`.
 - [ ] Integrate with the QEMU harness.
 - [x] Pin the Rust toolchain. `rust-toolchain.toml` pins rustc 1.100.0, which built the verified binaries; `just prove` passed with it on November 27, 2026.
 - [ ] Run `just prove` in CI. On a fresh checkout, `just prove` fails because `scripts/check_proof_sources.py` runs before `lake build` has fetched the range-set-blaze-vibe-validation dependency. Fix this ordering when adding CI.
