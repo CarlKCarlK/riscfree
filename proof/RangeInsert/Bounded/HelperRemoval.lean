@@ -1,7 +1,7 @@
 import RangeInsert.Bounded.HelperFinish
 import SortedMap.Remove
 
-/-! One iteration of the `delete_extra` removal loop at `+0x164`: load the next
+/-! One iteration of the `delete_extra` removal loop at `+0x16c`: load the next
 collected key, remove it with the verified `sorted_map_remove` (composed from
 `sortedMapRemoveSailRun`), require the `OK` status, and advance the key
 cursor. -/
@@ -24,7 +24,7 @@ def removeEntry (state : Snapshot) : SortedMap.Remove.Snapshot :=
 
 def afterRemove (state : Snapshot) (endState : SortedMap.Remove.Snapshot) : Snapshot :=
   { state with
-    pc := 0x1b0#32, ra := endState.ra, sp := endState.sp, t1 := endState.t1, s0 := endState.s0,
+    pc := 0x1b8#32, ra := endState.ra, sp := endState.sp, t1 := endState.t1, s0 := endState.s0,
     s1 := endState.s1, a0 := endState.a0, a1 := endState.a1, a2 := endState.a2, a3 := endState.a3,
     a4 := endState.a4, a5 := endState.a5, s2 := endState.s2 }
 
@@ -46,7 +46,7 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
       (SortedMap.Remove.searchBase (removeBase base)) { original with mem := memory })
     (vectorCode : CodeImage PairRemove.instructions
       (SortedMap.Remove.vectorBase (removeBase base)) { original with mem := memory })
-    (state : Snapshot) (atLoop : state.pc = 0x1a0#32) (key : Word)
+    (state : Snapshot) (atLoop : state.pc = 0x1a8#32) (key : Word)
     (keyReadable : Readable original state.s1) (keyWord : WordAt memory state.s1.toNat key)
     (call : SortedMap.Remove.Call) (callHeader : call.header = state.s0) (callKey : call.key = key)
     (removes : call.removes)
@@ -63,7 +63,7 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
     ∃ (final : Snapshot) (after : ByteMemory),
       run (8 + call.count) (sync base { original with mem := memory } state) =
         some (sync base { original with mem := after } final) ∧
-      final.pc = (if state.s2 + 0xfffffffc#32 = 0#32 then 0x1c0#32 else 0x1a0#32) ∧
+      final.pc = (if state.s2 + 0xfffffffc#32 = 0#32 then 0x1c8#32 else 0x1a8#32) ∧
       final.sp = state.sp ∧ final.s0 = state.s0 ∧ final.s1 = state.s1 + 0x4#32 ∧
       final.s2 = state.s2 + 0xfffffffc#32 ∧ final.s3 = state.s3 ∧ final.s4 = state.s4 ∧
       final.s5 = state.s5 ∧ final.s6 = state.s6 ∧ final.s7 = state.s7 ∧ final.s8 = state.s8 ∧
@@ -81,13 +81,13 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
   have machine := frame.mode.toMachineState
   have image := imageOf memory fun _ _ _ => rfl
   let called : Snapshot :=
-    { state with pc := removeOffset, a1 := key, a0 := state.s0, ra := base + 0x1b0#32 }
+    { state with pc := removeOffset, a1 := key, a0 := state.s0, ra := base + 0x1b8#32 }
   have toCall : run 4 (sync base { original with mem := memory } state) =
       some (sync base { original with mem := memory } called) := by
-    refine runStep (step1a0 machine image _ atLoop key keyReadable keyWord) ?_
-    refine runStep (step1a4 machine image _ rfl) ?_
-    refine runStep (step1a8 machine image _ rfl) ?_
-    exact runStep (step1ac machine image _ rfl rfl) rfl
+    refine runStep (step1a8 machine image _ atLoop key keyReadable keyWord) ?_
+    refine runStep (step1ac machine image _ rfl) ?_
+    refine runStep (step1b0 machine image _ rfl) ?_
+    exact runStep (step1b4 machine image _ rfl rfl) rfl
   let entered := sync base { original with mem := memory } called
   have regions : entered.regs.get? Register.pma_regions =
       ({ original with mem := memory } : Machine).regs.get? Register.pma_regions :=
@@ -99,20 +99,20 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
       called called (removeEntry called) removeInside (fun index _ => by fin_cases index <;> rfl)
       (BitVec.add_zero _).symm
     exact inside.symm
-  have returnAligned : (base + 0x1b0#32).toNat % 4 = 0 :=
+  have returnAligned : (base + 0x1b8#32).toNat % 4 = 0 :=
     SortedMap.Remove.alignedTargetNat frame.code.aligned _ (by decide)
   obtain ⟨returnBit0, returnBit1⟩ := alignedBits _ returnAligned
-  have mode : MachineMode entered (base + 0x1b0#32) :=
+  have mode : MachineMode entered (base + 0x1b8#32) :=
     { (machine.withMemory memory).atSync base called with
       returnLow := by rw [BitVec.and_comm]; exact maskEven _ returnBit0
       returnNext := returnBit1
       ra := syncRead called (index := 1) (by decide) }
-  have environment : SortedMap.Remove.Environment (removeBase base) (base + 0x1b0#32) entered :=
+  have environment : SortedMap.Remove.Environment (removeBase base) (base + 0x1b8#32) entered :=
     ⟨mode, removeCode.atSync base called, searchCode.atSync base called,
       vectorCode.atSync base called⟩
   have fits := stack.fits
   obtain ⟨endState, after, ran, endPc, status, endRa, endSp, endS0, endS1, endS2, -, accepted⟩ :=
-    SortedMap.Remove.sortedMapRemoveSailRun (removeBase base) (base + 0x1b0#32) entered call
+    SortedMap.Remove.sortedMapRemoveSailRun (removeBase base) (base + 0x1b8#32) entered call
       (removeEntry called) routineEntered (by change state.s0 = _; exact callHeader.symm)
       (by change key = _; exact callKey.symm) environment
       (removeHeaderTransfer regions enteredMem header) (stackTransfer regions stack)
@@ -129,7 +129,7 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
     have inside := syncInside (frame := { original with mem := after }) base (removeBase base)
       called (afterRemove called endState) endState removeInside
       (fun index _ => by fin_cases index <;> rfl) (by
-        change base + 0x1b0#32 = removeBase base + endState.pc
+        change base + 0x1b8#32 = removeBase base + endState.pc
         rw [endPc, BitVec.add_comm (removeBase base), BitVec.sub_add_cancel])
     change some (sync (removeBase base) { sync base { original with mem := memory } called with
       mem := after } endState) = _
@@ -147,18 +147,18 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
   have ok : (afterRemove called endState).a0 = 0#32 := statusZero
   let final : Snapshot :=
     { afterRemove called endState with
-      pc := if endState.s2 + 0xfffffffc#32 = 0#32 then 0x1c0#32 else 0x1a0#32,
+      pc := if endState.s2 + 0xfffffffc#32 = 0#32 then 0x1c8#32 else 0x1a8#32,
       s1 := endState.s1 + 0x4#32, s2 := endState.s2 + 0xfffffffc#32 }
   have tail : run 4 (sync base { original with mem := after } (afterRemove called endState)) =
       some (sync base { original with mem := after } final) := by
-    refine runStep (step1b0 machine imageAfter _ rfl) ?_
-    rw [if_pos ok]
-    refine runStep (step1b4 machine imageAfter _ rfl) ?_
     refine runStep (step1b8 machine imageAfter _ rfl) ?_
-    exact runStep (step1bc machine imageAfter _ rfl) rfl
+    rw [if_pos ok]
+    refine runStep (step1bc machine imageAfter _ rfl) ?_
+    refine runStep (step1c0 machine imageAfter _ rfl) ?_
+    exact runStep (step1c4 machine imageAfter _ rfl) rfl
   have finalSp : final.sp = endState.sp := rfl
   have finalS0 : final.s0 = endState.s0 := rfl
-  have finalPc : final.pc = (if endState.s2 + 0xfffffffc#32 = 0#32 then 0x1c0#32 else 0x1a0#32) := by
+  have finalPc : final.pc = (if endState.s2 + 0xfffffffc#32 = 0#32 then 0x1c8#32 else 0x1a8#32) := by
     dsimp only [final]
   have finalS1 : final.s1 = endState.s1 + 0x4#32 := rfl
   have finalS2 : final.s2 = endState.s2 + 0xfffffffc#32 := rfl

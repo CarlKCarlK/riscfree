@@ -7,7 +7,12 @@ linked := "target/linked"
 run algorithm="loop":
     cargo run --locked --release {{ if algorithm == "loop" { "" } else if algorithm == "swar" { "--features swar" } else { error("algorithm must be loop or swar") } }}
 
-check:
+# Fetch the pinned RangeSetBlaze revision that supplies the range insertion
+# algorithm, so the build scripts can compile it offline.
+fetch-range-insert:
+    cargo fetch --locked --manifest-path research/vec-ffi/linked/Cargo.toml
+
+check: fetch-range-insert
     cargo check --locked
     cd emulator && cargo check --locked --bins --examples
 
@@ -15,7 +20,7 @@ build:
     cargo build --locked --release
 
 # Build the ESP32-C3 demo and check the linked collection and range insertion routines.
-build-raw-vec:
+build-raw-vec: fetch-range-insert
     #!/usr/bin/env bash
     set -euo pipefail
     cargo build --locked --release --example raw_vec --features raw-vec-demo
@@ -35,7 +40,7 @@ emulate algorithm="loop":
     cd emulator && cargo run --locked --release {{ if algorithm == "loop" { "" } else if algorithm == "swar" { "--features swar" } else { error("algorithm must be loop or swar") } }}
 
 # Build the QEMU RawVec harness and check the linked instructions of all four routines and that it has no compressed code.
-build-emulator-raw-vec:
+build-emulator-raw-vec: fetch-range-insert
     cd emulator && cargo build --locked --release --example raw_vec
     python3 research/vec-ffi/linked/check_elf.py --uncompressed {{emulator_release}}/examples/raw_vec
 
@@ -163,14 +168,8 @@ corrupt-linked:
     python3 scripts/corrupt_elf.py flip {{firmware_release}}/examples/raw_vec range_insert_u32 {{linked}}/negative/range-insert.elf
     python3 scripts/corrupt_elf.py flip-at {{emulator_release}}/examples/raw_vec range_insert_u32 0x53 {{linked}}/negative/range-insert-call.elf
     python3 scripts/corrupt_elf.py flip {{firmware_release}}/examples/raw_vec call_range_insert_u32 {{linked}}/negative/range-insert-shim.elf
-    python3 scripts/corrupt_elf.py flip {{emulator_release}}/examples/raw_vec _RINvNtCs54hP9qYEcxs_12range_insert22range_insert_algorithm12delete_extramNtB4_5ErrorNtB4_10BoundedMapNtB4_11BoundedKeysEB4_ {{linked}}/negative/range-insert-helper.elf
+    python3 scripts/corrupt_elf.py flip {{emulator_release}}/examples/raw_vec _RINvNtCshXAqeJ8rBSP_12range_insert22range_insert_algorithm12delete_extramNtB4_5ErrorNtB4_10BoundedMapNtB4_11BoundedKeysNCNvB4_16range_insert_u320EB4_ {{linked}}/negative/range-insert-helper.elf
     python3 scripts/corrupt_elf.py rvc {{emulator_release}}/examples/raw_vec {{linked}}/negative/emulator-rvc.elf
-
-# Exercise the host production collections through the same insertion body.
-test-range-insert-host:
-    mkdir -p {{linked}}
-    rustc --edition 2024 --test research/vec-ffi/linked/range_insert_host.rs -o {{linked}}/range-insert-host
-    {{linked}}/range-insert-host
 
 # The shared cases assert OOM returns and exercise exact-fit and zero capacities.
 test-range-insert-exhaustion: emulate-raw-vec

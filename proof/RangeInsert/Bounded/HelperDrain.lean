@@ -106,7 +106,7 @@ def drainCount (call : Call) (capacity : Word) (before : Nat → Pair) : Nat →
 /-- The removal loop's registers after `j` removals. -/
 structure DrainRegisters (call : Call) (scratch : Scratch) (collected : Nat) (sp : Word) (j : Nat)
     (state : Snapshot) : Prop where
-  pc : state.pc = if j = collected then 0x1c0#32 else 0x1a0#32
+  pc : state.pc = if j = collected then 0x1c8#32 else 0x1a8#32
   sp : state.sp = sp
   header : state.s0 = call.header
   cursor : state.s1 = scratch.wordSlot j
@@ -318,7 +318,7 @@ theorem drain {base returnAddress : Word} {original : Machine} {initial : Snapsh
       rw [regs.cursor, scratch.wordSlotNat keySlotFits]
       exact (collectedWord j (by omega)).congr fun byte low high =>
         (invariant.others byte (layout.collectedApart j (by omega) byte low high)).symm ▸ rfl
-    have atLoop : state.pc = 0x1a0#32 := by
+    have atLoop : state.pc = 0x1a8#32 := by
       rw [regs.pc, if_neg (by omega)]
     obtain ⟨final, after, ranNext, pc, sp, s0, s1, s2, -, -, -, -, -, -, -, -, dataAfter, lengthAfter,
         capacityAfter, entriesAfter, keptAfter⟩ :=
@@ -395,28 +395,28 @@ theorem Scratch.wordSlotZero (scratch : Scratch) : scratch.wordSlot 0 = scratch.
 
 /-- The removal loop's entry from `+0x154`: no collected keys go straight to
 the epilogue in two instructions; otherwise four instructions reach the loop
-at `+0x164`. -/
+at `+0x16c`. -/
 theorem drainEntry {base : Word} {original : Machine} {memory : ByteMemory}
     {scratch : Scratch} {collected : Nat}
     (machine : MachineState original)
     (image : CodeImage DeleteTable.instructions base { original with mem := memory })
-    (state : Snapshot) (atStart : state.pc = 0x190#32)
-    (lengthReadable : Readable original (state.s1 + 0x4#32))
-    (lengthWord : WordAt memory (state.s1 + 0x4#32).toNat (BitVec.ofNat 32 collected))
-    (dataReadable : Readable original state.s1)
-    (dataWord : WordAt memory state.s1.toNat scratch.data) (fits : 4 * collected < 2 ^ 32) :
+    (state : Snapshot) (atStart : state.pc = 0x198#32)
+    (lengthReadable : Readable original (state.sp + 0xc#32))
+    (lengthWord : WordAt memory (state.sp + 0xc#32).toNat (BitVec.ofNat 32 collected))
+    (dataReadable : Readable original (state.sp + 0x8#32))
+    (dataWord : WordAt memory (state.sp + 0x8#32).toNat scratch.data) (fits : 4 * collected < 2 ^ 32) :
     (collected = 0 → run 2 (sync base { original with mem := memory } state) =
       some (sync base { original with mem := memory }
-        { state with pc := 0x1c0#32, s2 := BitVec.ofNat 32 collected })) ∧
+        { state with pc := 0x1c8#32, s2 := BitVec.ofNat 32 collected })) ∧
     (0 < collected → run 4 (sync base { original with mem := memory } state) =
       some (sync base { original with mem := memory }
         { state with
-          pc := 0x1a0#32, s1 := scratch.wordSlot 0,
+          pc := 0x1a8#32, s1 := scratch.wordSlot 0,
           s2 := BitVec.ofNat 32 (4 * (collected - 0)) })) := by
   constructor
   · intro none
-    refine runStep (step190 machine image _ atStart _ lengthReadable lengthWord) ?_
-    refine runStep (step194 machine image _ rfl) ?_
+    refine runStep (step198 machine image _ atStart _ lengthReadable lengthWord) ?_
+    refine runStep (step19c machine image _ rfl) ?_
     rw [if_pos (by rw [none])]
     rfl
   · intro some
@@ -425,11 +425,11 @@ theorem drainEntry {base : Word} {original : Machine} {memory : ByteMemory}
       have := (remainingZero (count := collected) fits).mp (by
         rw [← countShift fits, zero]; rfl)
       omega
-    refine runStep (step190 machine image _ atStart _ lengthReadable lengthWord) ?_
-    refine runStep (step194 machine image _ rfl) ?_
-    rw [if_neg nonzero]
-    refine runStep (step198 machine image _ rfl _ dataReadable dataWord) ?_
+    refine runStep (step198 machine image _ atStart _ lengthReadable lengthWord) ?_
     refine runStep (step19c machine image _ rfl) ?_
+    rw [if_neg nonzero]
+    refine runStep (step1a0 machine image _ rfl _ dataReadable dataWord) ?_
+    refine runStep (step1a4 machine image _ rfl) ?_
     rw [countShift fits, Nat.sub_zero, scratch.wordSlotZero]
     rfl
 

@@ -1,0 +1,32 @@
+# Builds the bounded range insertion object. `compile.rs` runs this package
+# from the firmware and QEMU build scripts, so both link the same object.
+#
+# RangeSetBlaze is pinned to one revision. That revision supplies both the
+# `Integer` trait and the insertion algorithm source file, which
+# `compile.rs` passes to `range_insert.rs`. Changing the revision changes
+# the linked machine code that `just prove` checks.
+[package]
+name = "range_insert"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+path = "range_insert.rs"
+
+[dependencies]
+range-set-blaze = { git = "https://github.com/CarlKCarlK/range-set-blaze", rev = "6a9dbe70d883563ecf234cfdc9224a2d911b6ac1", default-features = false }
+
+# The verified object is compiled at opt-level 1, as before this package
+# existed. RangeSetBlaze is compiled at opt-level 3, which lets its small
+# `u32` `Integer` methods inline into the object. At opt-level 1, the object
+# instead gains four out-of-line calls to `Integer::safe_len`.
+[profile.release]
+opt-level = 1
+panic = "abort"
+codegen-units = 1
+
+[profile.release.package.range-set-blaze]
+opt-level = 3
