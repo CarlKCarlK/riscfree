@@ -246,3 +246,8 @@ OOM Spec addition:
 - Prove that insertion succeeds whenever the actual intermediate
   storage requirements are met and returns OOM otherwise.
 - Do not permit spurious OOM returns.
+
+- [ ] Integrate the shared, fallible insertion algorithm and production
+      collection adapters into RangeSetBlaze itself. Have riscfree
+      compile the same algorithm source. Preserve RangeSetBlaze's
+      public API, MSRV, behavior, and performance.
