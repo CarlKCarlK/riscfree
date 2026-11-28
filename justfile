@@ -45,9 +45,15 @@ emulate-raw-vec: build-emulator-raw-vec
 
 # Check the Lean proofs and their axioms, then compare each routine's linked bytes in the firmware and the QEMU harness that call it.
 prove:
-    python3 scripts/check_proof_sources.py
-    lake build
-    lake env lean --run scripts/AxiomAudit.lean $(python3 scripts/check_proof_sources.py --dependency-modules)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Load the locked workspace and fetch sources before building any proofs.
+    lake env python3 scripts/check_proof_sources.py
+    lake build --rehash
+    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
+    # Lean module names are whitespace-free. Pass them as separate arguments.
+    mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
+    lake env lean --run scripts/AxiomAudit.lean "${dependency_modules[@]}"
     just axiom-paths
     just build-linked
     just corrupt-linked
@@ -118,12 +124,15 @@ empty-range-axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
 # all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
 # 16 jobs was the fastest of 12, 16, 24, and 32 (docs/build-performance.md).
 kernel-check jobs="16":
+    #!/usr/bin/env bash
+    set -euo pipefail
     lake build
+    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
     { printf '%s\n' {{ slowest-replays }}; \
         { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
-        python3 scripts/check_proof_sources.py --dependency-modules; } | sort | \
-        grep -vxF {{ prepend("-e ", slowest-replays) }}; } | \
-        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed {} in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean {} > /dev/null'
+        printf '%s\n' "$dependency_modules"; } | sort | \
+        grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
+        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean "$1" > /dev/null' sh {}
 
 # The longest replays (about 210, 180, and 150 s with 16 jobs), which `kernel-check` starts first so that none of
 # them starts late and finishes last. The rest follow alphabetically, so every module still

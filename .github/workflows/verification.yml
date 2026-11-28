@@ -1,0 +1,113 @@
+name: Verification
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      clean:
+        description: Build without restoring any caches
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Rust host and QEMU tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils qemu-system-misc
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version
+          archive="$RUNNER_TEMP/just-1.58.0.tar.gz"
+          curl -fsSL -o "$archive" https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-unknown-linux-musl.tar.gz
+          echo "4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" just
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Restore Cargo downloads
+        if: github.event_name != 'schedule' && !inputs.clean
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/registry/cache
+          key: cargo-tests-ubuntu-24.04-x64-${{ hashFiles('rust-toolchain.toml', 'research/vec-ffi/Cargo.lock') }}
+      - name: Run host tests
+        run: |
+          just test-range-insert-host
+          cargo test --locked --manifest-path research/vec-ffi/Cargo.toml --target x86_64-unknown-linux-gnu
+      - name: Execute both popcounts and the collection and range-insertion tests
+        run: |
+          just emulate
+          just emulate swar
+          just test-range-insert-exhaustion
+
+  proof:
+    name: Lean proofs, linked ELFs, and kernel replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      LEAN_NUM_THREADS: 2
+      LAKE_NO_CACHE: true
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install proof tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils time
+          rustup toolchain install --profile minimal --no-self-update
+          rustc --version
+          archive="$RUNNER_TEMP/just-1.58.0.tar.gz"
+          curl -fsSL -o "$archive" https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-unknown-linux-musl.tar.gz
+          echo "4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" just
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none --no-modify-path
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Record runner resources
+        run: |
+          nproc
+          lscpu | sed -n '/^Model name:/p'
+          free -h
+          df -h .
+      - name: Fetch locked Lake sources
+        run: lake env true
+      - name: Restore Lean build artifacts
+        if: github.event_name != 'schedule' && !inputs.clean
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .lake/build
+            .lake/packages/*/.lake/build
+          key: lean-ubuntu-24.04-x64-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml', 'proof/**/*.lean') }}
+      - name: Restore Cargo downloads
+        if: github.event_name != 'schedule' && !inputs.clean
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/registry/cache
+          key: cargo-proof-ubuntu-24.04-x64-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'emulator/Cargo.lock') }}
+      - name: Elaborate proofs, audit axioms, and check the linked ELFs
+        run: /usr/bin/time -v just prove
+      - name: Replay declarations through Lean's kernel
+        run: /usr/bin/time -v just kernel-check 2
+      - name: Record disk usage
+        if: always()
+        run: |
+          df -h .
+          du -sh ~/.elan/toolchains
+          du -sh .lake target emulator/target 2>/dev/null || true
