@@ -68,6 +68,7 @@ prove:
         '"reject-range-insert", "{{linked}}/negative/range-insert-call.elf",' \
         '"reject-range-insert-callee", "{{emulator_release}}/examples/raw_vec",' \
         '"reject-range-insert-callee", "{{firmware_release}}/examples/raw_vec",' \
+        '"reject-range-insert-helper", "{{linked}}/negative/range-insert-helper.elf",' \
         '"reject-range-insert-shim", "{{linked}}/negative/range-insert-shim.elf",' \
         '"uncompressed", "{{emulator_release}}/examples/raw_vec",' \
         '"reject-popcount", "{{linked}}/negative/popcount.elf",' \
@@ -162,6 +163,7 @@ corrupt-linked:
     python3 scripts/corrupt_elf.py flip {{firmware_release}}/examples/raw_vec range_insert_u32 {{linked}}/negative/range-insert.elf
     python3 scripts/corrupt_elf.py flip-at {{emulator_release}}/examples/raw_vec range_insert_u32 0x53 {{linked}}/negative/range-insert-call.elf
     python3 scripts/corrupt_elf.py flip {{firmware_release}}/examples/raw_vec call_range_insert_u32 {{linked}}/negative/range-insert-shim.elf
+    python3 scripts/corrupt_elf.py flip {{emulator_release}}/examples/raw_vec _RINvNtCs54hP9qYEcxs_12range_insert22range_insert_algorithm12delete_extramNtB4_5ErrorNtB4_10BoundedMapNtB4_11BoundedKeysEB4_ {{linked}}/negative/range-insert-helper.elf
     python3 scripts/corrupt_elf.py rvc {{emulator_release}}/examples/raw_vec {{linked}}/negative/emulator-rvc.elf
 
 # Exercise the host production collections through the same insertion body.

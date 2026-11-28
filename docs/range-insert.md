@@ -405,16 +405,34 @@ bounded image. The helper is 12 bytes longer, so the entry point starts at
 satisfies the bundled premises and selects the stated path and outcome
 for the empty, contained, and extension paths, both causes of fresh
 insertion, extension and fresh insertion with zero scratch (`FULL`), and
-fresh insertion into a full map (`FULL`). An empty map with zero map and
-scratch capacity returns `OK` for a backward range and `FULL` for a
-singleton. A fresh input that absorbs two successors returns `FULL` with
-one scratch word, after one successful append, and `OK` with two (exact
-fit). The machine takes the map length and cached count as parameters, so
+fresh insertion into a full map (`FULL`), with no predecessor or with a
+strict-gap predecessor. An empty map with zero map and scratch capacity
+returns `OK` for a backward range and `FULL` for a singleton. Contained and
+extension inputs succeed with the map length equal to its capacity. A fresh
+input and an extension input that each absorb two successors return `FULL`
+with one scratch word, after one successful append, and `OK` with two
+(exact fit). The machine takes the map length and cached count as parameters, so
 the three-range map (cache 15) and the empty map (cache 0) share one
 layout proof. `modelRuns` applies the theorem.
 
-The bounded theorem reaches exactly the trapping theorem's 71 axioms: the
-Sail model's external declarations, `Classical.choice`, and `Quot.sound`.
+Three axiom checks measure different things.
+
+- Theorem dependencies: `Bounded.Unified.Premises.run`,
+  `Bounded.Unified.InsertionPremises.run`, and the trapping
+  `Nonempty.InsertionPremises.run` each depend on the same 72 axioms, as
+  `#print axioms` lists them: Lean's `propext`, `Quot.sound`, and
+  `Classical.choice`, and 69 Sail extern stubs. Most of the stubs are
+  reached only through Sail's generic `execute`, which covers
+  floating-point and atomic instructions the routine never executes. An
+  earlier count of 71 dropped `cancel_reservation`, which `#print axioms`
+  prints on the same line as its header.
+- Repository audit: `AxiomAudit` checks all 9,227 declarations in 137
+  modules against an allow list of the same 72 axioms.
+- Restricted instruction paths: `just axiom-paths` blocks the generic
+  `execute` and searches from the executors of the instruction classes the
+  routine uses. For both bounded theorems it reaches exactly 7 axioms: the
+  three standard axioms plus `load_reservation`, `match_reservation`,
+  `plat_term_write`, and `sys_enable_experimental_extensions`.
 Kernel replay of the 24 new execution modules took 89 s. The two tables,
 their step lemmas, and the empty path replayed in 263 s.
 

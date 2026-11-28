@@ -418,7 +418,11 @@ theorem everyOutcome :
     (call 3 2 11).path = .fresh ∧ outcome 15 3 2 11 4 1 = .scratchFull ∧
       outcome 15 3 2 11 4 2 = .success ∧
     (call 0 2 1).path = .empty ∧ outcome 0 0 2 1 0 0 = .success ∧
-    (call 0 5 5).path = .fresh ∧ outcome 0 0 5 5 0 0 = .mapFull := by
+    (call 0 5 5).path = .fresh ∧ outcome 0 0 5 5 0 0 = .mapFull ∧
+    outcome 15 3 18 19 3 3 = .mapFull ∧ outcome 15 3 5 7 3 3 = .success ∧
+      outcome 15 3 10 11 3 3 = .success ∧
+    (call 3 10 21).path = .extension ∧ outcome 15 3 10 21 4 1 = .scratchFull ∧
+      outcome 15 3 10 21 4 2 = .success := by
   decide
 
 /-- The bundle invokes the bounded theorem on the concrete machine. -/
@@ -459,11 +463,13 @@ private theorem empty {start stop : Word} {path : Path} {result : Nonempty.Capac
     (representsEmpty _ _) accurateEmpty⟩
 
 /-- Every path and every capacity outcome has a witness: the four
-successful paths (two causes of fresh insertion), a full map, zero scratch
-on both modifying paths, an empty map with no map or scratch capacity (a
-backward range succeeds and a singleton returns FULL), and a fresh input
-that accepts two successors, which returns FULL with one scratch word after
-one successful append and succeeds with two (exact fit). -/
+successful paths (two causes of fresh insertion), a full map for both
+causes of fresh insertion, zero scratch on both modifying paths, an empty
+map with no map or scratch capacity (a backward range succeeds and a
+singleton returns FULL), contained and extension inputs that succeed with
+the map length equal to its capacity, and a fresh input and an extension
+input that each accept two successors, returning FULL with one scratch
+word after one successful append and succeeding with two (exact fit). -/
 theorem allOutcomes :
     Witness 15 3 11 10 4 3 threeRanges .empty .success ∧
     Witness 15 3 5 7 4 3 threeRanges .contained .success ∧
@@ -476,7 +482,12 @@ theorem allOutcomes :
     Witness 15 3 2 11 4 1 threeRanges .fresh .scratchFull ∧
     Witness 15 3 2 11 4 2 threeRanges .fresh .success ∧
     Witness 0 0 2 1 0 0 emptySet .empty .success ∧
-    Witness 0 0 5 5 0 0 emptySet .fresh .mapFull := by
+    Witness 0 0 5 5 0 0 emptySet .fresh .mapFull ∧
+    Witness 15 3 18 19 3 3 threeRanges .fresh .mapFull ∧
+    Witness 15 3 5 7 3 3 threeRanges .contained .success ∧
+    Witness 15 3 10 11 3 3 threeRanges .extension .success ∧
+    Witness 15 3 10 21 4 1 threeRanges .extension .scratchFull ∧
+    Witness 15 3 10 21 4 2 threeRanges .extension .success := by
   have large : Sizes 3 4 3 := ⟨by decide, by decide, by decide⟩
   have noScratch : Sizes 3 4 0 := ⟨by decide, by decide, by decide⟩
   have fullMap : Sizes 3 3 3 := ⟨by decide, by decide, by decide⟩
@@ -484,12 +495,16 @@ theorem allOutcomes :
   have twoWords : Sizes 3 4 2 := ⟨by decide, by decide, by decide⟩
   obtain ⟨emptyPath, emptyOk, contained, containedOk, extension, extensionOk, extensionFull,
     first, firstOk, firstFull, gap, gapOk, gapFull, absorbs, absorbsShort, absorbsFit,
-    emptyMap, emptyMapOk, singleton, singletonFull⟩ := everyOutcome
+    emptyMap, emptyMapOk, singleton, singletonFull, gapFullMap, containedAtCapacity,
+    extensionAtCapacity, twoSuccessors, twoShort, twoFit⟩ := everyOutcome
   exact ⟨three large emptyPath emptyOk, three large contained containedOk,
     three large extension extensionOk, three noScratch extension extensionFull,
     three large first firstOk, three fullMap first firstFull,
     three large gap gapOk, three noScratch gap gapFull,
     three oneWord absorbs absorbsShort, three twoWords absorbs absorbsFit,
-    empty emptyMap emptyMapOk, empty singleton singletonFull⟩
+    empty emptyMap emptyMapOk, empty singleton singletonFull,
+    three fullMap gap gapFullMap, three fullMap contained containedAtCapacity,
+    three fullMap extension extensionAtCapacity,
+    three oneWord twoSuccessors twoShort, three twoWords twoSuccessors twoFit⟩
 
 end Riscfree.RangeInsert.Bounded.Nonvacuity

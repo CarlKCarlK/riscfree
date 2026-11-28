@@ -38,6 +38,9 @@ words of the table its proof decodes (see `proof/Riscfree/Elf.lean`):
 * `range-insert-callee`: `range-insert` with the expected upper-bound callee
   moved 4 bytes. Used only as `reject-range-insert-callee` on a genuine ELF,
   it shows that call-target validation rejects a wrong callee on its own.
+* `range-insert-helper`: `range-insert`, used only as `reject-range-insert-helper`
+  on an ELF whose deletion helper bytes were corrupted. The rejection must
+  name the helper's symbol.
 * `raw-vec-shim`: the u32 calling shim, and that its `call` reaches the
   routine exactly `routineOffset` bytes ahead.
 * `uncompressed`: the file has no compressed instructions, as the QEMU harness
@@ -145,6 +148,7 @@ def runCheck : String → String → IO Unit
       throw (IO.userError "sorted_map_remove call targets differ from the Lean proof")
   | "range-insert", path => checkRangeInsert path
   | "range-insert-callee", path => checkRangeInsert path (calleeSkew := 4)
+  | "range-insert-helper", path => checkRangeInsert path
   | "range-insert-shim", path => checkRangeInsertShim path
   | "raw-vec-shim", path => checkRawVecShim path
   | "uncompressed", path => verifyUncompressed path
@@ -154,6 +158,8 @@ def runCheck : String → String → IO Unit
 def rejectionReasons : String → List String
   -- Genuine bytes with a wrong expected callee must fail in call-target validation alone.
   | "range-insert-callee" => ["Range insertion call target differs"]
+  -- A corrupted deletion helper must fail on the helper's own bytes.
+  | "range-insert-helper" => [s!"{RangeInsert.Bounded.DeleteTable.symbol} bytes differ from the Lean proof"]
   | _ => ["bytes differ from the Lean proof", "Range insertion call target differs", "EF_RISCV_RVC is set"]
 
 def expectRejection (check path : String) : IO Unit := do
