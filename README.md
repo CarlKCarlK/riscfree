@@ -86,19 +86,23 @@ and all Lean sources under `proof/`. Lake fetches package sources before cache
 restore and rehashes build inputs in `just prove`. Source and axiom checks,
 fresh Rust ELF builds, linked-byte checks and their negative tests, and kernel
 replay run on cache hits. The weekly run on the default branch and a manual
-dispatch with `clean` selected skip cache restore and save. CI disables Lake's
-remote build cache in both modes.
+dispatch with `clean` selected skip GitHub Actions cache restore and save.
+CI disables Lake's automatic remote build cache in both modes. The pinned
+Mathlib configuration requires ProofWidgets' packaged JavaScript assets, so
+`just prove` explicitly fetches that dependency's release archive, which also
+contains its compiled Lean files. A clean run builds Mathlib, Pico FV, and
+the riscfree proofs from source.
 
 ## Lean proof
 
-`just prove` checks
-the Lean proofs, then builds each firmware variant and compares the linked bytes of the
-routine it calls with the instruction words decoded by Sail: all 56 bytes of
+After checking the Lean proofs, `just prove` builds each firmware variant
+and compares the linked bytes of the routines with the instruction words
+decoded by Sail. It checks all 56 bytes of
 `popcount128`, all 112 bytes of `popcount128_swar`, all 120 bytes of
 `raw_vec_u32_insert`, all 28 bytes of its calling shim, all 132 bytes of
 `raw_vec_pair_insert`, all 92 bytes of `raw_vec_u32_remove`, and all 100 bytes
 of `raw_vec_pair_remove`. It makes the same comparison for the QEMU harness,
-and checks that the harness has no compressed instructions. These checks run with the build tools listed above.
+and checks that the harness has no compressed instructions.
 
 `popcount128SailCorrect` and `popcount128SwarSailCorrect` cover every 128-bit
 input. Each states the exact number of Sail instructions until the return:
@@ -211,33 +215,14 @@ The files are:
   branches.
 - `proof/Riscfree/Elf.lean`: the ELF reading behind `scripts/LinkedBytes.lean`.
 
-On a clean build, `lake build` spends about 15 minutes, once, simplifying the
-decoder. After that, `Popcount` elaborates in about 60 seconds and
-`PopcountSwar` in about 100, compared with 84 and 145 seconds when every word
-went through `simp`. `just kernel-check` optionally replays every module under
-`proof/` through Lean's kernel, one module at a time, with `leanchecker`'s
-replay function (`scripts/KernelCheck.lean`), 16 modules in parallel by default
-(`just kernel-check 8` for fewer), starting with the three longest. It is not
-part of `just prove` and takes about 3.5 minutes, most of it the decoder normal
-form's replay.
-
-With everything built, `just prove` takes about 93 seconds. Editing an
-application theorem such as `proof/RawVec/PairInsert.lean` rebuilds in about 13
-seconds. Editing a table of step lemmas such as
-`proof/RawVec/PairInsert/Instructions.lean`, or a module it imports, costs
-about 110 seconds. [docs/build-performance.md](docs/build-performance.md)
-records these times and how the job count affects kernel replay.
-
-The decoder normal form is rebuilt only when
-`proof/Riscfree/RV32/DecoderNormalForm.lean`, a module it imports
-(`Riscfree.NormalForm`, `Riscfree.StateRun`, and `Riscfree.RV32.Effects`), the Lean toolchain, or
-the pinned Lake packages change. Application proofs and the rest of
-`proof/Riscfree/RV32/` do not invalidate it. To seed a new worktree, copy an
-existing worktree's `.lake` directory with `cp -a` before the first
-`lake build`. Lake checks each module's source and imports and rebuilds only
-what differs, so a stale copy costs time but never yields an unchecked
-module. Do not share `.lake` between worktrees with a symbolic link or hard
-links, because a build in one would then overwrite the other's files.
+Lake rebuilds the decoder normal form when its source, imports, Lean
+toolchain, or pinned Lake packages change. The decoder simplification
+dominates a clean build. With the compiled declarations available,
+`just kernel-check` replays each proof module and each scanned mathematical
+dependency module with `leanchecker`'s replay function
+(`scripts/KernelCheck.lean`). It defaults to 16 workers for development
+machines. Use `just kernel-check 2` on a machine with resources comparable
+to the CI runner. [Historical development build timings](docs/build-performance.md)
 
 Each theorem's `entry` premise and `Platform` structure specify the starting
 state and execution conditions. The code mapping supplies the linked halfwords
@@ -351,7 +336,7 @@ insertion objects, so the verified shim's call offset does not move.
 After installing the build tools above, install the flashing tool:
 
 ```bash
-cargo install espflash --locked
+cargo install espflash --locked --version 4.5.0
 ```
 
 In WSL 2, attach the board with `hey attach-esp` if the global recipe is installed.

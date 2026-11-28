@@ -48,7 +48,10 @@ prove:
     #!/usr/bin/env bash
     set -euo pipefail
     # Load the locked workspace and fetch sources before building any proofs.
-    lake env python3 scripts/check_proof_sources.py
+    lake env true
+    python3 scripts/check_proof_sources.py
+    # Mathlib requires the JS assets from its pinned ProofWidgets release.
+    lake build proofwidgets:release
     lake build --rehash
     dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
     # Lean module names are whitespace-free. Pass them as separate arguments.

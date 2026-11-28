@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       clean:
-        description: Build without restoring any caches
+        description: Build without GitHub Actions caches
         type: boolean
         default: false
 
@@ -41,7 +41,7 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Restore Cargo downloads
         if: github.event_name != 'schedule' && !inputs.clean
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.cargo/registry/cache
           key: cargo-tests-ubuntu-24.04-x64-${{ hashFiles('rust-toolchain.toml', 'research/vec-ffi/Cargo.lock') }}
@@ -89,7 +89,7 @@ jobs:
         run: lake env true
       - name: Restore Lean build artifacts
         if: github.event_name != 'schedule' && !inputs.clean
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             .lake/build
@@ -97,7 +97,7 @@ jobs:
           key: lean-ubuntu-24.04-x64-v1-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.toml', 'proof/**/*.lean') }}
       - name: Restore Cargo downloads
         if: github.event_name != 'schedule' && !inputs.clean
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.cargo/registry/cache
           key: cargo-proof-ubuntu-24.04-x64-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'emulator/Cargo.lock') }}
