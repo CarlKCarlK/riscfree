@@ -26,10 +26,12 @@ extension length before that pass. The explicit loop implements the
 production `map_while(...).collect()` stopping and append order.
 
 The mathematical proofs come from range-set-blaze-vibe-validation, a
-pinned Lake dependency (commit `09f0d01d` on its `main`), so riscfree
-keeps no copy of them. That commit exposes the fresh and extension branches of the
+pinned Lake dependency (commit `fe8832a` on its `main`), so riscfree
+keeps no copy of them. It exposes the fresh and extension branches of the
 production model (`internalAddProduction_fresh` and
-`internalAddProduction_extension`), which `Theorem.lean` uses. The
+`internalAddProduction_extension`), which `Theorem.lean` uses. Since
+`fe8832a` it also proves `RangeSetBlaze.cardinality_eq_ncard`: a canonical
+set's count is the `ncard` of its set of integers. The
 library is in the `RangeSetBlazeValidation` namespace, because Sail also
 declares a top-level `IntRange`. Its sources build with both its own Lean 4.33.1 and
 riscfree's Lean 4.28.0-rc1, without separate copies. riscfree requires it
@@ -48,7 +50,7 @@ construction. `Arithmetic.lean` proves the unsigned endpoint comparisons
 and widened inclusive width, including an inclusive length of `2^32`.
 It also establishes the exact two-word addition and subtraction identities
 used in the RV32I bookkeeping.
-[Mathematical proof](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/blob/09f0d01d148f2c18e86fe55ff543c8851a177842/RangeSetBlaze/AlgoC.lean)
+[Mathematical proof](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/blob/fe8832a4cd95bcf1e765052b20d0deb3404276d1/RangeSetBlaze/AlgoC.lean)
 
 ## Storage and machine costs
 

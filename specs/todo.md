@@ -223,7 +223,7 @@ Explore whether this approach generalizes to other existing Rust algorithms thro
 
 - Leave its `python` branch alone for now. Later, review whether its work should be merged. It is another example of the value of having a single mathematical proof library serving multiple implementations.
 - Its `main` (merged at `fe8832a`) adds Lean 4.28.0-rc1 alongside the default Lean 4.33.1 job. Both jobs verify the same proof sources.
-- [ ] Update riscfree's dependency pin (`lakefile.toml` and `lake-manifest.json`, now `09f0d01`) to `fe8832a` or later, so riscfree can use `RangeSetBlaze.cardinality_eq_ncard`. Wait until the OOM proof work in the `riscfree-range-insert-oom` worktree lands, then rerun `just prove`.
+- [x] Update riscfree's dependency pin (`lakefile.toml` and `lake-manifest.json`) from `09f0d01` to `fe8832a`, so riscfree can use `RangeSetBlaze.cardinality_eq_ncard`. Done after the OOM work merged (November 28, 2026). On merged `main`, `just prove` passed (including the axiom audit, all 16 axiom-path checks, linked bytes, and every negative test), `just kernel-check` replayed all 138 modules, and the host and QEMU range-insertion tests passed.
 
 ### Proof automation
 
