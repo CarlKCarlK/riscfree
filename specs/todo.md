@@ -66,10 +66,13 @@ Improve reusable proof infrastructure only as needed by the approved work.
 - This is a project-wide plan, not an assignment to complete in a single session.
 
 
-- [ ] Cover all legitimate collection and scratch capacities, including
-      zero, and prove that OOM is never returned spuriously.
-- [ ] Establish the validity of all memory accesses, including reads,
-      on both successful and failed executions.
+- [x] Cover all legitimate collection and scratch capacities, including
+      zero, and prove that OOM is never returned spuriously. Done for range
+      insertion by `RangeInsert.Bounded.Unified.Premises.run`, merged at `1fa2862`.
+- [x] Establish the validity of all memory accesses, including reads,
+      on both successful and failed executions. Done for range insertion:
+      both outcomes are complete Sail runs whose every load and store is
+      justified by a readable or writable premise.
 
 ---
 
@@ -232,7 +235,7 @@ Explore whether this approach generalizes to other existing Rust algorithms thro
 
 ### Bounded-backend failure
 
-- [ ] **Return OOM status from the bounded range-insertion backend.** After completing the current machine-code proof, change the generic collection interface to propagate allocation failures via `Result`, preferably with an associated error type. The production `BTreeMap`/`Vec` backend uses `Infallible` and retains its existing allocation-failure behavior. The bounded RISC-V backend returns an OOM status instead of trapping when either the map or the deletion-key buffer runs out of capacity.
+- [x] **Return OOM status from the bounded range-insertion backend.** Merged at `1fa2862`; see the Phase 2 checklist and `docs/range-insert.md`. After completing the current machine-code proof, change the generic collection interface to propagate allocation failures via `Result`, preferably with an associated error type. The production `BTreeMap`/`Vec` backend uses `Infallible` and retains its existing allocation-failure behavior. The bounded RISC-V backend returns an OOM status instead of trapping when either the map or the deletion-key buffer runs out of capacity.
   - On success, retain the existing correctness guarantees.
   - On OOM, guarantee memory safety, stack restoration, and preservation of unrelated memory. The caller must discard the set; its contents, canonical representation, and cached cardinality need not remain valid.
   - Do not introduce rollback, transactional semantics, or preliminary capacity checks.
