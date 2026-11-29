@@ -73,7 +73,8 @@ Flashing and observing the ESP32-C3 serial test results are manual. You can
 omit the QEMU package for a proof-only run.
 
 On a fresh checkout, `just prove` fetches the pinned Lake sources before
-scanning them and uses Mathlib's official precompiled cache via
+scanning them. It rejects Lake's stale-manifest warning and uses Mathlib's
+official precompiled cache via
 `lake exe cache get Mathlib`. It checks that the cache is complete before
 elaborating the riscfree proofs. Mathlib's cache client also fetches the pinned
 ProofWidgets JavaScript assets.

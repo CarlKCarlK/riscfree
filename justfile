@@ -47,8 +47,7 @@ emulate-raw-vec: build-emulator-raw-vec
 prove:
     #!/usr/bin/env bash
     set -euo pipefail
-    # Load the locked workspace and fetch sources before building any proofs.
-    lake env true
+    just fetch-proof-deps
     python3 scripts/check_proof_sources.py
     just build-proofs
     dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
@@ -139,6 +138,22 @@ kernel-check jobs="16":
 # them starts late and finishes last. The rest follow alphabetically, so every module still
 # replays exactly once; a module listed here that no longer exists fails its replay.
 slowest-replays := "Riscfree.RV32.DecoderNormalForm RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
+
+# Fetch the locked sources before restoring artifacts or scanning proof sources.
+[private]
+fetch-proof-deps:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if diagnostics=$(lake --no-ansi env true 2>&1); then
+        if [[ -n "$diagnostics" ]]; then
+            printf '%s\n' "$diagnostics" >&2
+        fi
+        # The pinned Lake can warn and exit successfully using the old lockfile.
+        [[ "$diagnostics" != *"warning: manifest out of date:"* ]]
+    else
+        printf '%s\n' "$diagnostics" >&2
+        exit 1
+    fi
 
 # Fetch Mathlib's official artifacts when needed, then build the project proofs.
 [private]

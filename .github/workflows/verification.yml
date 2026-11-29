@@ -120,7 +120,7 @@ jobs:
           free -h
           df -h .
       - name: Fetch locked Lake sources
-        run: lake env true
+        run: just fetch-proof-deps
       - name: Compute Lean cache keys
         id: lean-keys
         if: ${{ !inputs.full }}
