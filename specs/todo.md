@@ -32,9 +32,17 @@ This checklist governs project priorities across development sessions.
 ## Phase 3: Testing and reproducibility
 
 - [x] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`. The bounded OOM firmware (commit `06837d2`), including its `FULL` cases, passed on November 28, 2026, with every collection test and `Range insertion PASS`.
-- [ ] Integrate with the QEMU harness.
+- [x] Integrate with the QEMU harness. `just test-range-insert-exhaustion`
+  executes the shared collection and range-insertion cases, including exact-fit
+  and zero capacities.
 - [x] Pin the Rust toolchain. `rust-toolchain.toml` pins rustc 1.100.0, which built the verified binaries; `just prove` passed with it on November 27, 2026.
-- [ ] Run `just prove` in CI. On a fresh checkout, `just prove` fails because `scripts/check_proof_sources.py` runs before `lake build` has fetched the range-set-blaze-vibe-validation dependency. Fix this ordering when adding CI.
+- [x] Confirm GitHub Actions runs for the reproducibility feature branch. The
+  verification workflow runs host and QEMU tests, `just prove`, and independent
+  kernel replay. `just prove` now loads Lake's locked dependency sources before
+  scanning the proof sources and elaborating the proofs. On commit `933d978`,
+  the cold routine, warm routine, and manual full runs all passed on
+  November 28, 2026. The warm proof job took 4 min 51 s (README, Measured
+  build resources).
 - [x] Add Lean 4.28.0-rc1 to the mathematical repository's CI matrix. The compatibility job uses the same locked Mathlib and transitive dependency revisions as riscfree. Both matrix jobs passed `lake build` and `lake test` on the `lean-ci-cardinality` feature branch ([run](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/actions/runs/46100115283)). The branch was fast-forward merged into the mathematical repository's `main` at `fe8832a`, where both jobs passed again ([run](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/actions/runs/46101248745)).
 
 ## Infrastructure
