@@ -31,7 +31,7 @@ This checklist governs project priorities across development sessions.
 
 ## Phase 3: Testing and reproducibility
 
-- [x] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`. The bounded OOM firmware (commit `06837d2`), including its `FULL` cases, passed on November 28, 2026, with every collection test and `Range insertion PASS`.
+- [x] Pass ESP32-C3 hardware tests on the final implementation. The pre-OOM baseline passed on November 27, 2026, including `Range insertion PASS`. The bounded OOM firmware (commit `06837d2`), including its `FULL` cases, passed on November 28, 2026, with every collection test and `Range insertion PASS`. The firmware built from RangeSetBlaze's shared algorithm at `6a9dbe70` (riscfree commit `0e655a0`) also passed on the board on November 28, 2026, with every collection test and `Range insertion PASS`.
 - [ ] Integrate with the QEMU harness.
 - [x] Pin the Rust toolchain. `rust-toolchain.toml` pins rustc 1.100.0, which built the verified binaries; `just prove` passed with it on November 27, 2026.
 - [ ] Run `just prove` in CI. On a fresh checkout, `just prove` fails because `scripts/check_proof_sources.py` runs before `lake build` has fetched the range-set-blaze-vibe-validation dependency. Fix this ordering when adding CI.
@@ -251,7 +251,12 @@ OOM Spec addition:
   storage requirements are met and returns OOM otherwise.
 - Do not permit spurious OOM returns.
 
-- [ ] Integrate the shared, fallible insertion algorithm and production
+- [x] Integrate the shared, fallible insertion algorithm and production
       collection adapters into RangeSetBlaze itself. Have riscfree
       compile the same algorithm source. Preserve RangeSetBlaze's
-      public API, MSRV, behavior, and performance.
+      public API, MSRV, behavior, and performance. RangeSetBlaze merged
+      `6a9dbe70` into `main` at `452a3e53`; riscfree compiles that file
+      from the pinned revision. All 10 RangeSetBlaze CI jobs passed,
+      including MSRV 1.89. A first medium mixed `i64` timing on Rust 1.89
+      was 13.3% slower, but paired reruns on fixed cores measured −1.5%
+      and +2.6%, so no consistent regression.

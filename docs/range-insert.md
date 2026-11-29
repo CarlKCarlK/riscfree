@@ -200,7 +200,10 @@ decode table, the search theorem, and the empty path's frame lemmas.
   The physical ESP32-C3 run on November 27, 2026 tested the pre-OOM
   (trapping) firmware and printed `Range insertion PASS`. The bounded OOM
   firmware, including its `FULL` cases, passed on the board on November 28,
-  2026, printing `Range insertion PASS` (commit `06837d2`). Both runs
+  2026, printing `Range insertion PASS` (commit `06837d2`). The firmware
+  built from RangeSetBlaze's shared algorithm at the pinned revision
+  `6a9dbe70` (riscfree commit `0e655a0`) passed on the board on November 28,
+  2026, with every collection test and `Range insertion PASS`. All three runs
   go through the compressed caller's firmware shim, whose formal proof is
   still pending.
 - The ELF checks compare both bounded range insertion symbols with
@@ -211,9 +214,11 @@ decode table, the search theorem, and the empty path's frame lemmas.
   `reject-range-insert-callee`, keeps the genuine bytes of both ELFs but
   expects the upper-bound call 4 bytes away, so the rejection comes from
   call-target validation alone.
-- The shared algorithm and its production `BTreeMap`/`Vec` adapters are
-  extracted copies. Integrating them into RangeSetBlaze itself, so that
-  riscfree compiles the same source, remains open.
+- riscfree keeps no copy of the algorithm. It compiles
+  `src/set/range_insert_algorithm.rs` from the pinned RangeSetBlaze revision
+  `6a9dbe70`, which RangeSetBlaze's `main` contains through merge commit
+  `452a3e53`. RangeSetBlaze runs the same file on its `BTreeMap`/`Vec`
+  adapters.
 
 `RangeInsert.DeleteExtra.Premises.run` proves the linked deletion helper
 from entry to return. It reuses the proved lower bound, word append, and
