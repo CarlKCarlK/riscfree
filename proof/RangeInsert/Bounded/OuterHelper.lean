@@ -12,46 +12,85 @@ open OuterView (helperView helperEntry)
 open OuterLayout
 open Nonempty (Call Span MapStorage ScratchStorage CacheStorage StackSpace mapHeader mapAllocation cacheWords
   scratchAllocation stackAllocation codeSpan mapLengthWord lengthInHeader stackOffset mappedTransfer)
-open Riscfree.RangeInsert (stackGeometry)
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 4500000
 
+/-- The bounded routine's stack frames: the 32-byte entry frame, the
+sorted-map insertion's 32-byte frame below it, the helper's 64-byte frame,
+and the sorted-map removal's 16-byte frame below that. -/
+theorem stackGeometry (sp : Word) (fits : 112 ≤ sp.toNat) :
+    let outer := EntryFrame.frameBase sp
+    let helper := HelperFrame.frameBase outer
+    outer.toNat = sp.toNat - 32 ∧
+      (SortedMap.Insert.frameBase outer).toNat = sp.toNat - 64 ∧
+      helper.toNat = sp.toNat - 96 ∧
+      (SortedMap.Remove.frameBase helper).toNat = sp.toNat - 112 := by
+  let outer := EntryFrame.frameBase sp
+  let helper := HelperFrame.frameBase outer
+  have outerAddress : outer.toNat = sp.toNat - 32 := EntryFrame.frameBaseNat (by omega)
+  have helperAddress : helper.toNat = sp.toNat - 96 := by
+    have zero := HelperFrame.frameAddress (sp := outer) (by omega) 0#32 (by decide)
+    simp only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero, outerAddress] at zero
+    change helper.toNat = _ at zero
+    rw [zero]
+    omega
+  refine ⟨outerAddress, ?_, helperAddress, ?_⟩
+  · have zero := SortedMap.Insert.frameAddress (sp := outer) (by omega) 0#32 (by decide)
+    simp only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero, outerAddress] at zero
+    rw [zero]
+    omega
+  · have zero := SortedMap.Remove.frameAddress (sp := helper) (by omega) 0#32 (by decide)
+    simp only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero, helperAddress] at zero
+    rw [zero]
+    omega
+
 def helperAsOuter (call : DeleteExtra.Call) : Call :=
   ⟨call.header, call.length, call.data, call.old, call.start, call.stop⟩
+
+/-- The helper's call on the extension path: the trapping routine's helper
+call with the map reference at the entry frame's base and the deletion-key
+header in the helper's own frame. The scan and capacity model depend only on
+the other fields, which are unchanged. -/
+def extensionCall (call : Call) (initial : Snapshot) (low high : Word) : DeleteExtra.Call :=
+  { call.extensionHelper initial low high with
+    mapRef := EntryFrame.frameBase initial.sp
+    keys := HelperFrame.frameBase (EntryFrame.frameBase initial.sp) + 8#32 }
+
+/-- The helper's call on the fresh path, adjusted as `extensionCall` is. -/
+def freshCall (call : Call) (capacity : Word) (initial : Snapshot) (low high : Word) : DeleteExtra.Call :=
+  { call.freshHelper capacity initial low high with
+    mapRef := EntryFrame.frameBase initial.sp
+    keys := HelperFrame.frameBase (EntryFrame.frameBase initial.sp) + 8#32 }
 
 structure HelperInput (base : Word) (entered : Machine) (initial : Snapshot)
     (call : DeleteExtra.Call) (capacity : Word) : Prop where
   layout : InitialLayout base entered initial (helperAsOuter call) capacity call.low call.high
-  mapRef : call.mapRef = Empty.frameBase initial.sp + 4#32
+  mapRef : call.mapRef = EntryFrame.frameBase initial.sp
   cache : call.cache = initial.a1
-  keys : call.keys = Empty.frameBase initial.sp + 8#32
+  -- The helper builds the deletion-key header in its own frame.
+  keys : call.keys = HelperFrame.frameBase (EntryFrame.frameBase initial.sp) + 8#32
   mapWord : WordAt entered.mem call.mapRef.toNat call.header
-  keysData : WordAt entered.mem call.keys.toNat initial.a4
-  keysLength : WordAt entered.mem (call.keys.toNat + 4) 0#32
-  keysCapacity : WordAt entered.mem (call.keys.toNat + 8) initial.a5
   found : call.position < call.length.toNat
 
 theorem stackDisjointHelper {sp : Word} (fits : 112 ≤ sp.toNat) {byte : Nat}
     (outside : ¬ (stackAllocation sp).Contains byte) :
-    DeleteExtra.OutsideFrame (Empty.frameBase sp) byte := by
+    HelperFrame.OutsideFrame (EntryFrame.frameBase sp) byte := by
   change ¬ (sp.toNat - 112 ≤ byte ∧ byte < sp.toNat - 112 + 112) at outside
-  unfold DeleteExtra.OutsideFrame
-  have outer : (Empty.frameBase sp).toNat = sp.toNat - 48 := by
-    have zero := Empty.frameAddress (sp := sp) (by omega) 0#32 (by decide)
-    simpa only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] using zero
-  rw [outer]
+  unfold HelperFrame.OutsideFrame
+  rw [EntryFrame.frameBaseNat (by omega)]
   omega
 
 private theorem refReadable {machine : Machine} {sp : Word} (stack : StackSpace machine sp) :
-    Readable machine (Empty.frameBase sp + 4#32) :=
-  (congrArg (Readable machine) (stackOffset sp 48#32 4#32 11 (by decide))).mpr
-    (stack.readable 11 (by decide) (by decide))
+    Readable machine (EntryFrame.frameBase sp) := by
+  have address := stackOffset sp 32#32 0#32 8 (by decide)
+  rw [BitVec.add_zero] at address
+  exact (congrArg (Readable machine) address).mpr (stack.readable 8 (by decide) (by decide))
 
 theorem HelperInput.entry {base : Word} {entered : Machine} {initial : Snapshot}
     {call : DeleteExtra.Call} {capacity : Word}
     (input : HelperInput base entered initial call capacity) :
-    HelperEntry.Entry (helperBase base) entered (Empty.frameBase initial.sp) call := by
+    HelperEntry.Entry (helperBase base) entered (EntryFrame.frameBase initial.sp) call := by
   have map := input.layout.map
   have cache := input.layout.cache
   have stack := input.layout.stack
@@ -69,13 +108,9 @@ theorem HelperInput.entry {base : Word} {entered : Machine} {initial : Snapshot}
     exact codeApart.2.2.2.2 byte ⟨first, by rw [SortedMap.Search.instructionsLength]; exact last⟩
   · intro byte first _
     right
-    rw [input.mapRef, Empty.frameAddress (by omega) 4#32 (by decide)] at first
-    have outer : (Empty.frameBase initial.sp).toNat = initial.sp.toNat - 48 := by
-      have zero := Empty.frameAddress (sp := initial.sp) (by omega) 0#32 (by decide)
-      simpa only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] using zero
-    rw [outer]
-    change initial.sp.toNat - 48 + 4 ≤ byte at first
-    omega
+    rw [input.mapRef, EntryFrame.frameBaseNat (by omega)] at first
+    rw [EntryFrame.frameBaseNat (by omega)]
+    exact first
   · change call.header.toNat + 8 ≤ 2 ^ 32
     change call.header.toNat + 12 ≤ 2 ^ 32 at headerFits
     omega
@@ -103,16 +138,21 @@ theorem HelperInput.entry {base : Word} {entered : Machine} {initial : Snapshot}
 
 private theorem helperSlot {sp offset : Word} (words : Nat)
     (geometry : offset - 96#32 = -BitVec.ofNat 32 (4 * words)) :
-    DeleteExtra.frameBase (Empty.frameBase sp) + offset = sp - BitVec.ofNat 32 (4 * words) := by
-  change sp - 48#32 - 48#32 + offset = _
+    HelperFrame.frameBase (EntryFrame.frameBase sp) + offset = sp - BitVec.ofNat 32 (4 * words) := by
+  change sp - 32#32 - 64#32 + offset = _
   rw [BitVec.sub_sub]
   exact stackOffset sp 96#32 offset words geometry
 
-private theorem helperSlots {sp offset : Word} (member : offset ∈ HelperFrame.savedOffsets) :
+private theorem helperSlots {sp offset : Word} (member : offset ∈ HelperFrame.slotOffsets) :
     ∃ words : Nat, 1 ≤ words ∧ words ≤ 28 ∧
-      DeleteExtra.frameBase (Empty.frameBase sp) + offset = sp - BitVec.ofNat 32 (4 * words) := by
-  simp only [HelperFrame.savedOffsets, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      HelperFrame.frameBase (EntryFrame.frameBase sp) + offset = sp - BitVec.ofNat 32 (4 * words) := by
+  simp only [HelperFrame.slotOffsets, HelperFrame.savedOffsets, HelperFrame.headerOffsets,
+    List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact ⟨9, by decide, by decide, helperSlot 9 (offset := 60#32) (by decide)⟩
+  · exact ⟨10, by decide, by decide, helperSlot 10 (offset := 56#32) (by decide)⟩
+  · exact ⟨11, by decide, by decide, helperSlot 11 (offset := 52#32) (by decide)⟩
+  · exact ⟨12, by decide, by decide, helperSlot 12 (offset := 48#32) (by decide)⟩
   · exact ⟨13, by decide, by decide, helperSlot 13 (offset := 44#32) (by decide)⟩
   · exact ⟨14, by decide, by decide, helperSlot 14 (offset := 40#32) (by decide)⟩
   · exact ⟨15, by decide, by decide, helperSlot 15 (offset := 36#32) (by decide)⟩
@@ -120,17 +160,15 @@ private theorem helperSlots {sp offset : Word} (member : offset ∈ HelperFrame.
   · exact ⟨17, by decide, by decide, helperSlot 17 (offset := 28#32) (by decide)⟩
   · exact ⟨18, by decide, by decide, helperSlot 18 (offset := 24#32) (by decide)⟩
   · exact ⟨19, by decide, by decide, helperSlot 19 (offset := 20#32) (by decide)⟩
-  · exact ⟨20, by decide, by decide, helperSlot 20 (offset := 16#32) (by decide)⟩
-  · exact ⟨21, by decide, by decide, helperSlot 21 (offset := 12#32) (by decide)⟩
   · exact ⟨22, by decide, by decide, helperSlot 22 (offset := 8#32) (by decide)⟩
-  · exact ⟨23, by decide, by decide, helperSlot 23 (offset := 4#32) (by decide)⟩
-  · exact ⟨24, by decide, by decide, helperSlot 24 (offset := 0#32) (by decide)⟩
+  · exact ⟨21, by decide, by decide, helperSlot 21 (offset := 12#32) (by decide)⟩
+  · exact ⟨20, by decide, by decide, helperSlot 20 (offset := 16#32) (by decide)⟩
 
 theorem HelperInput.helperFrame {base : Word} {background : Machine}
     {initial caller : Snapshot} {call : DeleteExtra.Call} {capacity : Word}
     (input : HelperInput base (sync base background caller) initial call capacity)
     (machine : MachineState background) {returnOffset : Word} (aligned : returnOffset.toNat % 4 = 0)
-    (atHelper : caller.pc = helperOffset) (sp : caller.sp = Empty.frameBase initial.sp)
+    (atHelper : caller.pc = helperOffset) (sp : caller.sp = EntryFrame.frameBase initial.sp)
     (link : caller.ra = base + returnOffset) :
     HelperFrame.Frame (helperBase base) (base + returnOffset) (sync base background caller)
       (helperView caller 0) := by
@@ -151,28 +189,24 @@ theorem HelperInput.helperFrame {base : Word} {background : Machine}
         exact read }
   have fits := input.layout.stack.fits
   refine ⟨entered, link, mode, input.layout.code.helper, ?_, ?_, ?_, ?_⟩
-  · change 48 ≤ caller.sp.toNat
-    rw [sp]
-    have atBottom := Empty.frameAddress (sp := initial.sp) (by omega) 0#32 (by decide)
-    rw [BitVec.add_zero] at atBottom
-    change (Empty.frameBase initial.sp).toNat = initial.sp.toNat - 48 + 0 at atBottom
-    rw [atBottom]
+  · change 64 ≤ caller.sp.toNat
+    rw [sp, EntryFrame.frameBaseNat (by omega)]
     omega
   · intro byte first last
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     apply stackDisjointHelper fits
     have member : codeSpan (helperBase base) DeleteTable.instructions.length ∈ linkedCode base := by
       simp [linkedCode]
     exact (input.layout.apart.code _ member).2.2.2.2 byte ⟨first, last⟩
   · intro offset member
-    change Readable (sync base background caller) (DeleteExtra.frameBase caller.sp + offset)
+    change Readable (sync base background caller) (HelperFrame.frameBase caller.sp + offset)
     rw [sp]
     obtain ⟨words, low, high, address⟩ := helperSlots (sp := initial.sp) member
     rw [address]
     exact input.layout.stack.readable words low high
   · intro offset member
-    change Writable (sync base background caller) (DeleteExtra.frameBase caller.sp + offset)
+    change Writable (sync base background caller) (HelperFrame.frameBase caller.sp + offset)
     rw [sp]
     obtain ⟨words, low, high, address⟩ := helperSlots (sp := initial.sp) member
     rw [address]
@@ -189,10 +223,13 @@ private theorem scratchWordContained (scratch : DeleteExtra.Scratch) {index byte
 
 theorem HelperInput.keysNatural {base : Word} {entered : Machine} {initial : Snapshot}
     {call : DeleteExtra.Call} {capacity : Word} (input : HelperInput base entered initial call capacity) :
-    call.keys.toNat = initial.sp.toNat - 48 + 8 := by
+    call.keys.toNat = initial.sp.toNat - 96 + 8 := by
   have fits := input.layout.stack.fits
-  rw [input.keys, Empty.frameAddress (by omega) 8#32 (by decide)]
-  rfl
+  have helperFits : 64 ≤ (EntryFrame.frameBase initial.sp).toNat := by
+    rw [EntryFrame.frameBaseNat (by omega)]; omega
+  rw [input.keys, HelperFrame.frameAddress helperFits 8#32 (by decide), EntryFrame.frameBaseNat (by omega)]
+  change initial.sp.toNat - 32 - 64 + 8 = _
+  omega
 
 theorem HelperInput.keysInStack {base : Word} {entered : Machine} {initial : Snapshot}
     {call : DeleteExtra.Call} {capacity : Word} (input : HelperInput base entered initial call capacity)
@@ -242,18 +279,18 @@ private theorem HelperInput.keysAccess {base : Word} {entered : Machine} {initia
     Readable entered call.keys ∧ Readable entered (call.keys + 4#32) ∧
       Readable entered (call.keys + 8#32) ∧ Writable entered (call.keys + 4#32) := by
   have stack := input.layout.stack
-  have address8 : call.keys = initial.sp - BitVec.ofNat 32 (4 * 10) :=
-    input.keys.trans (stackOffset initial.sp 48#32 8#32 10 (by decide))
-  have address12 : call.keys + 4#32 = initial.sp - BitVec.ofNat 32 (4 * 9) := by
+  have address8 : call.keys = initial.sp - BitVec.ofNat 32 (4 * 22) :=
+    input.keys.trans (helperSlot 22 (by decide))
+  have address12 : call.keys + 4#32 = initial.sp - BitVec.ofNat 32 (4 * 21) := by
     rw [input.keys, BitVec.add_assoc]
-    exact stackOffset initial.sp 48#32 12#32 9 (by decide)
-  have address16 : call.keys + 8#32 = initial.sp - BitVec.ofNat 32 (4 * 8) := by
+    exact helperSlot 21 (by decide)
+  have address16 : call.keys + 8#32 = initial.sp - BitVec.ofNat 32 (4 * 20) := by
     rw [input.keys, BitVec.add_assoc]
-    exact stackOffset initial.sp 48#32 16#32 8 (by decide)
-  exact ⟨(congrArg (Readable entered) address8).mpr (stack.readable 10 (by decide) (by decide)),
-    (congrArg (Readable entered) address12).mpr (stack.readable 9 (by decide) (by decide)),
-    (congrArg (Readable entered) address16).mpr (stack.readable 8 (by decide) (by decide)),
-    (congrArg (Writable entered) address12).mpr (stack.writable 9 (by decide) (by decide))⟩
+    exact helperSlot 20 (by decide)
+  exact ⟨(congrArg (Readable entered) address8).mpr (stack.readable 22 (by decide) (by decide)),
+    (congrArg (Readable entered) address12).mpr (stack.readable 21 (by decide) (by decide)),
+    (congrArg (Readable entered) address16).mpr (stack.readable 20 (by decide) (by decide)),
+    (congrArg (Writable entered) address12).mpr (stack.writable 21 (by decide) (by decide))⟩
 
 theorem HelperInput.scan {base : Word} {entered : Machine} {initial : Snapshot}
     {call : DeleteExtra.Call} {capacity : Word} (input : HelperInput base entered initial call capacity)
@@ -314,7 +351,7 @@ theorem HelperInput.scan {base : Word} {entered : Machine} {initial : Snapshot}
       apart.cacheScratch byte overlap (scratchWordContained scratch within low high)
 
 private def drainStack (initial : Snapshot) : Word :=
-  DeleteExtra.frameBase (Empty.frameBase initial.sp)
+  HelperFrame.frameBase (EntryFrame.frameBase initial.sp)
 
 private theorem drainStackNat (initial : Snapshot) (fits : 112 ≤ initial.sp.toNat) :
     (drainStack initial).toNat = initial.sp.toNat - 96 :=
@@ -339,7 +376,7 @@ private theorem drainSlots {initial : Snapshot} {offset : Nat}
       SortedMap.Remove.frameBase (drainStack initial) + BitVec.ofNat 32 offset =
         initial.sp - BitVec.ofNat 32 (4 * words) := by
     rw [SortedMap.Remove.frameLowered]
-    change initial.sp - 48#32 - 48#32 - 16#32 + BitVec.ofNat 32 offset = _
+    change initial.sp - 32#32 - 64#32 - 16#32 + BitVec.ofNat 32 offset = _
     rw [BitVec.sub_sub, BitVec.sub_sub]
     exact stackOffset initial.sp 112#32 _ words geometry
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
@@ -525,8 +562,9 @@ theorem HelperInput.scanPremises {base : Word} {background : Machine}
     {initial caller : Snapshot} {call : DeleteExtra.Call} {capacity : Word}
     (input : HelperInput base (sync base background caller) initial call capacity)
     (machine : MachineState background) {returnOffset : Word} (aligned : returnOffset.toNat % 4 = 0)
-    (atHelper : caller.pc = helperOffset) (sp : caller.sp = Empty.frameBase initial.sp)
-    (link : caller.ra = base + returnOffset) (arguments : HelperEntry.Arguments (helperView caller 0) call)
+    (atHelper : caller.pc = helperOffset) (sp : caller.sp = EntryFrame.frameBase initial.sp)
+    (link : caller.ra = base + returnOffset)
+    (arguments : HelperEntry.Arguments (helperView caller 0) call ⟨initial.a4, initial.a5⟩)
     {accepted : Nat} (room : accepted ≤ initial.a5.toNat)
     (withinAccepted : accepted ≤ call.acceptCount) :
     HelperRun.ScanPremises (helperBase base) (base + returnOffset) (sync base background caller)
@@ -535,43 +573,26 @@ theorem HelperInput.scanPremises {base : Word} {background : Machine}
   have fits := input.layout.stack.fits
   have apart := input.layout.apart
   have outside (span : Span) (member : span ∈ linkedCode base) (byte : Nat) (atCode : span.Contains byte) :
-      DeleteExtra.OutsideFrame (Empty.frameBase initial.sp) byte :=
+      HelperFrame.OutsideFrame (EntryFrame.frameBase initial.sp) byte :=
     stackDisjointHelper fits ((apart.code _ member).2.2.2.2 byte atCode)
-  have inKeysOutside (byte : Nat) (low : call.keys.toNat ≤ byte) :
-      DeleteExtra.OutsideFrame (Empty.frameBase initial.sp) byte := by
-    right
-    rw [input.keysNatural] at low
-    have address : (Empty.frameBase initial.sp).toNat = initial.sp.toNat - 48 := by
-      have known := Empty.frameAddress (sp := initial.sp) (by omega) 0#32 (by decide)
-      simpa only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] using known
-    rw [address]
-    omega
   refine {
     frame := input.helperFrame machine aligned atHelper sp link
     arguments := arguments
     entry := ?_
     scan := input.scan room
     accepts := fun index within => call.accepted index (Nat.lt_of_lt_of_le within withinAccepted)
-    keysData := input.keysData
-    keysLength := input.keysLength
-    keysCapacity := input.keysCapacity
     rawOutside := ?_
-    keysOutside := ?_
     slotsOutside := ?_ }
   · change HelperEntry.Entry (helperBase base) (sync base background caller) caller.sp call
     rw [sp]
     exact input.entry
   · intro byte first last
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     exact outside (codeSpan (DeleteExtra.rawVecBase (helperBase base)) RawVec.instructions.length)
       (by simp [linkedCode]) byte ⟨first, last⟩
-  · intro byte low _
-    change DeleteExtra.OutsideFrame caller.sp byte
-    rw [sp]
-    exact inKeysOutside byte low
   · intro byte low high
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     exact stackDisjointHelper fits (apart.scratchStack byte (scratchIntervalContained scratch room ⟨low, high⟩))
 
@@ -579,8 +600,9 @@ theorem HelperInput.premises {base : Word} {background : Machine}
     {initial caller : Snapshot} {call : DeleteExtra.Call} {capacity : Word}
     (input : HelperInput base (sync base background caller) initial call capacity)
     (machine : MachineState background) {returnOffset : Word} (aligned : returnOffset.toNat % 4 = 0)
-    (atHelper : caller.pc = helperOffset) (sp : caller.sp = Empty.frameBase initial.sp)
-    (link : caller.ra = base + returnOffset) (arguments : HelperEntry.Arguments (helperView caller 0) call)
+    (atHelper : caller.pc = helperOffset) (sp : caller.sp = EntryFrame.frameBase initial.sp)
+    (link : caller.ra = base + returnOffset)
+    (arguments : HelperEntry.Arguments (helperView caller 0) call ⟨initial.a4, initial.a5⟩)
     (room : call.acceptCount ≤ initial.a5.toNat)
     (sorted : ∀ first second, first < second → second < call.length.toNat →
       (call.old first).key.toNat < (call.old second).key.toNat) :
@@ -598,17 +620,8 @@ theorem HelperInput.premises {base : Word} {background : Machine}
     have low : call.search.slot call.position ≤ byte := Nat.le_trans (Nat.le_add_right _ _) atEnd.1
     exact map.entryContained input.found low atEnd.2
   have outside (span : Span) (member : span ∈ linkedCode base) (byte : Nat) (atCode : span.Contains byte) :
-      DeleteExtra.OutsideFrame (Empty.frameBase initial.sp) byte :=
+      HelperFrame.OutsideFrame (EntryFrame.frameBase initial.sp) byte :=
     stackDisjointHelper fits ((apart.code _ member).2.2.2.2 byte atCode)
-  have inKeysOutside (byte : Nat) (low : call.keys.toNat ≤ byte) :
-      DeleteExtra.OutsideFrame (Empty.frameBase initial.sp) byte := by
-    right
-    rw [input.keysNatural] at low
-    have address : (Empty.frameBase initial.sp).toNat = initial.sp.toNat - 48 := by
-      have known := Empty.frameAddress (sp := initial.sp) (by omega) 0#32 (by decide)
-      simpa only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] using known
-    rw [address]
-    omega
   refine {
     frame := input.helperFrame machine aligned atHelper sp link
     arguments := arguments
@@ -617,51 +630,42 @@ theorem HelperInput.premises {base : Word} {background : Machine}
     drain := ?_
     accepts := call.accepted
     stops := call.stops input.found
-    keysData := input.keysData
-    keysLength := input.keysLength
-    keysCapacity := input.keysCapacity
     endWritable := (map.pairsWritable call.position (by have := input.found; omega)).2
     rawOutside := ?_
     codeOutside := ?_
-    keysOutside := ?_
     slotsOutside := ?_
     headerOutside := ?_
     endOutside := ?_
     codeApartScan := ?_
     headerApartScan := ?_
     endApart := ?_
-    keysApartDrain := ?_
     cacheApartDrain := ?_ }
   · change HelperEntry.Entry (helperBase base) (sync base background caller) caller.sp call
     rw [sp]
     exact input.entry
   · intro byte first last
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     exact outside (codeSpan (DeleteExtra.rawVecBase (helperBase base)) RawVec.instructions.length)
       (by simp [linkedCode]) byte ⟨first, last⟩
-  · intro byte low _
-    change DeleteExtra.OutsideFrame caller.sp byte
-    rw [sp]
-    exact inKeysOutside byte low
   · intro byte low high
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     exact stackDisjointHelper fits (apart.scratchStack byte (scratchIntervalContained scratch room ⟨low, high⟩))
-  · change HelperDrain.DrainLayout _ _ _ _ _ _ _ (DeleteExtra.frameBase caller.sp) _
+  · change HelperDrain.DrainLayout _ _ _ _ _ _ _ (HelperFrame.frameBase caller.sp) _
     rw [sp]
     exact input.removalLayout live room sorted
   · intro byte atCode
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     obtain ⟨span, member, inside⟩ := helperCodeMember (base := base) atCode
     exact outside span member byte inside
   · intro byte low high
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     exact stackDisjointHelper fits (apart.headerStack byte ⟨low, high⟩)
   · intro byte atEnd
-    change DeleteExtra.OutsideFrame caller.sp byte
+    change HelperFrame.OutsideFrame caller.sp byte
     rw [sp]
     exact stackDisjointHelper fits (apart.mapStack byte (endContained byte atEnd))
   · intro byte atCode
@@ -687,27 +691,7 @@ theorem HelperInput.premises {base : Word} {background : Machine}
     · exact fun keys => apart.mapStack byte atMap (input.keysInStack keys.1 keys.2)
     · exact fun header => apart.headerMap byte header atMap
   · intro byte low high
-    change ¬ DeleteExtra.DrainFootprint (DeleteExtra.frameBase caller.sp) call.header call.search
-      call.position call.length.toNat byte
-    rw [sp]
-    intro touched
-    have stack := input.keysInStack low high
-    rcases touched with nested | header | entries
-    · have address := drainStackNat initial fits
-      have below : byte < (drainStack initial).toNat := nested.2
-      rw [address] at below
-      rw [input.keysNatural] at low
-      omega
-    · apply apart.headerStack byte _ stack
-      change call.header.toNat ≤ byte ∧ byte < call.header.toNat + 12
-      omega
-    · apply apart.mapStack byte _ stack
-      change call.data.toNat + 8 * (call.position + 1) ≤ byte ∧
-        byte < call.data.toNat + 8 * call.length.toNat at entries
-      change call.data.toNat ≤ byte ∧ byte < call.data.toNat + 8 * capacity.toNat
-      omega
-  · intro byte low high
-    change ¬ DeleteExtra.DrainFootprint (DeleteExtra.frameBase caller.sp) call.header call.search
+    change ¬ DeleteExtra.DrainFootprint (HelperFrame.frameBase caller.sp) call.header call.search
       call.position call.length.toNat byte
     rw [sp]
     intro touched
@@ -724,23 +708,21 @@ theorem HelperInput.footprintRegions {base : Word} {entered : Machine}
     {initial : Snapshot} {call : DeleteExtra.Call} {capacity : Word}
     (input : HelperInput base entered initial call capacity) {accepted byte : Nat}
     (room : accepted ≤ initial.a5.toNat)
-    (touched : DeleteExtra.HelperFootprint (Empty.frameBase initial.sp) call ⟨initial.a4, initial.a5⟩ accepted byte) :
-    (initial.sp.toNat - 112 ≤ byte ∧ byte < initial.sp.toNat - 28) ∨
+    (touched : HelperRun.HelperFootprint (EntryFrame.frameBase initial.sp) call ⟨initial.a4, initial.a5⟩ accepted byte) :
+    (initial.sp.toNat - 112 ≤ byte ∧ byte < initial.sp.toNat - 32) ∨
       (cacheWords initial.a1).Contains byte ∨ (scratchAllocation ⟨initial.a4, initial.a5⟩).Contains byte ∨
       (mapLengthWord (helperAsOuter call)).Contains byte ∨
         (mapAllocation (helperAsOuter call) capacity).Contains byte := by
   have fits := input.layout.stack.fits
   have geometry := stackGeometry initial.sp fits
-  have outer : (Empty.frameBase initial.sp).toNat = initial.sp.toNat - 48 := geometry.1
-  have helper : (DeleteExtra.frameBase (Empty.frameBase initial.sp)).toNat =
+  have outer : (EntryFrame.frameBase initial.sp).toNat = initial.sp.toNat - 32 := geometry.1
+  have helper : (HelperFrame.frameBase (EntryFrame.frameBase initial.sp)).toNat =
       initial.sp.toNat - 96 := geometry.2.2.1
-  have keys : call.keys.toNat = initial.sp.toNat - 48 + 8 := by
-    rw [input.keys, Empty.frameAddress (by omega) 8#32 (by decide)]
-    rfl
+  have keys : call.keys.toNat = initial.sp.toNat - 96 + 8 := input.keysNatural
   have capacityFits : call.length.toNat ≤ capacity.toNat := input.layout.map.lengthFits
   rcases touched with helperStack | scan | endpoint | drain
   · left
-    unfold DeleteExtra.OutsideFrame at helperStack
+    unfold HelperFrame.OutsideFrame at helperStack
     rw [outer] at helperStack
     omega
   · rcases scan with cache | header | slots
@@ -774,7 +756,7 @@ theorem HelperInput.codeApartAll {base : Word} {entered : Machine}
     (input : HelperInput base entered initial call capacity) {accepted : Nat}
     (room : accepted ≤ initial.a5.toNat) (byte : Nat)
     (first : base.toNat ≤ byte) (last : byte < base.toNat + 4 * InsertTable.instructions.length) :
-    ¬ DeleteExtra.HelperFootprint (Empty.frameBase initial.sp) call ⟨initial.a4, initial.a5⟩ accepted byte := by
+    ¬ HelperRun.HelperFootprint (EntryFrame.frameBase initial.sp) call ⟨initial.a4, initial.a5⟩ accepted byte := by
   intro touched
   have code := input.layout.apart.code _ (List.mem_cons_self ..)
   have atCode : (codeSpan base InsertTable.instructions.length).Contains byte := ⟨first, last⟩
@@ -793,7 +775,7 @@ theorem HelperInput.savedApartAll {base : Word} {entered : Machine}
     (input : HelperInput base entered initial call capacity) {accepted : Nat}
     (room : accepted ≤ initial.a5.toNat) (byte : Nat)
     (first : initial.sp.toNat - 28 ≤ byte) (last : byte < initial.sp.toNat) :
-    ¬ DeleteExtra.HelperFootprint (Empty.frameBase initial.sp) call ⟨initial.a4, initial.a5⟩ accepted byte := by
+    ¬ HelperRun.HelperFootprint (EntryFrame.frameBase initial.sp) call ⟨initial.a4, initial.a5⟩ accepted byte := by
   intro touched
   have atStack : (stackAllocation initial.sp).Contains byte := by
     change initial.sp.toNat - 112 ≤ byte ∧ byte < initial.sp.toNat - 112 + 112

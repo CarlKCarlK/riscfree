@@ -1,9 +1,13 @@
-# RangeSetBlaze range insertion experiment
+# RangeSetBlaze range insertion
 
-One Rust algorithm runs over the production collections, `BTreeMap` and
-`Vec`, and over the bounded sorted map and RawVec. The extracted operations
-are `internal_add_baseline`, `internal_add2`, and `delete_extra` from
-RangeSetBlaze revision `6ae67451`. [Production Rust source](https://github.com/CarlKCarlK/range-set-blaze/blob/6ae67451fc57f7b0c91692ff17c4d53b284dbec7/src/set.rs)
+RangeSetBlaze's private baseline insertion module runs over `BTreeMap`
+and `Vec` in production and over the bounded sorted map and RawVec in
+riscfree. riscfree's locked Cargo package uses revision `6a9dbe70` for both the
+algorithm and the public `Integer` trait. `just fetch-range-insert` fetches
+the revision explicitly. The shared build script compares the checkout's
+algorithm file with the pinned Git blob, then builds the object offline
+with Rust 1.100.0 for both QEMU and ESP32-C3. The RangeSetBlaze package
+includes the same private module. [Shared Rust source](https://github.com/CarlKCarlK/range-set-blaze/blob/6a9dbe70d883563ecf234cfdc9224a2d911b6ac1/src/set/range_insert_algorithm.rs)
 
 ## Collection operations and mathematical correspondence
 
@@ -22,8 +26,10 @@ buffer. The loop stops at the first gap. It then adds the extension length,
 updates the selected end, and removes the collected keys in order after the
 map borrow ends. The fresh path adds the incoming inclusive length
 after the deletion pass. The extension path adds the predecessor's
-extension length before that pass. The explicit loop implements the
-production `map_while(...).collect()` stopping and append order.
+extension length before that pass. The production baseline and bounded
+adapter share the explicit lazy loop. The helper creates the deletion-key
+buffer on entry to the scan. The production factory is `Vec::new` and the
+bounded factory initializes a header over the caller-provided scratch slice.
 
 The mathematical proofs come from range-set-blaze-vibe-validation, a
 pinned Lake dependency (commit `fe8832a` on its `main`), so riscfree
@@ -52,6 +58,17 @@ It also establishes the exact two-word addition and subtraction identities
 used in the RV32I bookkeeping.
 [Mathematical proof](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/blob/fe8832a4cd95bcf1e765052b20d0deb3404276d1/RangeSetBlaze/AlgoC.lean)
 
+## Production comparison
+
+The production workload comparison used merge base `2d96087a`
+and candidate `6a9dbe70`. The initial 16 paired samples on each of two
+cores gave a 13.3% median increase in time for medium mixed `i64`
+insertion on Rust 1.89. A follow-up with 12 pairs per core measured −1.5%
+and +2.6% for that workload. Large mixed `i64` increased by 0.9% and 0.6%
+in that follow-up. On Rust 1.100.0, the medium mixed `i64` follow-up
+measured −12.0% and −7.2%. Each pair produced matching results and event
+counts.
+
 ## Storage and machine costs
 
 Let `n` be the original number of ranges and `k` the number of collected
@@ -71,10 +88,11 @@ The contained case uses only the predecessor search, and the empty input
 needs no search.
 
 With rustc 1.100.0, the trapping version's linked entry had 109
-instruction words and its deletion helper 117. The bounded version has 116
-and 120, with the same 48-byte frames. The following QEMU counts, taken on
-the trapping version, (`-singlestep -d exec,nochain`) include calls through the
-whole stack, starting at the first instruction of `range_insert_u32` and
+instruction words and its deletion helper 117. The bounded version has 112
+and 122, with entry and helper frames of 32 and 64 bytes, respectively.
+The following QEMU counts for the trapping version
+(`-singlestep -d exec,nochain`) include calls through the whole stack,
+starting at the first instruction of `range_insert_u32` and
 ending at its return. They are execution measurements for the shared test
 inputs. Sail independently proves the empty-input count.
 
@@ -95,8 +113,8 @@ inputs. Sail independently proves the empty-input count.
 | Contained at u32::MAX | 55 |
 
 From the emitted prologues and call graph, reserve 112 bytes below the
-uncompressed caller's stack pointer. The entry and deletion helper each
-reserve 48 bytes. While both are on the stack the deepest callee,
+uncompressed caller's stack pointer. The bounded entry reserves 32 bytes
+and the helper reserves 64. While both are on the stack the deepest callee,
 `sorted_map_remove`, reserves another 16. The 32-byte sorted-map
 insertion frame is on the fresh path before entering the helper.
 The searches and RawVec callees use no additional stack. The compressed
@@ -167,8 +185,10 @@ decode table, the search theorem, and the empty path's frame lemmas.
 
 ## Checks and remaining scope
 
-- `just test-range-insert-host` exercises the production adapter over
-  16,384 small-domain cases and the endpoint extremes.
+- In the pinned RangeSetBlaze checkout, `cargo test --locked --lib range_insert_adapter::tests`
+  exercises the production adapter over 16,384 small-domain cases and the
+  endpoint extremes. The same tests pass with `--no-default-features`.
+  `cargo package --locked` builds the packaged crate.
 - `just emulate-raw-vec` runs all shared cases under QEMU, including
   `FULL` returns at zero capacity, a full map whose final set would fit,
   both resources short, scratch exhaustion on each modifying path (also
@@ -180,7 +200,10 @@ decode table, the search theorem, and the empty path's frame lemmas.
   The physical ESP32-C3 run on November 27, 2026 tested the pre-OOM
   (trapping) firmware and printed `Range insertion PASS`. The bounded OOM
   firmware, including its `FULL` cases, passed on the board on November 28,
-  2026, printing `Range insertion PASS` (commit `06837d2`). Both runs
+  2026, printing `Range insertion PASS` (commit `06837d2`). The firmware
+  built from RangeSetBlaze's shared algorithm at the pinned revision
+  `6a9dbe70` (riscfree commit `0e655a0`) passed on the board on November 28,
+  2026, with every collection test and `Range insertion PASS`. All three runs
   go through the compressed caller's firmware shim, whose formal proof is
   still pending.
 - The ELF checks compare both bounded range insertion symbols with
@@ -191,9 +214,11 @@ decode table, the search theorem, and the empty path's frame lemmas.
   `reject-range-insert-callee`, keeps the genuine bytes of both ELFs but
   expects the upper-bound call 4 bytes away, so the rejection comes from
   call-target validation alone.
-- The shared algorithm and its production `BTreeMap`/`Vec` adapters are
-  extracted copies. Integrating them into RangeSetBlaze itself, so that
-  riscfree compiles the same source, remains open.
+- riscfree keeps no copy of the algorithm. It compiles
+  `src/set/range_insert_algorithm.rs` from the pinned RangeSetBlaze revision
+  `6a9dbe70`, which RangeSetBlaze's `main` contains through merge commit
+  `452a3e53`. RangeSetBlaze runs the same file on its `BTreeMap`/`Vec`
+  adapters.
 
 `RangeInsert.DeleteExtra.Premises.run` proves the linked deletion helper
 from entry to return. It reuses the proved lower bound, word append, and
@@ -367,10 +392,13 @@ length within capacity, the caller can release the allocation after
 | --- | --- | --- |
 | Empty | 21 | 19 |
 | Contained | 46 + upper-bound search | 44 + search |
-| Extension, OK or `FULL` | 58 + search + helper + 11 | 68 + search + helper |
+| Extension, OK or `FULL` | 56 + search + helper + 11 | 68 + search + helper |
 | Fresh, map full | 27 (no predecessor) or 38 (gap) + search + sorted insertion + 13 | traps |
 | Fresh, OK | to helper + helper + 22 | to helper + helper + 20 |
 | Fresh, scratch `FULL` | to helper + failed scan + 11 | traps |
+
+After a successful sorted-map insertion, nine instructions reach the
+deletion helper from either return site.
 
 The helper's failed scan processes exactly the scratch capacity's worth of
 accepted successors, then returns `FULL` from the first append that does
@@ -387,10 +415,11 @@ bounded result is the trapping version's `Call.result` with the bounded
 count, so the representation theorem transfers without change. The new
 work is step lemmas for both new tables, the changed register allocation
 of the helper's scan, both `FULL` paths through the helper and the caller,
-the fresh path's scratch header written after insertion instead of
-before, and the composition. The scan's loop head now carries the cursor
-in `a0` and the cache's low word in `a2`, so the old fixed-PC lemmas were
-regenerated at the new offsets.
+the scratch header moving into the helper frame on both modifying paths,
+and the composition. The caller passes the scratch data pointer and capacity
+in `a4` and `a5`. The helper initializes the header at offsets 8, 12,
+and 16 of its frame. The regenerated step lemmas follow the linked
+instruction words and the new register allocation.
 
 The trapping version's execution proofs (`Correct.lean`, `Theorem.lean`,
 `Nonempty/Extension/Run.lean`, `Nonempty/Fresh/Run.lean`, and their
@@ -402,8 +431,8 @@ binary. Retiring them means splitting the shared definitions out of about
 ### Nonvacuity and checks
 
 `Bounded/Nonvacuity.lean` builds one concrete machine with every linked
-bounded image. The helper is 12 bytes longer, so the entry point starts at
-`0x15e0` and every shared routine keeps its address. `allOutcomes`
+bounded image. The 488-byte helper starts at `0x1400` and the entry
+point starts at `0x15e8` and every shared routine keeps its address. `allOutcomes`
 satisfies the bundled premises and selects the stated path and outcome
 for the empty, contained, and extension paths, both causes of fresh
 insertion, extension and fresh insertion with zero scratch (`FULL`), and
@@ -428,7 +457,7 @@ Three axiom checks measure different things.
   floating-point and atomic instructions the routine never executes. An
   earlier count of 71 dropped `cancel_reservation`, which `#print axioms`
   prints on the same line as its header.
-- Repository audit: `AxiomAudit` checks all 9,227 declarations in 137
+- Repository audit: `AxiomAudit` checks all 9,233 declarations in 138
   modules against an allow list of the same 72 axioms.
 - Restricted instruction paths: `just axiom-paths` blocks the generic
   `execute` and searches from the executors of the instruction classes the

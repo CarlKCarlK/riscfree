@@ -15,11 +15,31 @@ open HelperFullScan (failureCount fullIteration)
 open HelperFinish (extended exitAtEnd exitAtGap keepEnd extendEnd)
 open HelperDrain
 open DeleteExtra (Call Scratch Footprint Memory rawVecBase removeBase distance extendedLow extendedHigh
-  ResultMemory HelperFootprint InEnd drained intervalApart)
+  InEnd drained intervalApart)
 open Nonempty (mappedTransfer)
 
 set_option maxHeartbeats 4500000
 set_option maxRecDepth 4096
+
+/-- What the helper may write: its 64-byte frame, the scan's footprint, the
+selected range's end, and the removals' footprint. -/
+def HelperFootprint (sp : Word) (call : Call) (scratch : Scratch) (accepted byte : Nat) : Prop :=
+  ¬ OutsideFrame sp byte ∨ Footprint call scratch accepted byte ∨
+    InEnd call byte ∨ DrainFootprint (frameBase sp) call.header call.search call.position
+      call.length.toNat byte
+
+/-- The returned machine's map, two-word cache, and collected keys. The
+deletion-key header was in the helper's frame. -/
+structure ResultMemory (sp : Word) (call : Call) (scratch : Scratch) (accepted : Nat)
+    (original memory : ByteMemory) : Prop where
+  lengthWord : WordAt memory (call.header.toNat + 4) (BitVec.ofNat 32 (call.length.toNat - accepted))
+  entries : ∀ index < call.length.toNat - accepted,
+    PairAt memory (call.search.slot index) (drained (call.after accepted) call.position accepted index)
+  cacheLow : WordAt memory call.cache.toNat (call.finalLow accepted)
+  cacheHigh : WordAt memory (call.cache.toNat + 4) (call.finalHigh accepted)
+  collected : ∀ index < accepted, WordAt memory (scratch.slot index) (call.successor index).key
+  others : ∀ byte, ¬ HelperFootprint sp call scratch accepted byte →
+    memory[byte]? = original[byte]?
 
 def InCode (base : Word) (byte : Nat) : Prop :=
   (base.toNat ≤ byte ∧ byte < base.toNat + 4 * DeleteTable.instructions.length) ∨
@@ -34,18 +54,13 @@ def InCode (base : Word) (byte : Nat) : Prop :=
 structure ScanPremises (base returnAddress : Word) (original : Machine) (initial : Snapshot)
     (call : Call) (scratch : Scratch) (accepted : Nat) : Prop where
   frame : Frame base returnAddress original initial
-  arguments : Arguments initial call
+  arguments : Arguments initial call scratch
   entry : Entry base original initial.sp call
   scan : Layout base original call scratch accepted original.mem
   accepts : ∀ t < accepted, call.position + 1 + t < call.length.toNat ∧
     (call.successor t).key.toNat ≤ call.limit.toNat
-  keysData : WordAt original.mem call.keys.toNat scratch.data
-  keysLength : WordAt original.mem (call.keys.toNat + 4) (BitVec.ofNat 32 0)
-  keysCapacity : WordAt original.mem (call.keys.toNat + 8) scratch.capacity
   rawOutside : ∀ byte, (rawVecBase base).toNat ≤ byte →
     byte < (rawVecBase base).toNat + 4 * RawVec.instructions.length → OutsideFrame initial.sp byte
-  keysOutside : ∀ byte, call.keys.toNat ≤ byte → byte < call.keys.toNat + 12 →
-    OutsideFrame initial.sp byte
   slotsOutside : ∀ byte, scratch.slot 0 ≤ byte → byte < scratch.slot accepted →
     OutsideFrame initial.sp byte
 
@@ -70,9 +85,6 @@ structure Premises (base returnAddress : Word) (original : Machine) (initial : S
     ¬ Footprint call scratch accepted byte ∧ ¬ InCode base byte ∧
       ¬ (call.keys.toNat ≤ byte ∧ byte < call.keys.toNat + 12) ∧
       ¬ (call.header.toNat ≤ byte ∧ byte < call.header.toNat + 12)
-  keysApartDrain : ∀ byte, call.keys.toNat ≤ byte → byte < call.keys.toNat + 12 →
-    ¬ DrainFootprint (frameBase initial.sp) call.header call.search call.position
-      call.length.toNat byte
   cacheApartDrain : ∀ byte, call.cache.toNat ≤ byte → byte < call.cache.toNat + 8 →
     ¬ DrainFootprint (frameBase initial.sp) call.header call.search call.position
       call.length.toNat byte
@@ -89,7 +101,8 @@ theorem ScanPremises.throughScan {base returnAddress : Word} {original : Machine
       Saved start initial ∧ Registers initial call accepted state ∧
       Memory call scratch start accepted memory := by
   have frame := premises.frame
-  obtain ⟨start, head, toHead, agrees, saved, atHead⟩ := toLoop frame premises.arguments premises.entry
+  obtain ⟨start, head, toHead, agrees, saved, keysWords, atHead⟩ :=
+    toLoop frame premises.arguments premises.entry
   have entry := premises.entry
   have layout := premises.scan.transfer
     (fun byte low high => agrees byte (frame.codeOutside byte low high))
@@ -102,9 +115,7 @@ theorem ScanPremises.throughScan {base returnAddress : Word} {original : Machine
   have memory : Memory call scratch start 0 start :=
     ⟨kept entry.cacheLow fun byte low high => entry.cacheOutside byte low (by omega),
       kept entry.cacheHigh fun byte low high => entry.cacheOutside byte (by omega) (by omega),
-      kept premises.keysData fun byte low high => premises.keysOutside byte low (by omega),
-      kept premises.keysLength fun byte low high => premises.keysOutside byte (by omega) (by omega),
-      kept premises.keysCapacity fun byte low high => premises.keysOutside byte (by omega) (by omega),
+      keysWords.data, keysWords.length, keysWords.capacity,
       fun _ bound => absurd bound (Nat.not_lt_zero _), fun _ _ => rfl⟩
   obtain ⟨state, after, scanned, registers, memoryAfter⟩ :=
     HelperLoop.scan frame layout premises.accepts head (Registers.ofHead atHead) memory accepted
@@ -139,8 +150,8 @@ theorem Premises.throughExtension {base returnAddress : Word} {original : Machin
           extendCount call accepted) (sync base original { initial with pc := 0 }) =
         some (sync base { original with mem := memory } state) ∧
       (∀ byte, OutsideFrame initial.sp byte → start[byte]? = original.mem[byte]?) ∧
-      Saved start initial ∧ state.pc = 0x190#32 ∧ state.sp = frameBase initial.sp ∧
-      state.s0 = call.header ∧ state.s1 = call.keys ∧
+      Saved start initial ∧ state.pc = 0x198#32 ∧ state.sp = frameBase initial.sp ∧
+      state.s0 = call.header ∧
       Extended call scratch accepted start memory := by
   have frame := premises.frame
   have machine := frame.mode.toMachineState
@@ -158,13 +169,13 @@ theorem Premises.throughExtension {base returnAddress : Word} {original : Machin
   have limitReached : ∃ exit : Snapshot,
       run (exitCount call accepted) (sync base { original with mem := memory } state) =
         some (sync base { original with mem := memory } exit) ∧
-      exit.pc = 0x158#32 ∧ exit.sp = state.sp ∧ exit.s0 = state.s0 ∧ exit.s1 = state.s1 ∧
-      exit.s2 = state.s2 ∧ exit.s3 = state.s3 ∧ exit.s4 = state.s4 ∧ exit.s5 = state.s5 := by
+      exit.pc = 0x160#32 ∧ exit.sp = state.sp ∧ exit.s0 = state.s0 ∧
+      exit.s1 = state.s1 ∧ exit.s2 = state.s2 ∧ exit.s3 = state.s3 ∧ exit.s4 = state.s4 := by
     rcases premises.stops with atEnd | ⟨inside, gap⟩
     · rw [exitCount, if_pos atEnd]
-      exact ⟨_, exitAtEnd machine image state regs atEnd, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨_, exitAtEnd machine image state regs atEnd, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · have cursorNat := SortedMap.Search.slotNat entry.keys inside
-      have different : state.a0 ≠ state.s7 := by
+      have different : state.a0 ≠ state.s6 := by
         rw [regs.cursor, regs.last]
         intro same
         have addresses := congrArg BitVec.toNat same
@@ -187,27 +198,26 @@ theorem Premises.throughExtension {base returnAddress : Word} {original : Machin
             (agrees byte (entry.entriesOutside _ inside byte low (by omega)))
       rw [exitCount, if_neg (by omega)]
       exact ⟨_, exitAtGap machine image state regs different _ readable key gap,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨exit, ranExit, pc, sp, header, keys, cache, stop, selected, maximum⟩ := limitReached
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨exit, ranExit, pc, sp, header, cache, stop, selected, maximum⟩ := limitReached
   have beforeExtension : run (entryCount call + scanCount call accepted + exitCount call accepted)
       (sync base original { initial with pc := 0 }) =
       some (sync base { original with mem := memory } exit) := by
     rw [runAdd, scanned, Option.bind_some, ranExit]
   have exitSp := sp.trans regs.sp
   have exitHeader := header.trans regs.header
-  have exitKeys := keys.trans regs.keys
   have exitCache := cache.trans regs.cache
   have exitStop := stop.trans regs.stop
   have exitEntry := selected.trans regs.entry
   have exitMax := maximum.trans regs.endNew
   by_cases grows : call.extended accepted
-  · have beyond : ¬ exit.s5.toNat ≤ exit.s3.toNat := by
+  · have beyond : ¬ exit.s4.toNat ≤ exit.s2.toNat := by
       rw [exitMax, exitStop]
       exact Nat.not_le.mpr grows
-    have cacheHighNat : (exit.s2 + 0x4#32).toNat = call.cache.toNat + 4 := by
+    have cacheHighNat : (exit.s1 + 0x4#32).toNat = call.cache.toNat + 4 := by
       rw [exitCache, BitVec.toNat_add]
       exact Nat.mod_eq_of_lt (by have := layout.cacheFits; change call.cache.toNat + 4 < 2 ^ 32; omega)
-    have endNat : (exit.s4 + 0x4#32).toNat = call.search.slot call.position + 4 := by
+    have endNat : (exit.s3 + 0x4#32).toNat = call.search.slot call.position + 4 := by
       rw [exitEntry, BitVec.toNat_add, SortedMap.Search.slotNat entry.keys entry.found]
       have fits := layout.entriesFit
       have inside := entry.found
@@ -238,11 +248,11 @@ theorem Premises.throughExtension {base returnAddress : Word} {original : Machin
         exact ⟨by omega, by omega, by have := endCode byte low high; omega⟩)
     let next : Snapshot :=
       { exit with
-        pc := 0x190#32, a0 := extendedLow (call.progress accepted).low exit.s3 exit.s5,
-        a1 := extendedHigh (call.progress accepted).low (call.progress accepted).high exit.s3 exit.s5,
-        a2 := Step.lessWord (extendedLow (call.progress accepted).low exit.s3 exit.s5) 0x1#32 }
+        pc := 0x198#32, a0 := extendedLow (call.progress accepted).low exit.s2 exit.s4,
+        a1 := extendedHigh (call.progress accepted).low (call.progress accepted).high exit.s2 exit.s4,
+        a2 := Step.lessWord (extendedLow (call.progress accepted).low exit.s2 exit.s4) 0x1#32 }
     refine ⟨start, next, extended memory exit (call.progress accepted).low
-      (call.progress accepted).high, ?_, agrees, saved, rfl, exitSp, exitHeader, exitKeys, ?_⟩
+      (call.progress accepted).high, ?_, agrees, saved, rfl, exitSp, exitHeader, ?_⟩
     · rw [runAdd, beforeExtension, Option.bind_some, extendCount, if_pos grows]
       exact ran
     · dsimp only [extended]
@@ -292,11 +302,11 @@ theorem Premises.throughExtension {base returnAddress : Word} {original : Machin
         rw [storeWordOutside _ _ _ _ (by omega), storeWordOutside _ _ _ _ (by omega),
           storeWordOutside _ _ _ _ (by omega)]
         exact mem.others byte outside
-  · have within : exit.s5.toNat ≤ exit.s3.toNat := by
+  · have within : exit.s4.toNat ≤ exit.s2.toNat := by
       rw [exitMax, exitStop]
       exact Nat.le_of_not_gt grows
-    refine ⟨start, { exit with pc := 0x190#32 }, memory, ?_, agrees, saved,
-      rfl, exitSp, exitHeader, exitKeys, ?_⟩
+    refine ⟨start, { exit with pc := 0x198#32 }, memory, ?_, agrees, saved,
+      rfl, exitSp, exitHeader, ?_⟩
     · rw [runAdd, beforeExtension, Option.bind_some, extendCount, if_neg grows]
       exact keepEnd machine image exit pc within
     · refine ⟨?_, ?_, mem.keysData, mem.keysLength, mem.pushed,
@@ -353,9 +363,9 @@ theorem Premises.throughRemoval {base returnAddress : Word} {original : Machine}
         some (sync base { original with mem := memory } state) ∧
       (∀ byte, OutsideFrame initial.sp byte → start[byte]? = original.mem[byte]?) ∧
       Saved start initial ∧ Extended call scratch accepted start middle ∧
-      state.pc = 0x1c0#32 ∧ state.sp = frameBase initial.sp ∧
+      state.pc = 0x1c8#32 ∧ state.sp = frameBase initial.sp ∧
       DrainMemory call (call.after accepted) (frameBase initial.sp) middle accepted memory := by
-  obtain ⟨start, state, middle, ran, agrees, saved, pc, sp, header, keys, extension⟩ :=
+  obtain ⟨start, state, middle, ran, agrees, saved, pc, sp, header, extension⟩ :=
     premises.throughExtension
   have codeKept (byte : Nat) (inside : InCode base byte) :
       middle[byte]? = original.mem[byte]? :=
@@ -372,19 +382,22 @@ theorem Premises.throughRemoval {base returnAddress : Word} {original : Machine}
     fun byte low high => codeKept byte (Or.inl ⟨low, high⟩)
   have image : CodeImage DeleteTable.instructions base { original with mem := middle } :=
     premises.frame.code.withMemory middle helperKept
-  have keysLengthNat : (state.s1 + 0x4#32).toNat = call.keys.toNat + 4 := by
-    rw [keys, BitVec.toNat_add]
+  -- The deletion-key header is in the helper's frame, at `sp + 8`.
+  have keysAt : state.sp + 0x8#32 = call.keys := by rw [sp]; exact premises.arguments.keys.symm
+  have keysLengthNat : (call.keys + 0x4#32).toNat = call.keys.toNat + 4 := by
+    rw [BitVec.toNat_add]
     exact Nat.mod_eq_of_lt (by
       have := premises.scan.keysFits
       change call.keys.toNat + 4 < 2 ^ 32
       omega)
-  have lengthWord : WordAt middle (state.s1 + 0x4#32).toNat (BitVec.ofNat 32 accepted) := by
-    rw [keysLengthNat]
+  have lengthWord : WordAt middle (state.sp + 0xc#32).toNat (BitVec.ofNat 32 accepted) := by
+    rw [HelperLoop.lengthAddress keysAt, keysLengthNat]
     exact extension.keysLength
   obtain ⟨noneEntry, someEntry⟩ := drainEntry (scratch := scratch)
     premises.frame.mode.toMachineState image state pc
-    (keys ▸ premises.scan.keysLengthReadable) lengthWord (keys ▸ premises.scan.keysDataReadable)
-    (keys ▸ extension.keysData) layout.keyCountFits
+    (by rw [HelperLoop.lengthAddress keysAt]; exact premises.scan.keysLengthReadable) lengthWord
+    (by rw [keysAt]; exact premises.scan.keysDataReadable)
+    (by rw [keysAt]; exact extension.keysData) layout.keyCountFits
   have drainStart : DrainMemory call (call.after accepted) (frameBase initial.sp) middle 0 middle := by
     constructor
     · simp only [Nat.sub_zero, Insert.ofWordNat]
@@ -399,17 +412,17 @@ theorem Premises.throughRemoval {base returnAddress : Word} {original : Machine}
       simpa [drained] using word
     · exact fun _ _ => rfl
   by_cases none : accepted = 0
-  · refine ⟨start, middle, { state with pc := 0x1c0#32, s2 := BitVec.ofNat 32 accepted },
+  · refine ⟨start, middle, { state with pc := 0x1c8#32, s2 := BitVec.ofNat 32 accepted },
       middle, ?_, agrees, saved, extension, rfl, sp, ?_⟩
     · rw [runAdd, ran, Option.bind_some, removalCount, if_pos none]
       exact noneEntry none
     · simpa only [none] using drainStart
   · let head : Snapshot :=
       { state with
-        pc := 0x1a0#32, s1 := scratch.wordSlot 0,
+        pc := 0x1a8#32, s1 := scratch.wordSlot 0,
         s2 := BitVec.ofNat 32 (4 * (accepted - 0)) }
     have regs : DrainRegisters call scratch accepted (frameBase initial.sp) 0 head :=
-      ⟨by change 0x1a0#32 = _; rw [if_neg (Ne.symm none)], sp, header, rfl, rfl⟩
+      ⟨by change 0x1a8#32 = _; rw [if_neg (Ne.symm none)], sp, header, rfl, rfl⟩
     have collected (index : Nat) (inside : index < accepted) :
         WordAt middle (scratch.slot index) ((call.after accepted) (call.position + 1 + index)).key := by
       rw [call.after_key]
@@ -430,7 +443,7 @@ private theorem Premises.savedOutsideDrain {base returnAddress : Word} {original
       call.length.toNat byte := by
   intro footprint
   rcases footprint with nested | header | slots
-  · have baseNat : (frameBase initial.sp).toNat = initial.sp.toNat - 48 := by
+  · have baseNat : (frameBase initial.sp).toNat = initial.sp.toNat - 64 := by
       have address := frameAddress premises.frame.frameFits 0#32 (by decide)
       simpa only [BitVec.add_zero, show (0#32).toNat = 0 by decide, Nat.add_zero] using address
     exact inside (Or.inl (by rw [baseNat] at nested; exact nested.2))
@@ -445,31 +458,49 @@ private theorem Premises.savedOutsideDrain {base returnAddress : Word} {original
       unfold SortedMap.Search.Call.slot index
       omega
 
+/-- The saved registers occupy the frame's top 44 bytes. -/
+def InSaved (sp : Word) (byte : Nat) : Prop :=
+  sp.toNat - 44 ≤ byte ∧ byte < sp.toNat
+
+theorem InSaved.inFrame {sp : Word} {byte : Nat} (fits : 64 ≤ sp.toNat) (saved : InSaved sp byte) :
+    ¬ OutsideFrame sp byte := by
+  unfold InSaved at saved
+  unfold OutsideFrame
+  omega
+
+/-- The deletion-key header, at `call.keys`, lies below the saved registers. -/
+theorem keysBelowSaved {initial : Snapshot} {call : Call} {scratch : Scratch}
+    (fits : 64 ≤ initial.sp.toNat) (arguments : Arguments initial call scratch)
+    {byte : Nat} (keys : call.keys.toNat ≤ byte ∧ byte < call.keys.toNat + 12) :
+    ¬ InSaved initial.sp byte := by
+  have keysNat : call.keys.toNat = initial.sp.toNat - 64 + 8 := by
+    rw [arguments.keys]; exact frameAddress fits 8 (by decide)
+  unfold InSaved
+  omega
+
 private theorem savedTransfer {initial : Snapshot} {start other : ByteMemory}
-    (saved : Saved start initial) (fits : 48 ≤ initial.sp.toNat)
-    (kept : ∀ byte, ¬ OutsideFrame initial.sp byte → other[byte]? = start[byte]?) :
+    (saved : Saved start initial) (fits : 64 ≤ initial.sp.toNat)
+    (kept : ∀ byte, InSaved initial.sp byte → other[byte]? = start[byte]?) :
     Saved other initial := by
-  have word {offset value : Word} (small : offset.toNat ≤ 44)
+  have word {offset value : Word} (small : offset.toNat ≤ 60) (high : 20 ≤ offset.toNat)
       (contents : WordAt start (frameBase initial.sp + offset).toNat value) :
       WordAt other (frameBase initial.sp + offset).toNat value := by
     apply contents.congr
     intro byte low high
     rw [frameAddress fits offset small] at low high
     apply kept byte
-    unfold OutsideFrame
+    unfold InSaved
     omega
-  have bottom : WordAt other (frameBase initial.sp).toNat initial.s10 := by
-    have bottomWord : WordAt start (frameBase initial.sp + 0#32).toNat initial.s10 := by
-      rw [BitVec.add_zero]; exact saved.s10
-    simpa only [BitVec.add_zero] using word (offset := 0#32) (by decide) bottomWord
-  exact ⟨word (by decide) saved.ra, word (by decide) saved.s0, word (by decide) saved.s1,
-    word (by decide) saved.s2, word (by decide) saved.s3, word (by decide) saved.s4,
-    word (by decide) saved.s5, word (by decide) saved.s6, word (by decide) saved.s7,
-    word (by decide) saved.s8, word (by decide) saved.s9, bottom⟩
+  exact ⟨word (by decide) (by decide) saved.ra, word (by decide) (by decide) saved.s0,
+    word (by decide) (by decide) saved.s1, word (by decide) (by decide) saved.s2,
+    word (by decide) (by decide) saved.s3, word (by decide) (by decide) saved.s4,
+    word (by decide) (by decide) saved.s5, word (by decide) (by decide) saved.s6,
+    word (by decide) (by decide) saved.s7, word (by decide) (by decide) saved.s8,
+    word (by decide) (by decide) saved.s9⟩
 
 def successCount (call : Call) (capacity : Word) (accepted : Nat) : Nat :=
   entryCount call + scanCount call accepted + exitCount call accepted +
-    extendCount call accepted + removalCount call capacity accepted + 16
+    extendCount call accepted + removalCount call capacity accepted + 15
 
 /-- Run the linked helper to its aligned return address. Its epilogue restores
 the saved registers and stack pointer. The map contains the original prefix,
@@ -483,13 +514,15 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
       ResultMemory initial.sp call scratch accepted original.mem memory := by
   obtain ⟨start, middle, state, memory, ran, agrees, saved, extension, pc, sp, result⟩ :=
     premises.throughRemoval
-  have kept (byte : Nat) (inside : ¬ OutsideFrame initial.sp byte) :
+  have fits := premises.frame.frameFits
+  have kept (byte : Nat) (savedByte : InSaved initial.sp byte) :
       memory[byte]? = start[byte]? := by
+    have inside := savedByte.inFrame fits
     have scanOutside : ¬ Footprint call scratch accepted byte := by
       intro footprint
       rcases footprint with cache | keys | slots
       · exact inside (premises.entry.cacheOutside byte cache.1 cache.2)
-      · exact inside (premises.keysOutside byte (by omega) (by omega))
+      · exact keysBelowSaved fits premises.arguments ⟨by omega, by omega⟩ savedByte
       · exact inside (premises.slotsOutside byte slots.1 slots.2)
     exact (result.others byte (premises.savedOutsideDrain byte inside)).trans
       (extension.others byte scanOutside (fun atEnd => inside (premises.endOutside byte atEnd)))
@@ -504,14 +537,14 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
     fun byte low high => codeKept byte (Or.inl ⟨low, high⟩)
   have image : CodeImage DeleteTable.instructions base { original with mem := memory } :=
     premises.frame.code.withMemory memory helperKept
-  refine ⟨state, memory, ?_, result.lengthWord, result.entries, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨state, memory, ?_, result.lengthWord, result.entries, ?_, ?_, ?_, ?_⟩
   · have epilogue := premises.frame.epilogue memory image finalSaved
-      { state with pc := 0x120, a0 := 0 } rfl sp
-    have tail : Riscfree.RV32.run 16 (sync base { original with mem := memory } state) =
+      { state with pc := 0x12c, a0 := 0 } rfl sp
+    have tail : Riscfree.RV32.run 15 (sync base { original with mem := memory } state) =
         some (sync base { original with mem := memory }
           (restore initial { state with a0 := 0 } (returnAddress - base))) := by
-      refine runStep (step1c0 premises.frame.mode.toMachineState image state pc) ?_
-      refine runStep (step1c4 premises.frame.mode.toMachineState image _ rfl) ?_
+      refine runStep (step1c8 premises.frame.mode.toMachineState image state pc) ?_
+      refine runStep (step1cc premises.frame.mode.toMachineState image _ rfl) ?_
       exact epilogue
     rw [← premises.frame.entry] at ran
     rw [successCount, runAdd, ran, Option.bind_some]
@@ -520,10 +553,6 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
       result.others byte (premises.cacheApartDrain byte low (by omega))
   · exact extension.cacheHigh.congr fun byte low high =>
       result.others byte (premises.cacheApartDrain byte (by omega) (by omega))
-  · exact extension.keysData.congr fun byte low high =>
-      result.others byte (premises.keysApartDrain byte low (by omega))
-  · exact extension.keysLength.congr fun byte low high =>
-      result.others byte (premises.keysApartDrain byte (by omega) (by omega))
   · intro index bound
     exact (extension.pushed index bound).congr fun byte low high =>
       result.others byte (premises.drain.collectedApart index bound byte low high)
@@ -533,7 +562,7 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
       ((extension.others byte outside.2.1 outside.2.2.1).trans (agrees byte outside.1))
 
 def fullCount (call : Call) (capacity : Nat) : Nat :=
-  entryCount call + scanCount call capacity + failureCount call capacity + 20
+  entryCount call + scanCount call capacity + failureCount call capacity + 19
 
 /-- On a short scratch buffer, process precisely its capacity's worth of
 successful keys. The next eligible key returns FULL before removal. -/
@@ -544,7 +573,7 @@ theorem ScanPremises.runFull {base returnAddress : Word} {original : Machine} {i
     ∃ (state : Snapshot) (memory : ByteMemory),
       Riscfree.RV32.run (fullCount call scratch.capacity.toNat) original =
         some (sync base { original with mem := memory }
-          (restore initial { state with a0 := 1, a1 := 1, a2 := state.s9 } (returnAddress - base))) ∧
+          (restore initial { state with a0 := 1, a1 := 1, a2 := state.s8 } (returnAddress - base))) ∧
       ∀ byte, OutsideFrame initial.sp byte → ¬ Footprint call scratch scratch.capacity.toNat byte →
         memory[byte]? = original.mem[byte]? := by
   obtain ⟨start, head, before, ran, agrees, saved, registers, memory⟩ := premises.throughScan
@@ -554,11 +583,13 @@ theorem ScanPremises.runFull {base returnAddress : Word} {original : Machine} {i
       (fun byte low high => agrees byte (premises.rawOutside byte low high))
       (fun index valid byte low high => agrees byte (premises.entry.entriesOutside index valid byte low high)))
       rfl short head registers memory
-  have finalSaved := savedTransfer saved premises.frame.frameFits (fun byte inside =>
+  have fits := premises.frame.frameFits
+  have finalSaved := savedTransfer saved fits (fun byte savedByte =>
     kept byte fun footprint => by
+      have inside := savedByte.inFrame fits
       rcases footprint with cache | key | slot
       · exact inside (premises.entry.cacheOutside byte cache.1 cache.2)
-      · exact inside (premises.keysOutside byte (by omega) (by omega))
+      · exact keysBelowSaved fits premises.arguments ⟨by omega, by omega⟩ savedByte
       · exact inside (premises.slotsOutside byte slot.1 slot.2))
   have image := premises.frame.code.withMemory after (fun byte low high =>
     (kept byte (premises.scan.helperApart byte low high)).trans

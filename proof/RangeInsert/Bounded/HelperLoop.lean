@@ -25,19 +25,24 @@ def scanCount (call : Call) : Nat → Nat
 
 /-- The loop-head registers after `t` accepted successors. -/
 structure Registers (initial : Snapshot) (call : Call) (t : Nat) (state : Snapshot) : Prop where
-  pc : state.pc = 0xa0#32
+  pc : state.pc = 0xac#32
   sp : state.sp = frameBase initial.sp
   header : state.s0 = call.header
-  keys : state.s1 = call.keys
-  cache : state.s2 = call.cache
-  stop : state.s3 = call.stop
-  entry : state.s4 = call.search.wordSlot call.position
-  limit : state.s6 = call.limit
-  last : state.s7 = call.search.wordSlot call.length.toNat
+  keys : state.sp + 0x8#32 = call.keys
+  cache : state.s1 = call.cache
+  stop : state.s2 = call.stop
+  entry : state.s3 = call.search.wordSlot call.position
+  limit : state.s5 = call.limit
+  last : state.s6 = call.search.wordSlot call.length.toNat
   cursor : state.a0 = call.search.wordSlot (call.position + 1 + t)
-  endNew : state.s5 = (call.progress t).endNew
+  endNew : state.s4 = (call.progress t).endNew
   low : state.a2 = (call.progress t).low
-  high : state.s8 = (call.progress t).high
+  high : state.s7 = (call.progress t).high
+
+/-- The deletion-key header is at `sp + 8`, so its length word is at `sp + 12`. -/
+theorem lengthAddress {sp keys : Word} (keysAt : sp + 0x8#32 = keys) : sp + 0xc#32 = keys + 0x4#32 := by
+  rw [← keysAt, BitVec.add_assoc]
+  rfl
 
 theorem Registers.ofHead {initial : Snapshot} {call : Call} {state : Snapshot}
     (head : Head initial call state) : Registers initial call 0 state :=
@@ -53,22 +58,22 @@ theorem iteration {base returnAddress : Word} {original : Machine} {initial : Sn
       byte < (rawVecBase base).toNat + 4 * RawVec.instructions.length →
       other[byte]? = memory[byte]?) →
       CodeImage RawVec.instructions (rawVecBase base) { original with mem := other })
-    (head : Snapshot) (atHead : head.pc = 0xa0#32)
-    (key endWord : Word) (different : head.a0 ≠ head.s7)
+    (head : Snapshot) (atHead : head.pc = 0xac#32)
+    (key endWord : Word) (different : head.a0 ≠ head.s6)
     (keyReadable : Readable original head.a0) (keyWord : WordAt memory head.a0.toNat key)
     (endReadable : Readable original (head.a0 + 0x4#32))
     (endWordAt : WordAt memory (head.a0 + 0x4#32).toNat endWord)
-    (accepted : ¬ head.s6.toNat < key.toNat)
-    (lengthReadable : Readable original (head.s1 + 0x4#32))
-    (pushed : Word) (lengthWord : WordAt memory (head.s1 + 0x4#32).toNat pushed)
-    (cacheLowWritable : Writable original head.s2)
-    (cacheHighWritable : Writable original (head.s2 + 0x4#32))
-    (cacheOutsideCode : ∀ byte, (head.s2.toNat ≤ byte ∧ byte < head.s2.toNat + 4) ∨
-      ((head.s2 + 0x4#32).toNat ≤ byte ∧ byte < (head.s2 + 0x4#32).toNat + 4) →
+    (accepted : ¬ head.s5.toNat < key.toNat)
+    (lengthReadable : Readable original (head.sp + 0xc#32))
+    (pushed : Word) (lengthWord : WordAt memory (head.sp + 0xc#32).toNat pushed)
+    (cacheLowWritable : Writable original head.s1)
+    (cacheHighWritable : Writable original (head.s1 + 0x4#32))
+    (cacheOutsideCode : ∀ byte, (head.s1.toNat ≤ byte ∧ byte < head.s1.toNat + 4) ∨
+      ((head.s1 + 0x4#32).toNat ≤ byte ∧ byte < (head.s1 + 0x4#32).toNat + 4) →
       (byte < base.toNat ∨ base.toNat + 4 * DeleteTable.instructions.length ≤ byte) ∧
       (byte < (rawVecBase base).toNat ∨
         (rawVecBase base).toNat + 4 * RawVec.instructions.length ≤ byte))
-    (vector : RawVec.Call) (vectorHeader : vector.header = head.s1)
+    (vector : RawVec.Call) (vectorHeader : vector.header = head.sp + 0x8#32)
     (vectorIndex : vector.index = pushed) (vectorLength : vector.length = pushed)
     (vectorValue : vector.value = key) (valid : vector.valid)
     (header : RawVec.Header { original with mem := stored memory head key endWord } vector)
@@ -77,15 +82,15 @@ theorem iteration {base returnAddress : Word} {original : Machine} {initial : Sn
       ∀ byte, base.toNat ≤ byte → byte < base.toNat + 4 * DeleteTable.instructions.length →
         other[byte]? = memory[byte]?) :
     ∃ (state : Snapshot) (after : ByteMemory),
-      run (if endWord.toNat < head.s5.toNat then 43 else 44)
+      run (if endWord.toNat < head.s4.toNat then 43 else 44)
           (sync base { original with mem := memory } head) =
         some (sync base { original with mem := after } state) ∧
-      state.pc = 0xa0#32 ∧ state.sp = head.sp ∧ state.s0 = head.s0 ∧ state.s1 = head.s1 ∧
-      state.s2 = head.s2 ∧ state.s3 = head.s3 ∧ state.s4 = head.s4 ∧ state.s6 = head.s6 ∧
-      state.s7 = head.s7 ∧
-      state.s5 = (if endWord.toNat < head.s5.toNat then head.s5 else endWord) ∧
+      state.pc = 0xac#32 ∧ state.sp = head.sp ∧ state.s0 = head.s0 ∧
+      state.s1 = head.s1 ∧ state.s2 = head.s2 ∧ state.s3 = head.s3 ∧ state.s5 = head.s5 ∧
+      state.s6 = head.s6 ∧
+      state.s4 = (if endWord.toNat < head.s4.toNat then head.s4 else endWord) ∧
       state.a2 = lowAfter head.a2 key endWord ∧
-      state.s8 = highAfter head.a2 head.s8 key endWord ∧
+      state.s7 = highAfter head.a2 head.s7 key endWord ∧
       state.a0 = head.a0 + 0x8#32 ∧
       WordAt after vector.header.toNat vector.data ∧
       WordAt after (vector.header.toNat + 4) (BitVec.ofNat 32 (vector.length.toNat + 1)) ∧
@@ -104,21 +109,21 @@ theorem iteration {base returnAddress : Word} {original : Machine} {initial : Sn
   have zero := facts.status.trans (appendStatus vector valid append)
   have count := appendCount vector valid append
   have image := imageOf after (vectorOutsideCode after keeps)
-  let final : Snapshot := { returned with pc := 0xa0, a0 := returned.s10, a1 := returned.a0, a2 := returned.s9 }
+  let final : Snapshot := { returned with pc := 0xac, a0 := returned.s9, a1 := returned.a0, a2 := returned.s8 }
   have resumed : run 4 (sync base { original with mem := after } returned) =
       some (sync base { original with mem := after } final) := by
-    refine runStep (step108 machine image returned facts.pc) ?_
-    refine runStep (step10c machine image _ rfl) ?_
-    refine runStep (step110 machine image _ rfl) ?_
-    have branch := step114 machine image
-      { returned with pc := 0x114, a1 := returned.a0, a2 := returned.s9, a0 := returned.s10 } rfl
-    have tested : (if returned.a0 = 0#32 then 0xa0#32 else 0x118#32) = 0xa0#32 := if_pos zero
+    refine runStep (step114 machine image returned facts.pc) ?_
+    refine runStep (step118 machine image _ rfl) ?_
+    refine runStep (step11c machine image _ rfl) ?_
+    have branch := step120 machine image
+      { returned with pc := 0x120, a1 := returned.a0, a2 := returned.s8, a0 := returned.s9 } rfl
+    have tested : (if returned.a0 = 0#32 then 0xac#32 else 0x124#32) = 0xac#32 := if_pos zero
     rw [tested] at branch
     exact runStep branch rfl
-  refine ⟨final, after, ?_, rfl, facts.sp, facts.s0, facts.s1, facts.s2, facts.s3, facts.s4,
-    facts.s6, facts.s7, facts.s5, facts.s9, facts.s8, facts.s10, data, length, capacity, slots, keeps⟩
-  have costs : (if endWord.toNat < head.s5.toNat then 43 else 44) =
-      ((if endWord.toNat < head.s5.toNat then 25 else 26) + vector.count) + 4 := by
+  refine ⟨final, after, ?_, rfl, facts.sp, facts.s0, facts.s1, facts.s2, facts.s3,
+    facts.s5, facts.s6, facts.s4, facts.s8, facts.s7, facts.s9, data, length, capacity, slots, keeps⟩
+  have costs : (if endWord.toNat < head.s4.toNat then 43 else 44) =
+      ((if endWord.toNat < head.s4.toNat then 25 else 26) + vector.count) + 4 := by
     rw [count]
     split <;> decide
   rw [costs, runAdd, ran, Option.bind_some]
@@ -223,7 +228,7 @@ theorem scan {base returnAddress : Word} {original : Machine} {initial : Snapsho
       rw [BitVec.toNat_add, cursorNat]
       change (call.search.slot index + 4) % 2 ^ 32 = _
       exact Nat.mod_eq_of_lt (by omega)
-    have different : state.a0 ≠ state.s7 := by
+    have different : state.a0 ≠ state.s6 := by
       rw [regs.cursor, regs.last]
       intro same
       have toNat := congrArg BitVec.toNat same
@@ -353,10 +358,10 @@ theorem scan {base returnAddress : Word} {original : Machine} {initial : Snapsho
       exact (layout.valueWord index inside).congr fun byte low high =>
         mem.others byte fun footprint => layout.entriesApart index inside byte (by omega) (by omega)
           (footprint.mono (by omega))
-    have lengthWord : WordAt before (state.s1 + 0x4#32).toNat (BitVec.ofNat 32 t) := by
-      rw [regs.keys, keysLengthNat]; exact mem.keysLength
-    have cacheOutsideCode : ∀ byte, (state.s2.toNat ≤ byte ∧ byte < state.s2.toNat + 4) ∨
-        ((state.s2 + 0x4#32).toNat ≤ byte ∧ byte < (state.s2 + 0x4#32).toNat + 4) →
+    have lengthWord : WordAt before (state.sp + 0xc#32).toNat (BitVec.ofNat 32 t) := by
+      rw [lengthAddress regs.keys, keysLengthNat]; exact mem.keysLength
+    have cacheOutsideCode : ∀ byte, (state.s1.toNat ≤ byte ∧ byte < state.s1.toNat + 4) ∨
+        ((state.s1 + 0x4#32).toNat ≤ byte ∧ byte < (state.s1 + 0x4#32).toNat + 4) →
         (byte < base.toNat ∨ base.toNat + 4 * DeleteTable.instructions.length ≤ byte) ∧
         (byte < (rawVecBase base).toNat ∨
           (rawVecBase base).toNat + 4 * RawVec.instructions.length ≤ byte) := by
@@ -382,12 +387,12 @@ theorem scan {base returnAddress : Word} {original : Machine} {initial : Snapsho
             scratch.data.toNat + 4 * ((BitVec.ofNat 32 t).toNat + 1) ≤ byte
             rw [tNat]; omega)]
       exact storedOutside byte (by omega)
-    obtain ⟨final, after, ranNext, pc, sp, s0, s1, s2, s3, s4, s6, s7, s5, low, high, cursor,
+    obtain ⟨final, after, ranNext, pc, sp, s0, s1, s2, s3, s5, s6, s4, low, high, cursor,
         dataAfter, lengthAfter, capacityAfter, slotsAfter, unchangedAfter⟩ :=
       iteration frame before imageOf rawImageOf state regs.pc next.key next.value different
         (by rw [regs.cursor]; exact layout.keyReadable index inside) keyWord
         (by rw [regs.cursor]; exact layout.valueReadable index inside) endWord
-        (by rw [regs.limit]; exact Nat.not_lt.mpr within) (by rw [regs.keys]; exact layout.keysLengthReadable)
+        (by rw [regs.limit]; exact Nat.not_lt.mpr within) (by rw [lengthAddress regs.keys]; exact layout.keysLengthReadable)
         (BitVec.ofNat 32 t) lengthWord (by rw [regs.cache]; exact layout.cacheLowWritable)
         (by rw [regs.cache]; exact layout.cacheHighWritable) cacheOutsideCode vector
         regs.keys.symm rfl rfl rfl valid header buffer vectorOutsideCode
@@ -396,12 +401,12 @@ theorem scan {base returnAddress : Word} {original : Machine} {initial : Snapsho
       unfold iterationCount
       rw [regs.endNew] at ranNext
       exact ranNext
-    · refine ⟨pc, sp.trans regs.sp, s0.trans regs.header, s1.trans regs.keys, s2.trans regs.cache,
-        s3.trans regs.stop, s4.trans regs.entry, s6.trans regs.limit, s7.trans regs.last, ?_, ?_, ?_,
+    · refine ⟨pc, sp.trans regs.sp, s0.trans regs.header, (by rw [sp]; exact regs.keys), s1.trans regs.cache,
+        s2.trans regs.stop, s3.trans regs.entry, s5.trans regs.limit, s6.trans regs.last, ?_, ?_, ?_,
         ?_⟩
       · rw [cursor, regs.cursor]
         exact call.search.slotNext index
-      · rw [s5, regs.endNew]; rfl
+      · rw [s4, regs.endNew]; rfl
       · rw [low, regs.low]; rfl
       · rw [high, regs.low, regs.high]; rfl
     · have unchangedAt (byte : Nat) (header : byte < call.keys.toNat + 4 ∨ call.keys.toNat + 8 ≤ byte)

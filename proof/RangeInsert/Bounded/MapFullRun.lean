@@ -8,7 +8,8 @@ namespace Riscfree.RangeInsert.Bounded.EntryFresh
 open LeanRV32D LeanRV32D.Functions RV32IM
 open Riscfree.RV32
 open Riscfree.RawVec (Word Readable)
-open Empty (Snapshot frameBase pushed restore)
+open Empty (Snapshot restore)
+open EntryFrame (frameBase frameAddress pushed pushedOutside OutsideFrame)
 open EntryEmpty (Frame)
 open Nonempty (Call insertView insertReturned)
 
@@ -65,7 +66,7 @@ theorem FullCall.run {base ret : Word} {original : Machine} {initial caller : Sn
           (restore initial { returned with a0 := 1, a1 := 1 } (ret - base))) ∧
       returned.s6 = initial.s6 ∧ returned.s7 = initial.s7 ∧ returned.s8 = initial.s8 ∧
       returned.s9 = initial.s9 ∧ returned.s10 = initial.s10 ∧
-      ∀ byte, (byte < initial.sp.toNat - 80 ∨ initial.sp.toNat ≤ byte) →
+      ∀ byte, (byte < initial.sp.toNat - 64 ∨ initial.sp.toNat ≤ byte) →
         (afterCallee original initial caller)[byte]? = original.mem[byte]? := by
   let before := { original with mem := pushed original.mem initial }
   let entered := sync base before caller
@@ -96,13 +97,13 @@ theorem FullCall.run {base ret : Word} {original : Machine} {initial caller : Sn
     premises.outer.pushedImage.withMemory memory fun byte low high =>
       keptCallee byte (premises.codeOutside byte low high)
   have machine := premises.outer.mode.toMachineState.withMemory memory
-  have readable : ∀ offset ∈ ([44, 40, 36, 32, 28, 24, 20] : List Word),
+  have readable : ∀ offset ∈ ([28, 24, 20, 16, 12, 8, 4] : List Word),
       Readable background (frameBase initial.sp + offset) :=
     fun offset member => Nonempty.mappedTransfer (premises.outer.readable offset member) rfl
-  have saved (offset value : Word) (member : offset ∈ ([44, 40, 36, 32, 28, 24, 20] : List Word))
+  have saved (offset value : Word) (member : offset ∈ ([28, 24, 20, 16, 12, 8, 4] : List Word))
       (word : WordAt (pushed original.mem initial) (frameBase initial.sp + offset).toNat value) :
       WordAt background.mem (frameBase initial.sp + offset).toNat value := by
-    have address := Empty.frameAddress premises.outer.frameFits offset (by
+    have address := frameAddress premises.outer.frameFits offset (by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
     apply word.congr
@@ -110,7 +111,7 @@ theorem FullCall.run {base ret : Word} {original : Machine} {initial caller : Sn
     apply keptCallee byte
     right
     rw [premises.calling.sp]
-    have stackAddress := Empty.frameAddress premises.outer.frameFits 0#32 (by decide)
+    have stackAddress := frameAddress premises.outer.frameFits 0#32 (by decide)
     simp only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] at stackAddress
     omega
   have restoredSp : returned.sp = frameBase initial.sp := sp.trans premises.calling.sp
@@ -122,14 +123,14 @@ theorem FullCall.run {base ret : Word} {original : Machine} {initial caller : Sn
     exact exited
   · intro byte outside
 
-    have stackAddress := Empty.frameAddress premises.outer.frameFits 0#32 (by decide)
+    have stackAddress := frameAddress premises.outer.frameFits 0#32 (by decide)
     simp only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] at stackAddress
     have callerAddress := congrArg BitVec.toNat premises.calling.sp
     refine (keptCallee byte ?_).trans
-      (Empty.pushedOutside original.mem initial premises.outer.frameFits byte ?_)
+      (pushedOutside original.mem initial premises.outer.frameFits byte ?_)
     · rw [callerAddress, stackAddress]
       omega
-    · unfold Empty.OutsideFrame
+    · unfold OutsideFrame
       omega
 
 end Riscfree.RangeInsert.Bounded.EntryFresh

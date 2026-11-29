@@ -30,7 +30,7 @@ theorem fullIteration {base returnAddress : Word} {original : Machine} {initial 
     ∃ (returned : Snapshot) (after : ByteMemory),
       run (failureCount call t) (sync base { original with mem := before } state) =
         some (sync base { original with mem := after } returned) ∧
-      returned.pc = 0x108#32 ∧ returned.sp = state.sp ∧ returned.a0 = 1#32 ∧
+      returned.pc = 0x114#32 ∧ returned.sp = state.sp ∧ returned.a0 = 1#32 ∧
       ∀ byte, ¬ Footprint call scratch t byte → after[byte]? = start[byte]? := by
   obtain ⟨inside, within⟩ := call.accepted t short
   let index := call.position + 1 + t
@@ -48,7 +48,7 @@ theorem fullIteration {base returnAddress : Word} {original : Machine} {initial 
     rw [BitVec.toNat_add, cursorNat]
     change (call.search.slot index + 4) % 2 ^ 32 = _
     exact Nat.mod_eq_of_lt (by omega)
-  have different : state.a0 ≠ state.s7 := by
+  have different : state.a0 ≠ state.s6 := by
     rw [regs.cursor, regs.last]
     intro same
     have toNat := congrArg BitVec.toNat same
@@ -128,10 +128,10 @@ theorem fullIteration {base returnAddress : Word} {original : Machine} {initial 
     exact (layout.valueWord index inside).congr fun byte low high =>
       mem.others byte fun footprint => layout.entriesApart index inside byte (by omega) (by omega)
         (footprint.mono (by omega))
-  have lengthWord : WordAt before (state.s1 + 0x4#32).toNat (BitVec.ofNat 32 t) := by
-    rw [regs.keys, keysLengthNat]; exact mem.keysLength
-  have cacheOutsideCode : ∀ byte, (state.s2.toNat ≤ byte ∧ byte < state.s2.toNat + 4) ∨
-      ((state.s2 + 0x4#32).toNat ≤ byte ∧ byte < (state.s2 + 0x4#32).toNat + 4) →
+  have lengthWord : WordAt before (state.sp + 0xc#32).toNat (BitVec.ofNat 32 t) := by
+    rw [HelperLoop.lengthAddress regs.keys, keysLengthNat]; exact mem.keysLength
+  have cacheOutsideCode : ∀ byte, (state.s1.toNat ≤ byte ∧ byte < state.s1.toNat + 4) ∨
+      ((state.s1 + 0x4#32).toNat ≤ byte ∧ byte < (state.s1 + 0x4#32).toNat + 4) →
       (byte < base.toNat ∨ base.toNat + 4 * DeleteTable.instructions.length ≤ byte) ∧
       (byte < (rawVecBase base).toNat ∨
         (rawVecBase base).toNat + 4 * RawVec.instructions.length ≤ byte) := by
@@ -153,7 +153,7 @@ theorem fullIteration {base returnAddress : Word} {original : Machine} {initial 
     throughAppend frame before imageOf rawImageOf state regs.pc next.key next.value different
       (by rw [regs.cursor]; exact layout.keyReadable index inside) keyWord
       (by rw [regs.cursor]; exact layout.valueReadable index inside) endWord
-      (by rw [regs.limit]; exact Nat.not_lt.mpr within) (by rw [regs.keys]; exact layout.keysLengthReadable)
+      (by rw [regs.limit]; exact Nat.not_lt.mpr within) (by rw [HelperLoop.lengthAddress regs.keys]; exact layout.keysLengthReadable)
       (BitVec.ofNat 32 t) lengthWord (by rw [regs.cache]; exact layout.cacheLowWritable)
       (by rw [regs.cache]; exact layout.cacheHighWritable) cacheOutsideCode vector
       regs.keys.symm rfl rfl header (fun valid => (invalid valid).elim)

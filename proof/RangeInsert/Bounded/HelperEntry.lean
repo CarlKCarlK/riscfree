@@ -1,25 +1,30 @@
 import RangeInsert.Bounded.HelperFrame
 import RangeInsert.DeleteExtra.Entry
+import RangeInsert.DeleteExtra.Loop
 
 namespace Riscfree.RangeInsert.Bounded.HelperEntry
 
 open LeanRV32D LeanRV32D.Functions RV32IM
-open Riscfree.RV32 Riscfree.RawVec
+open Riscfree.RV32
+open Riscfree.RawVec hiding Snapshot Call
 open HelperFrame
 open Helper
-open DeleteExtra (Call lowerBoundOffset lowerBoundBase keepWhenDifferent)
+open DeleteExtra (Call Scratch lowerBoundOffset lowerBoundBase keepWhenDifferent)
 open Nonempty (mappedTransfer)
 
 set_option maxHeartbeats 3000000
 
-/-- Register arguments: the map reference, the cache, `start`, `stop`, and
-the deletion keys. -/
-structure Arguments (initial : Snapshot) (call : Call) : Prop where
+/-- Register arguments: the map reference, the cache, `start`, `stop`, and the
+caller's scratch storage. The helper builds the deletion-key header for that
+storage in its own frame, which is where `call.keys` points. -/
+structure Arguments (initial : Snapshot) (call : Call) (scratch : Scratch) : Prop where
   mapRef : initial.a0 = call.mapRef
   cache : initial.a1 = call.cache
   start : initial.a2 = call.start
   stop : initial.a3 = call.stop
-  keys : initial.a4 = call.keys
+  scratchData : initial.a4 = scratch.data
+  scratchCapacity : initial.a5 = scratch.capacity
+  keys : call.keys = frameBase initial.sp + 0x8#32
 
 /-- What the entry segment reads, all outside the helper's frame. The suffix
 from `start` must be nonempty: the routine traps otherwise. -/
@@ -50,7 +55,7 @@ structure Entry (base : Word) (original : Machine) (sp : Word) (call : Call) : P
 def calling (base : Word) (initial : Snapshot) (header : Word) : Snapshot :=
   { initial with
     pc := lowerBoundOffset, sp := frameBase initial.sp, ra := base + 0x54#32,
-    s0 := header, s1 := initial.a4, s2 := initial.a1, s3 := initial.a3,
+    s0 := header, s1 := initial.a1, s2 := initial.a3, s3 := initial.a5, s4 := initial.a4,
     a0 := header, a1 := initial.a2 }
 
 def searchEntry (state : Snapshot) : SortedMap.Search.Snapshot :=
@@ -66,33 +71,39 @@ theorem searchInside : ∀ index ∈ tracked SortedMap.Search.Snapshot, index �
 
 /-- The registers at the scan loop head before the first iteration. -/
 structure Head (initial : Snapshot) (call : Call) (state : Snapshot) : Prop where
-  pc : state.pc = 0xa0#32
+  pc : state.pc = 0xac#32
   sp : state.sp = frameBase initial.sp
   header : state.s0 = call.header
-  keys : state.s1 = call.keys
-  cache : state.s2 = call.cache
-  stop : state.s3 = call.stop
-  entry : state.s4 = call.search.wordSlot call.position
-  endNew : state.s5 = call.stop
-  limit : state.s6 = call.limit
-  last : state.s7 = call.search.wordSlot call.length.toNat
-  high : state.s8 = call.high
+  keys : state.sp + 0x8#32 = call.keys
+  cache : state.s1 = call.cache
+  stop : state.s2 = call.stop
+  entry : state.s3 = call.search.wordSlot call.position
+  endNew : state.s4 = call.stop
+  limit : state.s5 = call.limit
+  last : state.s6 = call.search.wordSlot call.length.toNat
+  high : state.s7 = call.high
   low : state.a2 = call.low
   cursor : state.a0 = call.search.wordSlot (call.position + 1)
 
+/-- The empty deletion-key header that the entry segment stores in the frame. -/
+structure Keys (memory : ByteMemory) (call : Call) (scratch : Scratch) : Prop where
+  data : WordAt memory call.keys.toNat scratch.data
+  length : WordAt memory (call.keys.toNat + 4) (BitVec.ofNat 32 0)
+  capacity : WordAt memory (call.keys.toNat + 8) scratch.capacity
+
 def entryCount (call : Call) : Nat :=
-  (if (call.stop + 1#32).toNat < call.stop.toNat then 39 else 40) + call.search.count .lower
+  (if (call.stop + 1#32).toNat < call.stop.toNat then 42 else 43) + call.search.count .lower
 
 /-- From entry to the loop head: `entryCount` instructions. Only the frame
-changes in memory. -/
+changes in memory: the saved registers and the empty deletion-key header. -/
 theorem toLoop {base returnAddress : Word} {original : Machine} {initial : Snapshot}
-    {call : Call} (frame : Frame base returnAddress original initial)
-    (arguments : Arguments initial call) (entry : Entry base original initial.sp call) :
+    {call : Call} {scratch : Scratch} (frame : Frame base returnAddress original initial)
+    (arguments : Arguments initial call scratch) (entry : Entry base original initial.sp call) :
     ∃ (memory : ByteMemory) (state : Snapshot),
       run (entryCount call) (sync base original { initial with pc := 0 }) =
         some (sync base { original with mem := memory } state) ∧
       (∀ byte, OutsideFrame initial.sp byte → memory[byte]? = original.mem[byte]?) ∧
-      Saved memory initial ∧ Head initial call state := by
+      Saved memory initial ∧ Keys memory call scratch ∧ Head initial call state := by
   obtain ⟨memory, begun, agrees, saved⟩ := frame.prologue
   have machine := frame.mode.toMachineState
   have image := frame.imageAt memory agrees
@@ -109,7 +120,8 @@ theorem toLoop {base returnAddress : Word} {original : Machine} {initial : Snaps
   -- To the call.
   have toCall : run 21 (sync base original { initial with pc := 0 }) =
       some (sync base { original with mem := memory } (calling base initial call.header)) := by
-    rw [show 21 = 13 + 8 from rfl, runAdd, begun, Option.bind_some]
+    rw [show 21 = 12 + 9 from rfl, runAdd, begun, Option.bind_some]
+    refine runStep (step30 machine image _ rfl) ?_
     refine runStep (step34 machine image _ rfl) ?_
     refine runStep (step38 machine image _ rfl) ?_
     refine runStep (step3c machine image _ rfl call.header (by
@@ -208,17 +220,30 @@ theorem toLoop {base returnAddress : Word} {original : Machine} {initial : Snaps
     kept entry.cacheLow fun byte low high => entry.cacheOutside byte low (by omega)
   have highWord : WordAt memory (call.cache.toNat + 4) call.high :=
     kept entry.cacheHigh fun byte low high => entry.cacheOutside byte (by omega) (by omega)
-  -- From `+0x54` to the overflow test at `+0x80`.
-  have toTest : run 12 (sync base { original with mem := memory } (afterSearch called endState)) =
-      some (sync base { original with mem := memory }
+  -- The three header stores at `+0x7c`, `+0x80`, and `+0x84` stay in the frame.
+  let header0 := storeWord memory (frameBase initial.sp + 0x8#32).toNat initial.a4
+  let header1 := storeWord header0 (frameBase initial.sp + 0xc#32).toNat 0#32
+  let header2 := storeWord header1 (frameBase initial.sp + 0x10#32).toNat initial.a5
+  have agrees0 : ∀ byte, OutsideFrame initial.sp byte → header0[byte]? = original.mem[byte]? :=
+    fun byte outside => (storeOutside fits (by decide) outside _ _).trans (agrees byte outside)
+  have agrees1 : ∀ byte, OutsideFrame initial.sp byte → header1[byte]? = original.mem[byte]? :=
+    fun byte outside => (storeOutside fits (by decide) outside _ _).trans (agrees0 byte outside)
+  have agrees2 : ∀ byte, OutsideFrame initial.sp byte → header2[byte]? = original.mem[byte]? :=
+    fun byte outside => (storeOutside fits (by decide) outside _ _).trans (agrees1 byte outside)
+  have image0 := frame.imageAt header0 agrees0
+  have image1 := frame.imageAt header1 agrees1
+  have image2 := frame.imageAt header2 agrees2
+  -- From `+0x54` to the overflow test at `+0x8c`.
+  have toTest : run 15 (sync base { original with mem := memory } (afterSearch called endState)) =
+      some (sync base { original with mem := header2 }
         { afterSearch called endState with
-          pc := if (initial.a3 + 0x1#32).toNat < initial.a3.toNat then 0x88#32 else 0x84#32,
-          a1 := call.length <<< (3 : Nat), s7 := call.data,
+          pc := if (initial.a3 + 0x1#32).toNat < initial.a3.toNat then 0x94#32 else 0x90#32,
+          a1 := call.length <<< (3 : Nat), s6 := call.data,
+          a4 := endState.a0 <<< (3 : Nat),
           a0 := call.data + endState.a0 <<< (3 : Nat),
           a2 := initial.a3 + 0x1#32,
-          a4 := Step.lessWord (endState.a0 ^^^ call.length) 0x1#32,
           a3 := Step.lessWord (endState.a0 ^^^ call.length) 0x1#32 + 0xffffffff#32,
-          s6 := initial.a3 }) := by
+          s5 := initial.a3 }) := by
     refine runStep (step54 machine image _ rfl call.length (by
       change Readable original (call.header + 0x4#32); exact entry.header.lengthReadable) (by
       change WordAt memory (call.search.header + 0x4#32).toNat call.length
@@ -236,41 +261,71 @@ theorem toLoop {base returnAddress : Word} {original : Machine} {initial : Snaps
     refine runStep (step70 machine image _ rfl) ?_
     refine runStep (step74 machine image _ rfl) ?_
     refine runStep (step78 machine image _ rfl) ?_
-    refine runStep (step7c machine image _ rfl) ?_
-    exact runStep (step80 machine image _ rfl) rfl
-  -- From `+0x88`: load the cache words and finish the iterator.
-  have finish (state : Snapshot) (atLoad : state.pc = 0x88#32) (cacheRegister : state.s2 = call.cache) :
-      run 6 (sync base { original with mem := memory } state) =
-        some (sync base { original with mem := memory }
+    refine runStep (step7c machine image _ rfl (frame.writable 8 (by decide))) ?_
+    refine runStep (step80 machine image0 _ rfl (frame.writable 12 (by decide))) ?_
+    refine runStep (step84 machine image1 _ rfl (frame.writable 16 (by decide))) ?_
+    refine runStep (step88 machine image2 _ rfl) ?_
+    exact runStep (step8c machine image2 _ rfl) rfl
+  have outsideOfCache (byte : Nat) (low : call.cache.toNat ≤ byte) (high : byte < call.cache.toNat + 8) :
+      header2[byte]? = memory[byte]? :=
+    (agrees2 byte (entry.cacheOutside byte low high)).trans (agrees byte (entry.cacheOutside byte low high)).symm
+  have lowWord2 : WordAt header2 call.cache.toNat call.low :=
+    lowWord.congr fun byte low high => outsideOfCache byte low (by omega)
+  have highWord2 : WordAt header2 (call.cache.toNat + 4) call.high :=
+    highWord.congr fun byte low high => outsideOfCache byte (by omega) (by omega)
+  -- From `+0x94`: load the cache words and finish the iterator.
+  have finish (state : Snapshot) (atLoad : state.pc = 0x94#32) (cacheRegister : state.s1 = call.cache) :
+      run 6 (sync base { original with mem := header2 } state) =
+        some (sync base { original with mem := header2 }
           { state with
-            pc := 0xa0#32, a2 := call.low, s8 := call.high, s7 := state.s7 + state.a1,
-            s4 := state.a3 &&& state.a0, a0 := state.a0 + 0x8#32, s5 := state.s3 }) := by
-    refine runStep (step88 machine image _ atLoad call.low (by
+            pc := 0xac#32, a2 := call.low, s7 := call.high, s6 := state.s6 + state.a1,
+            s3 := state.a3 &&& state.a0, a0 := state.a0 + 0x8#32, s4 := state.s2 }) := by
+    refine runStep (step94 machine image2 _ atLoad call.low (by
       rw [cacheRegister]; exact entry.cacheLowReadable) (by
-      rw [cacheRegister]; exact lowWord)) ?_
-    refine runStep (step8c machine image _ rfl call.high (by
-      change Readable original (state.s2 + 0x4#32)
+      rw [cacheRegister]; exact lowWord2)) ?_
+    refine runStep (step98 machine image2 _ rfl call.high (by
+      change Readable original (state.s1 + 0x4#32)
       rw [cacheRegister]; exact entry.cacheHighReadable) (by
-      change WordAt memory (state.s2 + 0x4#32).toNat call.high
-      rw [cacheRegister, cacheHighAddress]; exact highWord)) ?_
-    refine runStep (step90 machine image _ rfl) ?_
-    refine runStep (step94 machine image _ rfl) ?_
-    refine runStep (step98 machine image _ rfl) ?_
-    exact runStep (step9c machine image _ rfl) rfl
+      change WordAt header2 (state.s1 + 0x4#32).toNat call.high
+      rw [cacheRegister, cacheHighAddress]; exact highWord2)) ?_
+    refine runStep (step9c machine image2 _ rfl) ?_
+    refine runStep (stepa0 machine image2 _ rfl) ?_
+    refine runStep (stepa4 machine image2 _ rfl) ?_
+    exact runStep (stepa8 machine image2 _ rfl) rfl
+  -- The header words and the saved registers after the stores.
+  have keysNat : call.keys.toNat = initial.sp.toNat - 64 + 8 := by
+    rw [arguments.keys]; exact frameAddress fits 8 (by decide)
+  have lengthNat : (frameBase initial.sp + 0xc#32).toNat = call.keys.toNat + 4 := by
+    rw [keysNat, frameAddress fits 0xc#32 (by decide)]; rfl
+  have capacityNat : (frameBase initial.sp + 0x10#32).toNat = call.keys.toNat + 8 := by
+    rw [keysNat, frameAddress fits 0x10#32 (by decide)]; rfl
+  have keysWords : Keys header2 call scratch := by
+    have dataNat : (frameBase initial.sp + 0x8#32).toNat = call.keys.toNat := by rw [arguments.keys]
+    refine ⟨?_, ?_, ?_⟩
+    · rw [← dataNat, ← arguments.scratchData]
+      exact ((wordAtStore _ _ _).storeOther (by rw [dataNat, lengthNat]; omega)).storeOther
+        (by rw [dataNat, capacityNat]; omega)
+    · rw [← lengthNat]
+      exact (wordAtStore _ _ _).storeOther (by rw [lengthNat, capacityNat]; omega)
+    · rw [← capacityNat, ← arguments.scratchCapacity]
+      exact wordAtStore _ _ _
+  have saved2 : Saved header2 initial :=
+    ((saved.storeLow fits (offset := 8) (by decide) _).storeLow fits (offset := 12) (by decide) _).storeLow
+      fits (offset := 16) (by decide) _
   have stopArgument := arguments.stop
   by_cases overflow : (call.stop + 1#32).toNat < call.stop.toNat
-  · have total : entryCount call = (21 + call.search.count .lower) + (12 + 6) := by
+  · have total : entryCount call = (21 + call.search.count .lower) + (15 + 6) := by
       unfold entryCount
       rw [if_pos overflow]
       omega
     have taken : (initial.a3 + 0x1#32).toNat < initial.a3.toNat := by
       rw [stopArgument]; exact overflow
-    refine ⟨memory, ?_⟩
+    refine ⟨header2, ?_⟩
     constructor
-    refine ⟨?_, agrees, saved, ?_⟩
+    refine ⟨?_, agrees2, saved2, keysWords, ?_⟩
     · rw [total, runAdd, toBack, Option.bind_some, runAdd, toTest, Option.bind_some, if_pos taken]
       exact finish _ rfl (by exact arguments.cache)
-    · refine ⟨rfl, rfl, rfl, arguments.keys, arguments.cache, arguments.stop, ?_, arguments.stop,
+    · refine ⟨rfl, rfl, rfl, arguments.keys.symm, arguments.cache, arguments.stop, ?_, arguments.stop,
         ?_, ?_, rfl, rfl, ?_⟩
       · change (Step.lessWord (endState.a0 ^^^ call.length) 0x1#32 + 0xffffffff#32) &&&
           (call.data + endState.a0 <<< (3 : Nat)) = _
@@ -281,19 +336,19 @@ theorem toLoop {base returnAddress : Word} {original : Machine} {initial : Snaps
         exact lastSlot
       · change call.data + endState.a0 <<< (3 : Nat) + 0x8#32 = _
         rw [entrySlot, cursorSlot]
-  · have total : entryCount call = (21 + call.search.count .lower) + (12 + (1 + 6)) := by
+  · have total : entryCount call = (21 + call.search.count .lower) + (15 + (1 + 6)) := by
       unfold entryCount
       rw [if_neg overflow]
       omega
     have notTaken : ¬ (initial.a3 + 0x1#32).toNat < initial.a3.toNat := by
       rw [stopArgument]; exact overflow
-    refine ⟨memory, ?_⟩
+    refine ⟨header2, ?_⟩
     constructor
-    refine ⟨?_, agrees, saved, ?_⟩
+    refine ⟨?_, agrees2, saved2, keysWords, ?_⟩
     · rw [total, runAdd, toBack, Option.bind_some, runAdd, toTest, Option.bind_some, if_neg notTaken]
-      refine runStep (step84 machine image _ rfl) ?_
+      refine runStep (step90 machine image2 _ rfl) ?_
       exact finish _ rfl (by exact arguments.cache)
-    · refine ⟨rfl, rfl, rfl, arguments.keys, arguments.cache, arguments.stop, ?_, arguments.stop,
+    · refine ⟨rfl, rfl, rfl, arguments.keys.symm, arguments.cache, arguments.stop, ?_, arguments.stop,
         ?_, ?_, rfl, rfl, ?_⟩
       · change (Step.lessWord (endState.a0 ^^^ call.length) 0x1#32 + 0xffffffff#32) &&&
           (call.data + endState.a0 <<< (3 : Nat)) = _

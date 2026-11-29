@@ -5,10 +5,11 @@ namespace Riscfree.RangeInsert.Bounded.EntryPredecessor
 
 open LeanRV32D LeanRV32D.Functions RV32IM
 open Riscfree.RV32 Riscfree.RawVec
-open Empty (Snapshot frameBase OutsideFrame pushed pushedOutside)
+open Empty (Snapshot)
+open EntryFrame (frameBase OutsideFrame pushed pushedOutside pushedWord)
 open EntryEmpty (Frame)
 open Entry
-open Nonempty (Call Arguments mappedTransfer pushedWord)
+open Nonempty (Call Arguments mappedTransfer)
 
 set_option maxHeartbeats 2500000
 
@@ -25,14 +26,15 @@ private theorem branchFound {base : Word} {original : Machine} {memory : ByteMem
 private theorem branchKeyPointer {base : Word} {original : Machine} {memory : ByteMemory}
     (machine : MachineState original)
     (image : CodeImage InsertTable.instructions base { original with mem := memory })
-    (state : Snapshot) (pc : state.pc = 0x74#32) (nonnull : state.a1 ≠ 0#32) :
+    (state : Snapshot) (pc : state.pc = 0x74#32) (nonnull : state.a2 ≠ 0#32) :
     step (sync base { original with mem := memory } state) =
       some (sync base { original with mem := memory } { state with pc := 0x78 }) := by
   have taken := step74 machine image state pc
   rw [if_neg nonnull] at taken
   exact taken
 
-def upperBoundOffset : Word := 0xfffffdec
+-- `sorted_map_upper_bound` lies 0x21c bytes before the entry point.
+def upperBoundOffset : Word := 0xfffffde4
 def upperBoundBase (base : Word) : Word := base + upperBoundOffset
 
 /-- The map and upper-bound search premises shared by the nonempty paths.
@@ -173,9 +175,9 @@ structure Inspected (initial : Snapshot) (call : Call) (state : Snapshot) : Prop
   start : state.s2 = call.start
   scratchCapacity : state.s3 = initial.a5
   scratchData : state.s4 = initial.a4
-  predecessorEnd : state.a2 = call.predecessor.value
-  predecessorKeyAddress : state.a1 = call.search.wordSlot (call.rank - 1)
-  predecessorEndAddress : state.a3 = call.search.wordSlot (call.rank - 1) + 4#32
+  predecessorEnd : state.a3 = call.predecessor.value
+  predecessorKeyAddress : state.a2 = call.search.wordSlot (call.rank - 1)
+  predecessorEndAddress : state.a1 = call.search.wordSlot (call.rank - 1) + 4#32
   gap : state.a4 = (Step.lessWord call.predecessor.value 0xffffffff#32 &&&
     Step.lessWord (call.predecessor.value + 1#32) call.start)
   -- The registers only the callees write still hold their entry values.
@@ -251,8 +253,8 @@ theorem inspectPredecessor {base returnAddress : Word} {original : Machine} {ini
   let offset := call.data + endState.a0 <<< (3 : Nat)
   let state : Snapshot :=
     { afterSearch (calling base initial) endState with
-      pc := 0x8c, a0 := initial.a0, a1 := offset + 0xfffffff8#32,
-      a2 := call.predecessor.value, a3 := offset + 0xfffffffc#32,
+      pc := 0x8c, a0 := initial.a0, a2 := offset + 0xfffffff8#32,
+      a3 := call.predecessor.value, a1 := offset + 0xfffffffc#32,
       a4 := Step.lessWord call.predecessor.value 0xffffffff#32 &&&
         Step.lessWord (call.predecessor.value + 1#32) initial.a2,
       a5 := Step.lessWord call.predecessor.value 0xffffffff#32 }

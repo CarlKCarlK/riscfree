@@ -1,11 +1,22 @@
+//! The bounded `u32` backend of RangeSetBlaze's baseline insertion.
+//!
+//! The algorithm itself is RangeSetBlaze's `src/set/range_insert_algorithm.rs`,
+//! compiled unchanged from the revision pinned in this package's `Cargo.toml`.
+//! `compile.rs` locates that file in Cargo's checkout and passes its path in
+//! `RANGE_INSERT_ALGORITHM`. The file imports `crate::Integer`, which is
+//! RangeSetBlaze's own public trait, from the same revision.
+
 #![no_std]
 
 mod header;
-mod range_insert_algorithm;
+mod range_insert_algorithm {
+    include!(env!("RANGE_INSERT_ALGORITHM"));
+}
 
 use core::{iter::Copied, marker::PhantomData, mem::MaybeUninit, slice};
 use header::{FULL, OK, Pair, RawVec};
-use range_insert_algorithm::{DeletionKeys, Map, internal_add_baseline};
+use range_insert_algorithm::{DeletionKeys, OrderedMap, internal_add_baseline};
+use range_set_blaze::Integer;
 
 unsafe extern "C" {
     fn raw_vec_u32_insert(vec: *mut RawVec<u32>, index: u32, value: u32) -> u32;
@@ -51,7 +62,7 @@ pub unsafe extern "C" fn range_insert_u32(
             &mut BoundedMap(&mut *map),
             &mut *length,
             start..=end,
-            BoundedKeys::new(scratch),
+            move || BoundedKeys::new(scratch),
         ) {
             Ok(()) => OK,
             Err(Error::OutOfMemory) => FULL,
@@ -65,10 +76,10 @@ enum Error {
 
 struct BoundedMap<'a>(&'a mut RawVec<Pair>);
 
-impl Map<u32> for BoundedMap<'_> {
+impl OrderedMap<u32> for BoundedMap<'_> {
     type Error = Error;
 
-    fn predecessor(&mut self, key: u32) -> Option<(&u32, &mut u32)> {
+    fn predecessor_mut(&mut self, key: u32) -> Option<(&u32, &mut u32)> {
         // SAFETY: The map header and its initialized prefix are valid. A
         // nonzero upper-bound rank is at most the length.
         unsafe {
@@ -81,7 +92,13 @@ impl Map<u32> for BoundedMap<'_> {
         }
     }
 
-    fn suffix(&mut self, key: u32) -> impl Iterator<Item = (&u32, &mut u32)> {
+    fn suffix_mut<'map>(
+        &'map mut self,
+        key: u32,
+    ) -> impl Iterator<Item = (&'map u32, &'map mut u32)>
+    where
+        u32: 'map,
+    {
         // SAFETY: The lower-bound rank is at most length, so the slice
         // consists of the initialized suffix and borrows the map exclusively.
         let entries = unsafe {
@@ -94,6 +111,16 @@ impl Map<u32> for BoundedMap<'_> {
         entries
             .iter_mut()
             .map(|entry| (&entry.key, &mut entry.value))
+    }
+
+    #[inline(always)]
+    fn require_selected<'map>(
+        entry: Option<(&'map u32, &'map mut u32)>,
+    ) -> (&'map u32, &'map mut u32) {
+        let Some(entry) = entry else {
+            insertion_failed();
+        };
+        entry
     }
 
     fn insert_new(&mut self, start: u32, end: u32) -> Result<(), Self::Error> {
@@ -110,9 +137,9 @@ impl Map<u32> for BoundedMap<'_> {
         allocation_result(status)
     }
 
-    fn remove(&mut self, key: u32) {
+    fn remove(&mut self, key: &u32) {
         // SAFETY: The caller supplies an exclusive map and backing allocation.
-        let status = unsafe { sorted_map_remove(self.0, key) };
+        let status = unsafe { sorted_map_remove(self.0, *key) };
         require_success(status);
     }
 }
@@ -167,7 +194,7 @@ impl<'a> IntoIterator for BoundedKeys<'a> {
 
 fn require_success(status: u32) {
     if status != OK {
-        range_insert_algorithm::insertion_failed();
+        insertion_failed();
     }
 }
 
@@ -175,6 +202,19 @@ fn allocation_result(status: u32) -> Result<(), Error> {
     match status {
         OK => Ok(()),
         FULL => Err(Error::OutOfMemory),
-        _ => range_insert_algorithm::insertion_failed(),
+        _ => insertion_failed(),
     }
+}
+
+#[cold]
+#[inline(always)]
+fn insertion_failed() -> ! {
+    #[cfg(target_arch = "riscv32")]
+    // SAFETY: `unimp` traps before executing the following instructions.
+    // Both harnesses must treat this as a fatal error.
+    unsafe {
+        core::arch::asm!("unimp", options(noreturn, nomem, nostack));
+    }
+    #[cfg(not(target_arch = "riscv32"))]
+    panic!("range insertion failed");
 }
