@@ -67,7 +67,7 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
       final.sp = state.sp ∧ final.s0 = state.s0 ∧ final.s1 = state.s1 + 0x4#32 ∧
       final.s2 = state.s2 + 0xfffffffc#32 ∧ final.s3 = state.s3 ∧ final.s4 = state.s4 ∧
       final.s5 = state.s5 ∧ final.s6 = state.s6 ∧ final.s7 = state.s7 ∧ final.s8 = state.s8 ∧
-      final.s9 = state.s9 ∧ final.s10 = state.s10 ∧
+      final.s9 = state.s9 ∧
       WordAt after call.header.toNat call.data ∧
       WordAt after (call.header.toNat + 4) (BitVec.ofNat 32 (call.length.toNat - 1)) ∧
       WordAt after (call.header.toNat + 8) call.capacity ∧
@@ -169,9 +169,8 @@ theorem removal {base returnAddress : Word} {original : Machine} {initial : Snap
   have finalS7 : final.s7 = state.s7 := rfl
   have finalS8 : final.s8 = state.s8 := rfl
   have finalS9 : final.s9 = state.s9 := rfl
-  have finalS10 : final.s10 = state.s10 := rfl
   refine ⟨final, after, ?_, ?_, finalSp.trans endSp, finalS0.trans endS0, ?_, ?_, finalS3,
-    finalS4, finalS5, finalS6, finalS7, finalS8, finalS9, finalS10, dataAfter, lengthAfter,
+    finalS4, finalS5, finalS6, finalS7, finalS8, finalS9, dataAfter, lengthAfter,
     capacityAfter, entriesAfter, kept⟩
   · rw [show 8 + call.count = 4 + (call.count + 4) by omega, runAdd, toCall, Option.bind_some,
       runAdd, back, Option.bind_some]

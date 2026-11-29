@@ -40,10 +40,9 @@ structure Snapshot where
   s7 : Word
   s8 : Word
   s9 : Word
-  s10 : Word
 
 instance : RegisterView Snapshot where
-  tracked := [1, 2, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+  tracked := [1, 2, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]
   pc state := state.pc
   value state index := match index.val with
     | 1 => state.ra
@@ -67,7 +66,6 @@ instance : RegisterView Snapshot where
     | 23 => state.s7
     | 24 => state.s8
     | 25 => state.s9
-    | 26 => state.s10
     | _ => 0
   distinct := by decide
   nonzero := by decide

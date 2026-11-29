@@ -320,7 +320,7 @@ theorem drain {base returnAddress : Word} {original : Machine} {initial : Snapsh
         (invariant.others byte (layout.collectedApart j (by omega) byte low high)).symm ▸ rfl
     have atLoop : state.pc = 0x1a8#32 := by
       rw [regs.pc, if_neg (by omega)]
-    obtain ⟨final, after, ranNext, pc, sp, s0, s1, s2, -, -, -, -, -, -, -, -, dataAfter, lengthAfter,
+    obtain ⟨final, after, ranNext, pc, sp, s0, s1, s2, -, -, -, -, -, -, -, dataAfter, lengthAfter,
         capacityAfter, entriesAfter, keptAfter⟩ :=
       removal frame mem imageOf removeCode searchCode vectorCode state atLoop
         (before (call.position + 1 + j)).key (by rw [regs.cursor]; exact layout.collectedReadable j (by omega))

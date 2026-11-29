@@ -18,7 +18,7 @@ def helperReturned (pc : Word) (caller : Snapshot) (state : Helper.Snapshot) : S
     a0 := state.a0, a1 := state.a1, a2 := state.a2, a3 := state.a3, a4 := state.a4,
     a5 := state.a5, a6 := state.a6, a7 := state.a7, s2 := state.s2, s3 := state.s3,
     s4 := state.s4, s5 := state.s5, s6 := state.s6, s7 := state.s7, s8 := state.s8,
-    s9 := state.s9, s10 := state.s10 }
+    s9 := state.s9 }
 
 theorem helperInside : ∀ index ∈ tracked Helper.Snapshot, index ∈ tracked Snapshot := by
   decide
@@ -56,7 +56,6 @@ def helperView (state : Snapshot) (pc : Word) : Helper.Snapshot where
   s7 := state.s7
   s8 := state.s8
   s9 := state.s9
-  s10 := state.s10
 
 /-- At a helper call the caller's machine satisfies the helper's entry
 equation for the projected snapshot. -/
