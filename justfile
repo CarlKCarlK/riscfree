@@ -145,11 +145,21 @@ slowest-replays := "Riscfree.RV32.DecoderNormalForm RangeInsert.DeleteTable Rang
 build-proofs:
     #!/usr/bin/env bash
     set -euo pipefail
-    if ! lake -q build --rehash --no-build +Mathlib; then
-        # The pinned cache client predates the current official endpoint.
-        MATHLIB_CACHE_GET_URL="${MATHLIB_CACHE_GET_URL:-https://cache.mathlib.org/mathlib4}" lake exe cache get Mathlib
-        # The cache client can succeed with missing files. Check before building.
-        lake -q build --rehash --no-build +Mathlib
+    mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }
+    if ! mathlib_ready; then
+        # Individual downloads can fail transiently, and the cache client can report
+        # success with files missing. Each retry fetches only the missing files.
+        for attempt in 1 2 3; do
+            # The pinned cache client predates the current official endpoint.
+            if MATHLIB_CACHE_GET_URL="${MATHLIB_CACHE_GET_URL:-https://cache.mathlib.org/mathlib4}" lake exe cache get Mathlib && mathlib_ready; then
+                break
+            fi
+            echo "Mathlib cache download or completeness check failed (attempt $attempt)" >&2
+            if [[ "$attempt" == 3 ]]; then
+                lake -q build --rehash --no-build +Mathlib
+                exit 1
+            fi
+        done
     fi
     lake build --rehash
 

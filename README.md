@@ -67,9 +67,10 @@ just kernel-check 2
 `just prove` elaborates the proofs, audits their axioms, and builds and checks
 the firmware and QEMU ELFs. `just kernel-check 2` independently replays the
 compiled declarations in Lean's kernel with two workers. QEMU and host tests
-execute test cases. GitHub Actions runs all three kinds of checks, and flashing
-and observing the ESP32-C3 serial test results are manual. You can omit the
-QEMU package for a proof-only run.
+execute test cases. Routine GitHub Actions runs execute the tests and
+`just prove`. A manually dispatched full run also performs kernel replay.
+Flashing and observing the ESP32-C3 serial test results are manual. You can
+omit the QEMU package for a proof-only run.
 
 On a fresh checkout, `just prove` fetches the pinned Lake sources before
 scanning them and uses Mathlib's official precompiled cache via
@@ -80,19 +81,63 @@ ProofWidgets JavaScript assets.
 
 CI uses the public x86-64 `ubuntu-24.04` runner with four vCPUs, 16 GB of RAM,
 and 14 GB of advertised SSD space. GitHub allows up to six hours per hosted
-job. The workflow gives the proof and replay job two hours and the execution
-tests 30 minutes. Lean uses two workers.
+job. The workflow gives the proof job two hours, or three hours for a full run,
+and gives the execution tests 30 minutes. Lean uses two workers.
 [Runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) ·
 [Actions limits](https://docs.github.com/en/actions/reference/limits)
 
-GitHub Actions also caches Cargo crate downloads and the compiled riscfree,
-Pico FV, Sail RISC-V, and RangeSetBlaze proof artifacts. The Lean cache key
-includes the runner platform, toolchain, manifest, Lake configuration, and
-all Lean sources under `proof/`. Lake rehashes build inputs. The source and
-axiom checks, fresh Rust ELF builds, linked-byte checks and their negative
-tests, and kernel replay run on cache hits. A manual dispatch with `clean`
-selected skips the GitHub Actions caches and still uses Mathlib's official
-cache.
+Routine runs cache Cargo downloads, Mathlib's completed download archives,
+and the compiled riscfree and non-Mathlib Lake packages. A proof-content
+edit can reuse a build from the same platform, Lean toolchain, locked
+dependencies, build configuration, and set of proof paths. Lake uses
+`--rehash` to check build inputs and re-elaborates stale modules. Adding,
+renaming, or removing a proof path starts a fresh build so obsolete modules
+cannot be imported from the cache. A Lean toolchain or lockfile change also
+invalidates the Mathlib download cache. All other build configuration changes
+leave Mathlib's download archives reusable.
+
+The workflow checks the complete Git diff and skips the test and proof jobs
+only for changes confined to the documentation and license allowlist.
+Every routine verification runs the source and axiom checks, restricted
+axiom-path checks, fresh Rust ELF builds, linked-byte and call-target checks,
+and their negative tests. The proof job saves caches only on success.
+
+Routine CI trusts the provenance of the restored GitHub Actions archives
+and Lake's input traces to reuse previous elaboration. Lean still checks
+newly elaborated proofs. On a cache hit, the source scan and axiom audit
+check different inputs: the scan reads the current sources and the audit
+reads declarations from the restored or rebuilt artifacts. Their results
+depend on those artifacts corresponding to the checked-out sources.
+
+To run full verification, dispatch the Verification workflow manually and
+select `full`. The job starts from a fresh checkout, skips GitHub Actions
+caches, and runs `just prove` and `just kernel-check 2` in that order.
+Clean elaboration ties the project's declarations to its sources. Replay
+checks compiled declarations from the proof modules and the scanned
+RangeSetBlaze dependency modules using Lean's kernel. Both modes trust the
+pinned Lean toolchain, Mathlib's official compiled artifacts, the pinned
+dependencies, and the stated Sail model and axioms.
+
+### Measured build resources
+
+Allow 16 GB of RAM and 16 GiB of free disk space for the checkout, cache,
+and toolchains. The measurements below use four logical CPUs on an AMD
+Ryzen 9 7950X under Ubuntu 22.04 on WSL 2, with two Lean workers.
+
+| Phase | Time |
+| --- | ---: |
+| Fetch Lake sources and download and unpack Mathlib's cache | 1 min 17 s |
+| `just prove` on a fresh checkout after Mathlib setup | 50 min 24 s |
+| `just prove` with local build artifacts | 1 min 47 s |
+
+The original hosted cold run took 67 min 27 s in the proof job, including
+51 min 48 s for `just prove` with Mathlib cache retrieval and 13 min 53 s
+for kernel replay. [Hosted clean job](https://github.com/CarlKCarlK/riscfree/actions/runs/46183154354/job/141097067475)
+
+The clean build peaked at 12.9 GiB of aggregate process memory, measured
+as proportional set size sampled every five seconds. The checkout peaked
+at 9.4 GiB including Rust build output. The Mathlib downloads used 399 MiB
+in the user cache, and the Lean toolchain used 2.6 GiB.
 
 ## Lean proof
 
@@ -125,8 +170,7 @@ from the Sail model and Lean's standard axioms. Neither proof uses `sorry`,
   checks the Lake configuration.
 - `scripts/AxiomAudit.lean` imports those proof and mathematical dependency
   modules and collects the axioms the kernel recorded for their declarations.
-  It accepts only
-  Lean's `propext`, `Classical.choice`, and `Quot.sound`, plus the 69 listed
+  It accepts Lean's `propext`, `Classical.choice`, and `Quot.sound`, plus the 69 listed
   Sail extern stubs (floating-point, reservation, terminal, and entropy
   functions). Each stub must be declared in `LeanRV32D.RiscvExtras` and have a
   nonempty type, so assuming it cannot introduce a contradiction. Sail's Lean
@@ -220,10 +264,10 @@ The files are:
 - `proof/Riscfree/Elf.lean`: the ELF reading behind `scripts/LinkedBytes.lean`.
 
 Lake rebuilds the decoder normal form when its source, imports, Lean
-toolchain, or pinned Lake packages change. The decoder simplification
-dominates a clean build. With the compiled declarations available,
-`just kernel-check` replays each proof module and each scanned mathematical
-dependency module with `leanchecker`'s replay function
+toolchain, or pinned Lake packages change. The decoder simplification is
+the longest individual elaboration step in a clean build. With the compiled
+declarations available, `just kernel-check` replays each proof module and each
+scanned mathematical dependency module with `leanchecker`'s replay function
 (`scripts/KernelCheck.lean`). It defaults to 16 workers for development
 machines. Use `just kernel-check 2` on a machine with resources comparable
 to the CI runner. [Historical development build timings](docs/build-performance.md)
@@ -352,7 +396,7 @@ just run       # Build, flash, and open the serial monitor (bit loop)
 just run swar  # Same, but call the SWAR routine in src/popcount_swar.S
 just run-raw-vec   # Verify RawVec and SortedMap in the built ELF, then flash and monitor
 just prove         # Check all proofs and every verified routine's linked bytes
-just kernel-check  # Optional: replay every proof module through the kernel
+just kernel-check 2  # Replay proof modules through the kernel with two workers
 ```
 
 ## Emulator
