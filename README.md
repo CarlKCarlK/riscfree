@@ -131,9 +131,31 @@ Ryzen 9 7950X under Ubuntu 22.04 on WSL 2, with two Lean workers.
 | `just prove` on a fresh checkout after Mathlib setup | 50 min 24 s |
 | `just prove` with local build artifacts | 1 min 47 s |
 
-The original hosted cold run took 67 min 27 s in the proof job, including
-51 min 48 s for `just prove` with Mathlib cache retrieval and 13 min 53 s
-for kernel replay. [Hosted clean job](https://github.com/CarlKCarlK/riscfree/actions/runs/46183154354/job/141097067475)
+Hosted runs of commit `933d978` on November 28, 2026, measured these proof-job
+times. The Rust host and QEMU tests job took under one minute in each run.
+
+| Hosted proof job | Job | `just prove` | Kernel replay |
+| --- | ---: | ---: | ---: |
+| Routine, cold caches ([run](https://github.com/CarlKCarlK/riscfree/actions/runs/46210025680)) | 67 min 21 s | 65 min 32 s | Not run |
+| Routine, warm caches ([run](https://github.com/CarlKCarlK/riscfree/actions/runs/46215260016)) | 4 min 51 s | 3 min 9 s | Not run |
+| Manual full, no Actions caches ([run](https://github.com/CarlKCarlK/riscfree/actions/runs/46210034843)) | 68 min 11 s | 52 min 40 s | 13 min 43 s |
+
+The warm run restored every cache by its exact key and elaborated no proof
+module. It built only Mathlib's cache client. Fetching the Lake sources took
+1 min 7 s, restoring the caches took 10 s, and unpacking Mathlib's archives
+took 27 s. The cold routine and full runs elaborated the same proofs. Their
+13-minute difference in `just prove` therefore reflects runner variation.
+Peak resident memory of a single process was 9.3 GiB in each `just prove`.
+
+| Actions cache | Compressed size |
+| --- | ---: |
+| Mathlib download archives | 372 MiB |
+| riscfree and non-Mathlib Lake build artifacts | 387 MiB |
+| Cargo downloads for the proof job | 8.6 MiB |
+| Cargo downloads for the test job | 0.2 MiB |
+
+These caches total under 0.8 GiB of GitHub's 10 GB per-repository cache limit.
+On the runner, `.lake` used 9.0 GiB, and 72 GiB of disk remained free.
 
 The clean build peaked at 12.9 GiB of aggregate process memory, measured
 as proportional set size sampled every five seconds. The checkout peaked

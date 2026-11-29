@@ -36,10 +36,13 @@ This checklist governs project priorities across development sessions.
   executes the shared collection and range-insertion cases, including exact-fit
   and zero capacities.
 - [x] Pin the Rust toolchain. `rust-toolchain.toml` pins rustc 1.100.0, which built the verified binaries; `just prove` passed with it on November 27, 2026.
-- [ ] Confirm GitHub Actions runs for the reproducibility feature branch. The
+- [x] Confirm GitHub Actions runs for the reproducibility feature branch. The
   verification workflow runs host and QEMU tests, `just prove`, and independent
   kernel replay. `just prove` now loads Lake's locked dependency sources before
-  scanning the proof sources and elaborating the proofs.
+  scanning the proof sources and elaborating the proofs. On commit `933d978`,
+  the cold routine, warm routine, and manual full runs all passed on
+  November 28, 2026. The warm proof job took 4 min 51 s (README, Measured
+  build resources).
 - [x] Add Lean 4.28.0-rc1 to the mathematical repository's CI matrix. The compatibility job uses the same locked Mathlib and transitive dependency revisions as riscfree. Both matrix jobs passed `lake build` and `lake test` on the `lean-ci-cardinality` feature branch ([run](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/actions/runs/46100115283)). The branch was fast-forward merged into the mathematical repository's `main` at `fe8832a`, where both jobs passed again ([run](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation/actions/runs/46101248745)).
 
 ## Infrastructure
