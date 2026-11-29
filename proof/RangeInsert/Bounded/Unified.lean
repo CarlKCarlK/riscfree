@@ -16,9 +16,10 @@ open Riscfree.RV32
 open Riscfree.RawVec (Word Pair PairAt)
 open Empty (Snapshot)
 open EntryEmpty (Frame)
+open EntryFrame (OutsideFrame pushed pushedOutside)
 open OuterLayout
 open Nonempty (Call Arguments Result Path CapacityOutcome MapStorage WritableByte mapHeader mapLengthWord
-  stackAllocation stackDisjointOuter)
+  stackAllocation)
 
 set_option maxHeartbeats 2500000
 set_option maxRecDepth 4096
@@ -41,12 +42,12 @@ def boundedCount (call : Call) (initial : Snapshot) (capacity low high : Word) :
   | .empty => 21
   | .contained => EntryContained.containedCount call
   | .extension =>
-    let helper := call.extensionHelper initial low high
+    let helper := OuterHelper.extensionCall call initial low high
     if helper.acceptCount ≤ initial.a5.toNat then
       EntryExtension.toHelperCount call + HelperRun.successCount helper capacity helper.acceptCount + 11
     else EntryExtension.toHelperCount call + HelperRun.fullCount helper initial.a5.toNat + 11
   | .fresh =>
-    let helper := call.freshHelper capacity initial low high
+    let helper := OuterHelper.freshCall call capacity initial low high
     if call.length = capacity then FreshPath.mapFullCount call capacity
     else if helper.acceptCount ≤ initial.a5.toNat then FreshPath.successCount call capacity helper
     else FreshPath.fullCount call capacity helper initial.a5.toNat
@@ -75,22 +76,22 @@ private theorem Premises.link {base returnAddress : Word} {original : Machine} {
 private theorem unchangedResult {base : Word} {original final : Machine}
     {initial : Snapshot} {call : Call} {capacity low high : Word}
     (layout : InitialLayout base original initial call capacity low high)
-    (count : Nat) (keeps : ∀ byte, Empty.OutsideFrame initial.sp byte → final.mem[byte]? = original.mem[byte]?) :
+    (count : Nat) (keeps : ∀ byte, OutsideFrame initial.sp byte → final.mem[byte]? = original.mem[byte]?) :
     (Result.unchanged call count low high).inMemory initial call final.mem := by
   have header (byte : Nat) (low : call.header.toNat ≤ byte) (high : byte < call.header.toNat + 12) :
-      Empty.OutsideFrame initial.sp byte :=
-    stackDisjointOuter layout.stack.fits (layout.apart.headerStack byte ⟨low, high⟩)
+      OutsideFrame initial.sp byte :=
+    stackDisjointEntry layout.stack.fits (layout.apart.headerStack byte ⟨low, high⟩)
   have cache (byte : Nat) (low : initial.a1.toNat ≤ byte) (high : byte < initial.a1.toNat + 8) :
-      Empty.OutsideFrame initial.sp byte :=
-    stackDisjointOuter layout.stack.fits (layout.apart.cacheStack byte ⟨low, high⟩)
+      OutsideFrame initial.sp byte :=
+    stackDisjointEntry layout.stack.fits (layout.apart.cacheStack byte ⟨low, high⟩)
   refine ⟨layout.map.lengthWord.congr (fun byte low high => keeps byte (header byte (by omega) (by omega))),
     ?_, layout.cache.low.congr (fun byte low high => keeps byte (cache byte low (by omega))),
     layout.cache.high.congr (fun byte low high => keeps byte (cache byte (by omega) (by omega)))⟩
   intro index inside
   have pair := layout.map.live index inside
   have apart (byte : Nat) (low : call.search.slot index ≤ byte) (high : byte < call.search.slot index + 8) :
-      Empty.OutsideFrame initial.sp byte :=
-    stackDisjointOuter layout.stack.fits (layout.apart.mapStack byte (layout.map.entryContained inside low high))
+      OutsideFrame initial.sp byte :=
+    stackDisjointEntry layout.stack.fits (layout.apart.mapStack byte (layout.map.entryContained inside low high))
   exact ⟨pair.1.congr fun byte low high => keeps byte (apart byte low (by omega)),
     pair.2.congr fun byte low high => keeps byte (apart byte (by omega) (by omega))⟩
 
@@ -164,7 +165,38 @@ theorem boundedInMemory (call : Call) (initial : Snapshot) (capacity low high : 
     (boundedResult call initial capacity low high).inMemory initial call memory ↔
       (call.result initial capacity low high).inMemory initial call memory := Iff.rfl
 
-set_option maxHeartbeats 6000000 in
+/-- The helper's two frame addresses affect memory access, while its
+mathematical scan and result depend on the map and cache values. -/
+private theorem helperResultWithAddresses (helper : DeleteExtra.Call) (mapRef keys : Word) :
+    let updated := { helper with mapRef := mapRef, keys := keys }
+    updated.after updated.acceptCount = helper.after helper.acceptCount ∧
+    updated.finalLow updated.acceptCount = helper.finalLow helper.acceptCount ∧
+    updated.finalHigh updated.acceptCount = helper.finalHigh helper.acceptCount := by
+  let updated := { helper with mapRef := mapRef, keys := keys }
+  have count : updated.acceptCount = helper.acceptCount := rfl
+  have position : updated.position = helper.position := rfl
+  have progress (accepted : Nat) : updated.progress accepted = helper.progress accepted := by
+    induction accepted with
+    | zero => rfl
+    | succ index previous =>
+      simp only [DeleteExtra.Call.progress, previous]
+      rfl
+  have extended (accepted : Nat) : updated.extended accepted = helper.extended accepted := by
+    simp only [DeleteExtra.Call.extended, progress]
+    rfl
+  change updated.after updated.acceptCount = helper.after helper.acceptCount ∧
+    updated.finalLow updated.acceptCount = helper.finalLow helper.acceptCount ∧
+    updated.finalHigh updated.acceptCount = helper.finalHigh helper.acceptCount
+  refine ⟨?_, ?_, ?_⟩
+  · funext index
+    simp only [DeleteExtra.Call.after, count, position, extended, progress]
+    rfl
+  · simp only [DeleteExtra.Call.finalLow, count, extended, progress]
+    rfl
+  · simp only [DeleteExtra.Call.finalHigh, count, extended, progress]
+    rfl
+
+set_option maxHeartbeats 1500000 in
 /-- The bounded linked range insertion terminates after the exact count of
 its path, returns at the link register with the ABI's saved registers and
 stack restored, writes only the declared regions, and returns OK exactly
@@ -181,10 +213,10 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
   have valid := layout.map.lengthFits
   have outcome := outcomeOf (initial := initial) (low := low) (high := high) valid
   have fromFrame {final : Machine}
-      (keeps : ∀ byte, Empty.OutsideFrame initial.sp byte → final.mem[byte]? = original.mem[byte]?) :
+      (keeps : ∀ byte, OutsideFrame initial.sp byte → final.mem[byte]? = original.mem[byte]?) :
       ∀ byte, ¬ WritableByte initial call capacity byte → final.mem[byte]? = original.mem[byte]? := by
     intro byte outside
-    exact keeps byte (stackDisjointOuter layout.stack.fits (fun stack => outside (Or.inl stack)))
+    exact keeps byte (stackDisjointEntry layout.stack.fits (fun stack => outside (Or.inl stack)))
   have frameRegisters {final : Machine}
       (regs : ∀ key ∉ [Register.PC, .nextPC, .x10, .x11, .x12, .x13, .x14, .x15],
         final.regs.get? key = original.regs.get? key) :
@@ -198,25 +230,31 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
   · have path : call.path = .empty := if_pos empty
     have ok : call.capacityOutcome initial low high capacity = .success := by
       rw [outcome, if_neg (by rw [path]; simp), if_neg (by simp [Call.scratchNeeded, path])]
-    let final := sync base { original with mem := Empty.pushed original.mem initial }
-      (Empty.restore initial { initial with a0 := 0 } (returnAddress - base))
+    let memory := pushed original.mem initial
+    let background : Machine := { original with mem := memory }
+    let returned : Snapshot := { initial with a0 := 0 }
+    let restored := Empty.restore initial returned (returnAddress - base)
+    let final := sync base background restored
     have p : EntryEmpty.Premises base returnAddress original initial :=
       ⟨frame, by rw [premises.arguments.stop, premises.arguments.start]; exact empty⟩
-    have keeps (byte : Nat) (outside : Empty.OutsideFrame initial.sp byte) :
+    have ran : Riscfree.RV32.run 21 original = some final := EntryEmpty.runEmpty p
+    have keeps (byte : Nat) (outside : OutsideFrame initial.sp byte) :
         final.mem[byte]? = original.mem[byte]? := by
+      change (sync base background restored).mem[byte]? = original.mem[byte]?
       rw [syncMem]
-      exact Empty.pushedOutside original.mem initial frame.frameFits byte outside
-    refine ⟨final, ?_, ⟨?_, ?_, ?_, fromFrame keeps, fun _ => ?_, fun failed => (failed ok).elim⟩⟩
+      exact pushedOutside original.mem initial frame.frameFits byte outside
+    have registers := Empty.restoreRegisters premises.entry memory returned (returnAddress - base)
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    refine ⟨final, ?_, ⟨?_, ?_, frameRegisters (final := final) registers,
+      fromFrame (final := final) keeps, fun _ => ?_, fun failed => (failed ok).elim⟩⟩
     · rw [boundedResult, boundedCount, path]
-      exact EntryEmpty.runEmpty p
-    · exact Empty.returnPc (base := base) _ _ rfl
+      exact ran
+    · exact Empty.returnPc (base := base) background restored rfl
     · rw [ok]
-      exact readReg_succ.mp (syncRead (base := base) (frame := { original with mem := Empty.pushed original.mem initial })
-        _ (index := 10) (by decide))
-    · exact frameRegisters (Empty.restoreRegisters premises.entry _ { initial with a0 := 0 } _
-        ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+      exact readReg_succ.mp (syncRead (base := base) (frame := background) restored
+        (index := 10) (by decide))
     · rw [boundedInMemory, Call.result, path]
-      exact unchangedResult layout 19 keeps
+      exact unchangedResult (final := final) layout 19 keeps
   have nonempty := Nat.le_of_not_gt empty
   -- The fresh path, with any map and scratch capacity.
   have fresh (select : call.path = .fresh) :
@@ -224,7 +262,7 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
         Claims returnAddress original final initial call capacity low high := by
     have p := FreshPath.freshPrefix layout premises.entry link premises.mode premises.arguments nonempty select
     have count : (boundedResult call initial capacity low high).count =
-        let helper := call.freshHelper capacity initial low high
+        let helper := OuterHelper.freshCall call capacity initial low high
         if call.length = capacity then FreshPath.mapFullCount call capacity
         else if helper.acceptCount ≤ initial.a5.toNat then FreshPath.successCount call capacity helper
         else FreshPath.fullCount call capacity helper initial.a5.toNat := by
@@ -245,10 +283,10 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
       rcases Nat.lt_or_eq_of_le valid with less | same
       · exact less
       · exact absurd (BitVec.eq_of_toNat_eq same) full
-    have needed : call.scratchNeeded initial low high = (call.freshHelper capacity initial low high).acceptCount := by
+    have needed : call.scratchNeeded initial low high = (OuterHelper.freshCall call capacity initial low high).acceptCount := by
       simp only [Call.scratchNeeded, select]
       rfl
-    by_cases room : (call.freshHelper capacity initial low high).acceptCount ≤ initial.a5.toNat
+    by_cases room : (OuterHelper.freshCall call capacity initial low high).acceptCount ≤ initial.a5.toNat
     · have ok : call.capacityOutcome initial low high capacity = .success := by
         rw [outcome, if_neg (fun both => full both.2), needed, if_neg (by omega)]
       obtain ⟨final, ran, pc, a0, result, regs, keeps⟩ :=
@@ -259,10 +297,34 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
         exact ran
       · rw [ok]; exact a0
       · rw [boundedInMemory, Call.result, select]
-        refine ⟨result.length, ?_, result.cacheLow, result.cacheHigh⟩
-        intro index inside
-        rw [Result.afterHelperLength] at inside
-        exact result.entries index inside
+        let helper := OuterHelper.freshCall call capacity initial low high
+        let model := call.freshHelper capacity initial low high
+        have agreement : helper.after helper.acceptCount = model.after model.acceptCount ∧
+            helper.finalLow helper.acceptCount = model.finalLow model.acceptCount ∧
+            helper.finalHigh helper.acceptCount = model.finalHigh model.acceptCount :=
+          helperResultWithAddresses model helper.mapRef helper.keys
+        obtain ⟨sameEntries, sameLow, sameHigh⟩ := agreement
+        have lengthBound : (BitVec.ofNat 32 (helper.length.toNat - helper.acceptCount)).toNat =
+            helper.length.toNat - helper.acceptCount := Result.afterHelperLength helper 0 0 0
+        simp only [Result.inMemory, Result.afterHelper]
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · exact result.length
+        · intro index inside
+          change index < (BitVec.ofNat 32 (helper.length.toNat - helper.acceptCount)).toNat at inside
+          rw [lengthBound] at inside
+          change PairAt final.mem (helper.search.slot index)
+            (DeleteExtra.drained (model.after model.acceptCount) helper.position helper.acceptCount index)
+          rw [← sameEntries]
+          exact result.entries index inside
+        · change WordAt final.mem initial.a1.toNat
+            (Nonempty.freshLow (model.finalLow model.acceptCount) (call.stop - call.start))
+          rw [← sameLow]
+          exact result.cacheLow
+        · change WordAt final.mem (initial.a1.toNat + 4)
+            (Nonempty.freshHigh (model.finalLow model.acceptCount) (model.finalHigh model.acceptCount)
+              (call.stop - call.start))
+          rw [← sameLow, ← sameHigh]
+          exact result.cacheHigh
     · have scratchFull : call.capacityOutcome initial low high capacity = .scratchFull := by
         rw [outcome, if_neg (fun both => full both.2), needed, if_pos (by omega)]
       obtain ⟨final, ran, pc, a0, regs, disposable⟩ :=
@@ -284,16 +346,17 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
     have p := EntryExtension.InitialLayout.extensionPrefix layout premises.entry link premises.mode
       premises.arguments nonempty found (Nat.le_of_not_gt gap) grows
     have count : (boundedResult call initial capacity low high).count =
-        let helper := call.extensionHelper initial low high
+        let helper := OuterHelper.extensionCall call initial low high
         if helper.acceptCount ≤ initial.a5.toNat then
           EntryExtension.toHelperCount call + HelperRun.successCount helper capacity helper.acceptCount + 11
         else EntryExtension.toHelperCount call + HelperRun.fullCount helper initial.a5.toNat + 11 := by
       rw [boundedResult, boundedCount, path]
-    have needed : call.scratchNeeded initial low high = (call.extensionHelper initial low high).acceptCount := by
+    have needed : call.scratchNeeded initial low high = (OuterHelper.extensionCall call initial low high).acceptCount := by
       simp only [Call.scratchNeeded, path]
+      rfl
     have notFresh : ¬ (call.path = .fresh ∧ call.length = capacity) := fun both => by
       rw [path] at both; cases both.1
-    by_cases room : (call.extensionHelper initial low high).acceptCount ≤ initial.a5.toNat
+    by_cases room : (OuterHelper.extensionCall call initial low high).acceptCount ≤ initial.a5.toNat
     · have ok : call.capacityOutcome initial low high capacity = .success := by
         rw [outcome, if_neg notFresh, needed, if_neg (by omega)]
       obtain ⟨final, ran, pc, a0, result, regs, keeps⟩ := p.runSuccess layout premises.sorted room
@@ -303,10 +366,31 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
         exact ran
       · rw [ok]; exact a0
       · rw [boundedInMemory, Call.result, path]
-        refine ⟨result.lengthWord, ?_, result.cacheLow, result.cacheHigh⟩
-        intro index inside
-        rw [Result.afterHelperLength] at inside
-        exact result.entries index inside
+        let helper := OuterHelper.extensionCall call initial low high
+        let model := call.extensionHelper initial low high
+        have agreement : helper.after helper.acceptCount = model.after model.acceptCount ∧
+            helper.finalLow helper.acceptCount = model.finalLow model.acceptCount ∧
+            helper.finalHigh helper.acceptCount = model.finalHigh model.acceptCount :=
+          helperResultWithAddresses model helper.mapRef helper.keys
+        obtain ⟨sameEntries, sameLow, sameHigh⟩ := agreement
+        have lengthBound : (BitVec.ofNat 32 (helper.length.toNat - helper.acceptCount)).toNat =
+            helper.length.toNat - helper.acceptCount := Result.afterHelperLength helper 0 0 0
+        simp only [Result.inMemory, Result.afterHelper]
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · exact result.lengthWord
+        · intro index inside
+          change index < (BitVec.ofNat 32 (helper.length.toNat - helper.acceptCount)).toNat at inside
+          rw [lengthBound] at inside
+          change PairAt final.mem (helper.search.slot index)
+            (DeleteExtra.drained (model.after model.acceptCount) helper.position helper.acceptCount index)
+          rw [← sameEntries]
+          exact result.entries index inside
+        · change WordAt final.mem initial.a1.toNat (model.finalLow model.acceptCount)
+          rw [← sameLow]
+          exact result.cacheLow
+        · change WordAt final.mem (initial.a1.toNat + 4) (model.finalHigh model.acceptCount)
+          rw [← sameHigh]
+          exact result.cacheHigh
     · have scratchFull : call.capacityOutcome initial low high capacity = .scratchFull := by
         rw [outcome, if_neg notFresh, needed, if_pos (by omega)]
       obtain ⟨final, ran, pc, a0, regs, result⟩ := p.runFull layout premises.sorted (Nat.lt_of_not_le room)
@@ -323,12 +407,12 @@ theorem Premises.run {base returnAddress : Word} {original : Machine} {initial :
     have p : EntryContained.Premises base returnAddress original initial call :=
       ⟨frame, premises.arguments, layout.predecessorMap, nonempty, found, Nat.le_of_not_gt grows⟩
     obtain ⟨final, ran, pc, a0, regs, keeps⟩ := p.run
-    refine ⟨final, ?_, ⟨pc, ?_, frameRegisters regs, fromFrame keeps, fun _ => ?_,
+    refine ⟨final, ?_, ⟨pc, ?_, frameRegisters (final := final) regs, fromFrame (final := final) keeps, fun _ => ?_,
       fun failed => (failed ok).elim⟩⟩
     · rw [boundedResult, boundedCount, path]
       exact ran
     · rw [ok]; exact a0
     · rw [boundedInMemory, Call.result, path]
-      exact unchangedResult layout _ keeps
+      exact unchangedResult (final := final) layout _ keeps
 
 end Riscfree.RangeInsert.Bounded.Unified

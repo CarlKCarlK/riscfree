@@ -1,13 +1,9 @@
 import RangeInsert.Bounded.MapFullRun
 import RangeInsert.Bounded.OuterHelper
-import RangeInsert.Nonempty.Fresh.ToHelper
-import RangeInsert.Nonempty.Extension.Stored
 
-/-! The bounded routine's fresh path through the sorted-map insertion.
-Unlike the trapping routine, nothing outside the saved registers is written before the call:
-the scratch header is initialized only after a successful insertion. A full
-map returns FULL immediately; otherwise the caller writes the header and
-calls the deletion helper. -/
+/-! The bounded routine's fresh path through sorted-map insertion.
+A full map returns FULL immediately. With a spare slot, the caller passes
+the scratch slice to the deletion helper, which initializes its own header. -/
 
 namespace Riscfree.RangeInsert.Bounded.FreshPath
 
@@ -17,15 +13,15 @@ open Riscfree.RawVec (Word Pair PairAt Readable Writable)
 open Empty (Snapshot)
 open Entry
 open EntryEmpty (Frame)
+open EntryFrame (frameBase frameBaseNat pushed pushedOutside OutsideFrame)
 open EntryPredecessor (Map)
 open EntryFresh (Calling toInsert toInsertCount insertReturn mapInsertBase FullCall afterCallee insertReturnedSync)
 open OuterLayout
 open OuterView (helperView)
 open OuterHelper (HelperInput helperAsOuter)
 open Nonempty (Call Arguments Span MapStorage CacheStorage StackSpace mapHeader mapAllocation cacheWords
-  stackAllocation mapLengthWord lengthInHeader stackDisjointOuter mappedTransfer insertView insertReturned
-  writeWords writeWordsOutside freshStored scratchWrites scratchHeaderWords
-  pushedMapReference WritableByte)
+  stackAllocation mapLengthWord lengthInHeader mappedTransfer insertView insertReturned
+  WritableByte)
 
 set_option maxHeartbeats 2500000
 set_option maxRecDepth 4096
@@ -38,7 +34,6 @@ structure Prefix (base returnAddress : Word) (original : Machine) (initial : Sna
   map : Map base original initial.sp call
   nonempty : call.start.toNat ≤ call.stop.toNat
   fresh : call.path = .fresh
-  writable : ∀ offset ∈ ([8, 12, 16] : List Word), Writable original (Empty.frameBase initial.sp + offset)
 
 theorem freshPrefix {base returnAddress : Word} {original : Machine}
     {initial : Snapshot} {call : Call} {capacity low high : Word}
@@ -48,43 +43,17 @@ theorem freshPrefix {base returnAddress : Word} {original : Machine}
     (arguments : Arguments initial call) (nonempty : call.start.toNat ≤ call.stop.toNat)
     (fresh : call.path = .fresh) :
     Prefix base returnAddress original initial call :=
-  ⟨layout.outerFrame entry link mode, arguments, layout.predecessorMap, nonempty, fresh,
-    layout.stack.scratchWritable⟩
+  ⟨layout.outerFrame entry link mode, arguments, layout.predecessorMap, nonempty, fresh⟩
 
-private theorem frameNat (sp : Word) (fits : 48 ≤ sp.toNat) : (Empty.frameBase sp).toNat = sp.toNat - 48 := by
-  have zero := Empty.frameAddress (sp := sp) fits 0#32 (by decide)
-  simpa only [BitVec.add_zero, show (0#32).toNat = 0 from rfl, Nat.add_zero] using zero
-
-/-- The scratch-header stores write the outer frame's words 8 through 19. -/
-theorem freshStoredOutside (initial : Snapshot) (memory : ByteMemory) (fits : 48 ≤ initial.sp.toNat)
-    (byte : Nat) (outside : byte < initial.sp.toNat - 48 + 8 ∨ initial.sp.toNat - 48 + 20 ≤ byte) :
-    (freshStored initial memory)[byte]? = memory[byte]? := by
-  refine writeWordsOutside _ _ byte ?_
-  intro write member
-  simp only [scratchWrites, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl
-  · change byte < (Empty.frameBase initial.sp + 8#32).toNat ∨ (Empty.frameBase initial.sp + 8#32).toNat + 4 ≤ byte
-    rw [Empty.frameAddress fits 8#32 (by decide)]
-    change byte < initial.sp.toNat - 48 + 8 ∨ initial.sp.toNat - 48 + 8 + 4 ≤ byte
-    omega
-  · change byte < (Empty.frameBase initial.sp + 12#32).toNat ∨ (Empty.frameBase initial.sp + 12#32).toNat + 4 ≤ byte
-    rw [Empty.frameAddress fits 12#32 (by decide)]
-    change byte < initial.sp.toNat - 48 + 12 ∨ initial.sp.toNat - 48 + 12 + 4 ≤ byte
-    omega
-  · change byte < (Empty.frameBase initial.sp + 16#32).toNat ∨ (Empty.frameBase initial.sp + 16#32).toNat + 4 ≤ byte
-    rw [Empty.frameAddress fits 16#32 (by decide)]
-    change byte < initial.sp.toNat - 48 + 16 ∨ initial.sp.toNat - 48 + 16 + 4 ≤ byte
-    omega
-
-/-- Transfer the map, code, and stack to the insertion's call site. Only the
-saved registers have been written. -/
+/-- Transfer the map, code, and stack to the insertion's call site after
+the prologue saves the registers and the map reference. -/
 theorem Prefix.insertStorage {base ret : Word} {original : Machine}
     {initial caller : Snapshot} {call : Call} {capacity low high : Word}
     (premises : Prefix base ret original initial call)
     (layout : InitialLayout base original initial call capacity low high) :
-    let entered := sync base { original with mem := Empty.pushed original.mem initial } caller
+    let entered := sync base { original with mem := pushed original.mem initial } caller
     CodeImages base entered ∧ MapStorage entered call capacity ∧ StackSpace entered initial.sp := by
-  let stored := Empty.pushed original.mem initial
+  let stored := pushed original.mem initial
   let frame : Machine := { original with mem := stored }
   let entered := sync base frame caller
   have regions : entered.regs.get? Register.pma_regions = original.regs.get? Register.pma_regions :=
@@ -93,16 +62,16 @@ theorem Prefix.insertStorage {base ret : Word} {original : Machine}
   have memory : entered.mem = stored := syncMem (base := base) (frame := frame) caller
   have maps := layout.map
   have fits := layout.stack.fits
-  have kept (byte : Nat) (outside : Empty.OutsideFrame initial.sp byte) : stored[byte]? = original.mem[byte]? :=
-    Empty.pushedOutside _ _ premises.frame.frameFits byte outside
+  have kept (byte : Nat) (outside : OutsideFrame initial.sp byte) : stored[byte]? = original.mem[byte]? :=
+    pushedOutside _ _ premises.frame.frameFits byte outside
   have codes : CodeImages base frame := layout.code.withMemory stored fun span member byte inside =>
-    kept byte (stackDisjointOuter fits ((layout.apart.code span member).2.2.2.2 byte inside))
+    kept byte (stackDisjointEntry fits ((layout.apart.code span member).2.2.2.2 byte inside))
   have keepHeader {address : Nat} {value : Word} (word : WordAt original.mem address value)
       (inside : ∀ byte, address ≤ byte → byte < address + 4 → (mapHeader call).Contains byte) :
       WordAt entered.mem address value := by
     rw [memory]
     exact word.congr fun byte low high =>
-      kept byte (stackDisjointOuter fits (layout.apart.headerStack byte (inside byte low high)))
+      kept byte (stackDisjointEntry fits (layout.apart.headerStack byte (inside byte low high)))
   have headerPart (offset : Nat) (small : offset ≤ 8) (byte : Nat)
       (low : call.header.toNat + offset ≤ byte) (high : byte < call.header.toNat + offset + 4) :
       (mapHeader call).Contains byte := by
@@ -125,11 +94,11 @@ theorem Prefix.insertStorage {base ret : Word} {original : Machine}
     constructor
     · refine key.congr fun byte low high => ?_
       rw [memory]
-      exact kept byte (stackDisjointOuter fits (layout.apart.mapStack byte
+      exact kept byte (stackDisjointEntry fits (layout.apart.mapStack byte
         (maps.entryContained inside low (by omega))))
     · refine value.congr fun byte low high => ?_
       rw [memory]
-      exact kept byte (stackDisjointOuter fits (layout.apart.mapStack byte
+      exact kept byte (stackDisjointEntry fits (layout.apart.mapStack byte
         (maps.entryContained inside (by omega) (by omega))))
   exact ⟨codes.atSync caller, map, layout.stack.transfer regions⟩
 
@@ -139,9 +108,9 @@ theorem Prefix.environment {base ret : Word} {original : Machine}
     (premises : Prefix base ret original initial call)
     (layout : InitialLayout base original initial call capacity low high)
     (facts : Calling base initial call caller) :
-    let entered := sync base { original with mem := Empty.pushed original.mem initial } caller
+    let entered := sync base { original with mem := pushed original.mem initial } caller
     SortedMap.Insert.Environment (mapInsertBase base) (base + insertReturn call) entered := by
-  let memory := Empty.pushed original.mem initial
+  let memory := pushed original.mem initial
   let before : Machine := { original with mem := memory }
   let entered := sync base before caller
   obtain ⟨code, _, _⟩ := premises.insertStorage (caller := caller) layout
@@ -174,7 +143,7 @@ private theorem codeOutsideCallee {base : Word} {original : Machine}
     (outside : ¬ (stackAllocation initial.sp).Contains byte) :
     byte < caller.sp.toNat - 32 ∨ caller.sp.toNat ≤ byte := by
   have fits := layout.stack.fits
-  rw [facts.sp, frameNat initial.sp (by omega)]
+  rw [facts.sp, frameBaseNat (by omega)]
   change ¬ (initial.sp.toNat - 112 ≤ byte ∧ byte < initial.sp.toNat - 112 + 112) at outside
   omega
 
@@ -219,7 +188,7 @@ theorem Prefix.runMapFull {base ret : Word} {original : Machine}
   let memory := afterCallee original initial caller
   refine ⟨sync base { original with mem := memory } last, ?_, ?_, ?_, ?_, ?_⟩
   · have beginning : run (toInsertCount call) original =
-        some (sync base { original with mem := Empty.pushed original.mem initial } caller) :=
+        some (sync base { original with mem := pushed original.mem initial } caller) :=
       (congrArg (run (toInsertCount call)) premises.frame.entry).trans ran
     rw [show mapFullCount call capacity = toInsertCount call + ((call.freshInsert capacity).count + 13) by
       unfold mapFullCount; omega, runAdd, beginning, Option.bind_some]
@@ -235,22 +204,22 @@ theorem Prefix.runMapFull {base ret : Word} {original : Machine}
     change ¬ (initial.sp.toNat - 112 ≤ byte ∧ byte < initial.sp.toNat - 112 + 112) at outside
     omega
 
-/-! A spare map slot: the insertion succeeds, and the caller writes the
-scratch header and calls the deletion helper. -/
+/-! A spare map slot: the insertion succeeds and the caller invokes the deletion helper. -/
 
-/-- Through the insertion, the success branch, the header stores, and the call. -/
+/-- Through the insertion, the success branch, the argument moves, and the call. -/
 def toHelperCount (call : Call) (capacity : Word) : Nat :=
-  toInsertCount call + (call.freshInsert capacity).count + 11
+  toInsertCount call + (call.freshInsert capacity).count + 9
 
 structure HelperCalling (base : Word) (initial : Snapshot) (call : Call) (state : Snapshot) : Prop where
   pc : state.pc = helperOffset
-  sp : state.sp = Empty.frameBase initial.sp
-  ra : state.ra = base + 0xfc#32
-  mapRef : state.a0 = Empty.frameBase initial.sp + 4#32
+  sp : state.sp = frameBase initial.sp
+  ra : state.ra = base + 0xf4#32
+  mapRef : state.a0 = frameBase initial.sp
   cache : state.a1 = initial.a1
   start : state.a2 = call.start
   stop : state.a3 = call.stop
-  keys : state.a4 = Empty.frameBase initial.sp + 8#32
+  scratchData : state.a4 = initial.a4
+  scratchCapacity : state.a5 = initial.a5
   savedCache : state.s0 = initial.a1
   savedStop : state.s1 = call.stop
   savedStart : state.s2 = call.start
@@ -259,8 +228,10 @@ structure HelperCalling (base : Word) (initial : Snapshot) (call : Call) (state 
 
 theorem HelperCalling.arguments {base : Word} {initial caller : Snapshot}
     {call : Call} {capacity low high : Word} (facts : HelperCalling base initial call caller) :
-    HelperEntry.Arguments (helperView caller 0) (call.freshHelper capacity initial low high) :=
-  ⟨facts.mapRef, facts.cache, facts.start, facts.stop, facts.keys⟩
+    HelperEntry.Arguments (helperView caller 0) (OuterHelper.freshCall call capacity initial low high)
+      ⟨initial.a4, initial.a5⟩ :=
+  ⟨facts.mapRef, facts.cache, facts.start, facts.stop, facts.scratchData, facts.scratchCapacity,
+    by rw [show (helperView caller 0).sp = caller.sp from rfl, facts.sp]; rfl⟩
 
 /-- A byte outside the outer stack, the length word, and the map keeps its
 entry value through the insertion. -/
@@ -271,13 +242,13 @@ theorem Prefix.insertionKeeps {base ret : Word} {original : Machine}
     (spare : call.length.toNat < capacity.toNat)
     (newKey : ¬ (call.freshInsert capacity).replaces)
     (result : SortedMap.Insert.finalMemory (call.freshInsert capacity)
-      (SortedMap.Insert.pushed (Empty.pushed original.mem initial) caller.sp (insertView caller)) after)
+      (SortedMap.Insert.pushed (pushed original.mem initial) caller.sp (insertView caller)) after)
     (byte : Nat) (outsideStack : ¬ (stackAllocation initial.sp).Contains byte)
     (outsideLength : ¬ (mapLengthWord call).Contains byte)
     (outsideMap : ¬ (mapAllocation call capacity).Contains byte)
     (fit : 112 ≤ initial.sp.toNat) :
     after[byte]? = original.mem[byte]? := by
-  have spNat : caller.sp.toNat = initial.sp.toNat - 48 := by rw [reached.sp, frameNat initial.sp (by omega)]
+  have spNat : caller.sp.toNat = initial.sp.toNat - 32 := by rw [reached.sp, frameBaseNat (by omega)]
   have fits : 32 ≤ (insertView caller).sp.toNat := by
     change 32 ≤ caller.sp.toNat
     omega
@@ -297,7 +268,7 @@ theorem Prefix.insertionKeeps {base ret : Word} {original : Machine}
     ((SortedMap.Insert.pushedOutside _ (insertView caller) fits byte (by
       change byte < caller.sp.toNat - 32 ∨ caller.sp.toNat ≤ byte
       omega)).trans ?_)
-  exact Empty.pushedOutside _ _ premises.frame.frameFits byte (by unfold Empty.OutsideFrame; omega)
+  exact pushedOutside _ _ premises.frame.frameFits byte (by unfold OutsideFrame; omega)
 
 /-- The outer frame's words at and above the insertion's caller stack pointer
 survive the insertion. -/
@@ -307,13 +278,13 @@ theorem frameWordKept {base : Word} {original : Machine}
     (spare : call.length.toNat < capacity.toNat)
     (newKey : ¬ (call.freshInsert capacity).replaces)
     (result : SortedMap.Insert.finalMemory (call.freshInsert capacity)
-      (SortedMap.Insert.pushed (Empty.pushed original.mem initial) caller.sp (insertView caller)) after)
+      (SortedMap.Insert.pushed (pushed original.mem initial) caller.sp (insertView caller)) after)
     (layout : StackSpace original initial.sp) (apart : (mapHeader call).Disjoint (stackAllocation initial.sp))
     (mapApart : (mapAllocation call capacity).Disjoint (stackAllocation initial.sp))
-    (byte : Nat) (low : initial.sp.toNat - 48 ≤ byte) (high : byte < initial.sp.toNat) :
-    after[byte]? = (Empty.pushed original.mem initial)[byte]? := by
+    (byte : Nat) (low : initial.sp.toNat - 32 ≤ byte) (high : byte < initial.sp.toNat) :
+    after[byte]? = (pushed original.mem initial)[byte]? := by
   have fit := layout.fits
-  have spNat : caller.sp.toNat = initial.sp.toNat - 48 := by rw [reached.sp, frameNat initial.sp (by omega)]
+  have spNat : caller.sp.toNat = initial.sp.toNat - 32 := by rw [reached.sp, frameBaseNat (by omega)]
   have fits : 32 ≤ (insertView caller).sp.toNat := by
     change 32 ≤ caller.sp.toNat
     omega
@@ -341,45 +312,34 @@ theorem frameWordKept {base : Word} {original : Machine}
       change byte < caller.sp.toNat - 32 ∨ caller.sp.toNat ≤ byte
       omega))
 
-/-- After a successful insertion, the caller stores the scratch header and
-calls the helper in eleven instructions. -/
+/-- After a successful insertion, the caller prepares the helper call in nine instructions. -/
 theorem afterInsert {base : Word} {original : Machine} {memory : ByteMemory}
     (machine : MachineState original)
     (image : CodeImage InsertTable.instructions base { original with mem := memory })
-    (state : Snapshot) (atReturn : state.pc = 0xa0#32 ∨ state.pc = 0xd0#32) (success : state.a0 = 0#32)
-    (data : Writable original (state.sp + 8#32)) (length : Writable original (state.sp + 12#32))
-    (capacity : Writable original (state.sp + 16#32))
-    (codeApart : ∀ byte, base.toNat ≤ byte → byte < base.toNat + 4 * InsertTable.instructions.length →
-      ∀ write ∈ scratchWrites state, byte < write.1.toNat ∨ write.1.toNat + 4 ≤ byte) :
-    run 11 (sync base { original with mem := memory } state) =
-      some (sync base { original with mem := writeWords memory (scratchWrites state) }
+    (state : Snapshot) (atReturn : state.pc = 0xa0#32 ∨ state.pc = 0xd0#32) (success : state.a0 = 0#32) :
+    run 9 (sync base { original with mem := memory } state) =
+      some (sync base { original with mem := memory }
         { state with
-          pc := helperOffset, ra := base + 0xfc#32, a0 := state.sp + 4#32, a1 := state.s0,
-          a2 := state.s2, a3 := state.s1, a4 := state.sp + 8#32 }) := by
-  let prefixMemory (count : Nat) : ByteMemory := writeWords memory ((scratchWrites state).take count)
-  have atPartial (count : Nat) : CodeImage InsertTable.instructions base { original with mem := prefixMemory count } :=
-    image.withMemory (prefixMemory count) fun byte low high =>
-      writeWordsOutside _ _ byte fun write member => codeApart byte low high write (List.mem_of_mem_take member)
+          pc := helperOffset, ra := base + 0xf4#32, a0 := state.sp, a1 := state.s0,
+          a2 := state.s2, a3 := state.s1, a4 := state.s4, a5 := state.s3 }) := by
   have entered : step (sync base { original with mem := memory } state) =
       some (sync base { original with mem := memory } { state with pc := 0xd4#32 }) := by
     rcases atReturn with gap | first
     · simpa only [if_pos success] using stepa0 machine image state gap
     · simpa only [if_pos success] using stepd0 machine image state first
   refine runStep entered ?_
-  refine runStep (stepd4 machine image _ rfl data) ?_
-  refine runStep (stepd8 machine (atPartial 1) _ rfl length) ?_
-  refine runStep (stepdc machine (atPartial 2) _ rfl capacity) ?_
-  refine runStep (stepe0 machine (atPartial 3) _ rfl) ?_
-  refine runStep (stepe4 machine (atPartial 3) _ rfl) ?_
-  refine runStep (stepe8 machine (atPartial 3) _ rfl) ?_
-  refine runStep (stepec machine (atPartial 3) _ rfl) ?_
-  refine runStep (stepf0 machine (atPartial 3) _ rfl) ?_
-  refine runStep (stepf4 machine (atPartial 3) _ rfl) ?_
-  exact runStep (stepf8 machine (atPartial 3) _ rfl rfl) rfl
+  refine runStep (stepd4 machine image _ rfl) ?_
+  refine runStep (stepd8 machine image _ rfl) ?_
+  refine runStep (stepdc machine image _ rfl) ?_
+  refine runStep (stepe0 machine image _ rfl) ?_
+  refine runStep (stepe4 machine image _ rfl) ?_
+  refine runStep (stepe8 machine image _ rfl) ?_
+  refine runStep (stepec machine image _ rfl) ?_
+  exact runStep (stepf0 machine image _ rfl rfl) rfl
 
 set_option maxHeartbeats 4000000 in
-/-- The successful insertion and the call to the deletion helper. The
-memory is the insertion's result plus the scratch header. -/
+/-- The successful insertion and the call to the deletion helper.
+The caller's setup writes no memory after the insertion. -/
 theorem Prefix.toHelper {base ret : Word} {original : Machine}
     {initial : Snapshot} {call : Call} {capacity low high : Word}
     (premises : Prefix base ret original initial call)
@@ -389,12 +349,12 @@ theorem Prefix.toHelper {base ret : Word} {original : Machine}
     (ordered : ∀ index < call.length.toNat, (call.old index).key.toNat ≤ (call.old index).value.toNat) :
     ∃ (caller state : Snapshot) (after : ByteMemory),
       run (toHelperCount call capacity) original =
-        some (sync base { original with mem := freshStored initial after } state) ∧
+        some (sync base { original with mem := after } state) ∧
       Calling base initial call caller ∧ HelperCalling base initial call state ∧
       SortedMap.Insert.finalMemory (call.freshInsert capacity)
-        (SortedMap.Insert.pushed (Empty.pushed original.mem initial) caller.sp (insertView caller)) after := by
+        (SortedMap.Insert.pushed (pushed original.mem initial) caller.sp (insertView caller)) after := by
   let insertion := call.freshInsert capacity
-  let memory := Empty.pushed original.mem initial
+  let memory := pushed original.mem initial
   let before : Machine := { original with mem := memory }
   have nonReplace := Nonempty.Call.freshDoesNotReplace capacity
     (Nonempty.Call.freshKeyAbsent (Call.freshHasGap premises.fresh) sorted ordered)
@@ -432,7 +392,6 @@ theorem Prefix.toHelper {base ret : Word} {original : Machine}
     rw [unchanged] at result
     exact result
   have fits := layout.stack.fits
-  have frameFits := premises.frame.frameFits
   have outerCode : CodeImage InsertTable.instructions base afterMachine :=
     layout.code.entry.withMemory after fun byte low high => by
       have safe := layout.apart.code _ (List.mem_cons_self ..)
@@ -446,47 +405,21 @@ theorem Prefix.toHelper {base ret : Word} {original : Machine}
     split
     · exact Or.inr rfl
     · exact Or.inl rfl
-  have restoredSp : continued.sp = Empty.frameBase initial.sp := sp.trans facts.sp
+  have restoredSp : continued.sp = frameBase initial.sp := sp.trans facts.sp
   have restoredCache : continued.s0 = initial.a1 := s0.trans facts.cached
   have restoredStart : continued.s2 = call.start := s2.trans facts.savedStart
   have restoredStop : continued.s1 = call.stop := s1.trans facts.savedStop
   have restoredCapacity : continued.s3 = initial.a5 := s3.trans facts.scratchCapacity
   have restoredData : continued.s4 = initial.a4 := facts.scratchData
-  have writes : scratchWrites continued = scratchWrites { initial with
-      sp := Empty.frameBase initial.sp, s4 := initial.a4, s3 := initial.a5 } := by
-    simp only [scratchWrites, restoredSp, restoredData, restoredCapacity]
   have toHelper := afterInsert premises.frame.mode.toMachineState outerCode continued returnSite statusZero
-    (by rw [restoredSp]; exact premises.writable 8 (by decide))
-    (by rw [restoredSp]; exact premises.writable 12 (by decide))
-    (by rw [restoredSp]; exact premises.writable 16 (by decide))
-    (by
-      intro byte low high write member
-      rw [writes] at member
-      have outside := premises.frame.codeOutside byte low high
-      unfold Empty.OutsideFrame at outside
-      simp only [scratchWrites, List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with rfl | rfl | rfl
-      · change byte < (Empty.frameBase initial.sp + 8#32).toNat ∨ (Empty.frameBase initial.sp + 8#32).toNat + 4 ≤ byte
-        rw [Empty.frameAddress frameFits 8#32 (by decide)]
-        change byte < initial.sp.toNat - 48 + 8 ∨ initial.sp.toNat - 48 + 8 + 4 ≤ byte
-        omega
-      · change byte < (Empty.frameBase initial.sp + 12#32).toNat ∨ (Empty.frameBase initial.sp + 12#32).toNat + 4 ≤ byte
-        rw [Empty.frameAddress frameFits 12#32 (by decide)]
-        change byte < initial.sp.toNat - 48 + 12 ∨ initial.sp.toNat - 48 + 12 + 4 ≤ byte
-        omega
-      · change byte < (Empty.frameBase initial.sp + 16#32).toNat ∨ (Empty.frameBase initial.sp + 16#32).toNat + 4 ≤ byte
-        rw [Empty.frameAddress frameFits 16#32 (by decide)]
-        change byte < initial.sp.toNat - 48 + 16 ∨ initial.sp.toNat - 48 + 16 + 4 ≤ byte
-        omega)
-  rw [writes] at toHelper
   let calling : Snapshot :=
     { continued with
-      pc := helperOffset, ra := base + 0xfc#32, a0 := continued.sp + 4#32, a1 := continued.s0,
-      a2 := continued.s2, a3 := continued.s1, a4 := continued.sp + 8#32 }
+      pc := helperOffset, ra := base + 0xf4#32, a0 := continued.sp, a1 := continued.s0,
+      a2 := continued.s2, a3 := continued.s1, a4 := continued.s4, a5 := continued.s3 }
   refine ⟨caller, calling, after, ?_, facts, ?_, resultAtCaller⟩
   · rw [toHelperCount, runAdd, runAdd, beginning, Option.bind_some, insertionRan, Option.bind_some]
     exact toHelper
-  · exact ⟨rfl, restoredSp, rfl, congrArg (· + 4#32) restoredSp, restoredCache, restoredStart, restoredStop,
-      congrArg (· + 8#32) restoredSp, restoredCache, restoredStop, restoredStart, facts.untouched⟩
+  · exact ⟨rfl, restoredSp, rfl, restoredSp, restoredCache, restoredStart, restoredStop,
+      restoredData, restoredCapacity, restoredCache, restoredStop, restoredStart, facts.untouched⟩
 
 end Riscfree.RangeInsert.Bounded.FreshPath

@@ -92,7 +92,10 @@ impl OrderedMap<u32> for BoundedMap<'_> {
         }
     }
 
-    fn suffix_mut<'map>(&'map mut self, key: u32) -> impl Iterator<Item = (&'map u32, &'map mut u32)>
+    fn suffix_mut<'map>(
+        &'map mut self,
+        key: u32,
+    ) -> impl Iterator<Item = (&'map u32, &'map mut u32)>
     where
         u32: 'map,
     {

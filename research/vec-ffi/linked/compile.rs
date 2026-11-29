@@ -2,8 +2,10 @@
 //! scripts of the ESP32-C3 firmware and the QEMU harness, so both link the
 //! same objects.
 
+use serde_json::Value;
+
 use std::{
-    env,
+    env, fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -46,7 +48,14 @@ fn range_insert_object(linked_directory: &Path, out_directory: &Path, object: &P
     println!("cargo:rerun-if-changed={}", algorithm.display());
     let target_directory = out_directory.join("range-insert-target");
     let status = nested_cargo()
-        .args(["rustc", "--locked", "--offline", "--release", "--lib", "--target"])
+        .args([
+            "rustc",
+            "--locked",
+            "--offline",
+            "--release",
+            "--lib",
+            "--target",
+        ])
         .arg("riscv32im-unknown-none-elf")
         .arg("--manifest-path")
         .arg(&manifest)
@@ -83,33 +92,55 @@ fn shared_algorithm(manifest: &Path) -> PathBuf {
         String::from_utf8_lossy(&output.stderr),
         manifest.display()
     );
-    let metadata = String::from_utf8(output.stdout).expect("cargo metadata is UTF-8");
-    // Avoid a JSON dependency in the build scripts. Cargo prints each package
-    // object starting with its name and version, while dependency entries
-    // follow the name with other fields. A package's own `manifest_path`
-    // is the first one after its start, since its targets use `src_path`.
-    let package_marker = "{\"name\":\"range-set-blaze\",\"version\":";
-    let mut packages = metadata.split(package_marker);
-    packages.next();
+    let metadata: Value = serde_json::from_slice(&output.stdout).expect("parse cargo metadata");
+    let packages = metadata["packages"]
+        .as_array()
+        .expect("cargo metadata lists packages");
+    let mut packages = packages
+        .iter()
+        .filter(|package| package["name"] == "range-set-blaze");
     let package = packages
         .next()
         .expect("cargo metadata lists the pinned RangeSetBlaze package");
-    assert!(packages.next().is_none(), "expected one RangeSetBlaze package");
-    let path_marker = "\"manifest_path\":\"";
-    let (_, after_path) = package
-        .split_once(path_marker)
-        .expect("cargo metadata gives the package's manifest path");
-    let (dependency_manifest, _) = after_path
-        .split_once('"')
-        .expect("the manifest path is a JSON string");
-    let dependency_manifest = PathBuf::from(dependency_manifest);
-    let algorithm = dependency_manifest
-        .parent()
-        .expect("a manifest path has a parent")
-        .join("src/set/range_insert_algorithm.rs");
     assert!(
-        dependency_manifest.ends_with("Cargo.toml") && algorithm.is_file(),
-        "pinned RangeSetBlaze has no {}",
+        packages.next().is_none(),
+        "expected one RangeSetBlaze package"
+    );
+    let revision = package["source"]
+        .as_str()
+        .and_then(|source| source.strip_prefix("git+"))
+        .and_then(|source| source.rsplit_once('#'))
+        .map(|(_, revision)| revision)
+        .filter(|revision| {
+            revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .expect("cargo metadata gives RangeSetBlaze's locked Git revision");
+    let dependency_manifest = Path::new(
+        package["manifest_path"]
+            .as_str()
+            .expect("cargo metadata gives the package's manifest path"),
+    );
+    let checkout = dependency_manifest
+        .parent()
+        .expect("a manifest path has a parent");
+    const ALGORITHM_PATH: &str = "src/set/range_insert_algorithm.rs";
+    let algorithm = checkout.join(ALGORITHM_PATH);
+    let pinned = Command::new("git")
+        .args(["--no-replace-objects", "-C"])
+        .arg(checkout)
+        .args(["show", &format!("{revision}:{ALGORITHM_PATH}")])
+        .output()
+        .unwrap_or_else(|error| panic!("read RangeSetBlaze's pinned algorithm from Git: {error}"));
+    assert!(
+        pinned.status.success(),
+        "read RangeSetBlaze's pinned algorithm at {revision}: {}",
+        String::from_utf8_lossy(&pinned.stderr)
+    );
+    let checked_out = fs::read(&algorithm)
+        .unwrap_or_else(|error| panic!("read {}: {error}", algorithm.display()));
+    assert!(
+        checked_out == pinned.stdout,
+        "{} differs from the algorithm at the locked RangeSetBlaze revision {revision}",
         algorithm.display()
     );
     algorithm
@@ -121,7 +152,8 @@ fn nested_cargo() -> Command {
     let mut command = Command::new(env::var_os("CARGO").expect("Cargo sets CARGO"));
     for (key, _) in env::vars_os() {
         let key = key.to_string_lossy();
-        let keep = key == "CARGO_HOME" || key.starts_with("CARGO_NET_") || key.starts_with("CARGO_HTTP_");
+        let keep =
+            key == "CARGO_HOME" || key.starts_with("CARGO_NET_") || key.starts_with("CARGO_HTTP_");
         if (key.starts_with("CARGO_") && !keep)
             || matches!(
                 key.as_ref(),

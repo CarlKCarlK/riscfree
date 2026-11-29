@@ -36,7 +36,7 @@ run-raw-vec: build-raw-vec
     espflash flash --monitor {{firmware_release}}/examples/raw_vec
 
 # Run one popcount routine under QEMU instead of on the board: `just emulate` (bit loop) or `just emulate swar`.
-emulate algorithm="loop":
+emulate algorithm="loop": fetch-range-insert
     cd emulator && cargo run --locked --release {{ if algorithm == "loop" { "" } else if algorithm == "swar" { "--features swar" } else { error("algorithm must be loop or swar") } }}
 
 # Build the QEMU RawVec harness and check the linked instructions of all four routines and that it has no compressed code.

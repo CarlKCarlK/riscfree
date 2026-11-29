@@ -6,7 +6,8 @@ namespace Riscfree.RangeInsert.Bounded.EntryEmptyNonvacuity
 open LeanRV32D RV32IM
 open Riscfree.RV32 Riscfree.RawVec
 open InsertTable (instructions)
-open Empty (Snapshot pushed)
+open Empty (Snapshot)
+open EntryFrame (pushed)
 open EntryEmpty (Premises runEmpty)
 
 private def image : Model.Image where
@@ -54,8 +55,8 @@ theorem witness : Premises Model.codeBase Model.returnTo machine initial := by
   refine ⟨⟨(syncSync _ _).symm, rfl, mode, code, by decide, ?_, ?_, ?_⟩, by decide⟩
   · intro byte _ below
     left
-    change byte < 0x5000 - 48
-    have size : Model.codeBase.toNat + 4 * instructions.length ≤ 0x5000 - 48 := by decide
+    change byte < 0x5000 - 32
+    have size : Model.codeBase.toNat + 4 * instructions.length ≤ 0x5000 - 32 := by decide
     omega
   · intro offset member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member

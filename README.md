@@ -354,9 +354,13 @@ The proofs build on:
   by Basis Research, whose decoder partial-evaluation technique inspired
   our automatically generated, kernel-checked Sail decoder.
 
-The ordered-map backend follows the operations used by
-[RangeSetBlaze](https://github.com/CarlKCarlK/range-set-blaze) and draws on the
-independent ordered-map experiments and cardinality proofs in
+riscfree builds its bounded insertion routine from the baseline algorithm
+and `Integer` trait at a pinned RangeSetBlaze revision. The build scripts
+use serde_json to read Cargo’s metadata for that dependency.
+[RangeSetBlaze](https://github.com/CarlKCarlK/range-set-blaze) · [serde_json](https://github.com/serde-rs/json)
+
+The ordered-map backend draws on the independent experiments and
+cardinality proofs in
 [range-set-blaze-vibe-validation](https://github.com/CarlKCarlK/range-set-blaze-vibe-validation).
 riscfree requires that repository as a pinned Lake dependency for the
 mathematical RangeSetBlaze insertion proofs that its range insertion

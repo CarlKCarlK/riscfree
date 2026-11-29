@@ -109,19 +109,19 @@ def checkRangeInsert (path : String) (calleeSkew : Nat := 0) : IO Unit := do
   let push ← verifyElfSymbol path "raw_vec_u32_insert" (RawVec.instructions.map Prod.fst)
   checkCalls insert insertWords [
     (19, upper + calleeSkew, "sorted_map_upper_bound"), (38, mapInsert, "sorted_map_insert"),
-    (50, mapInsert, "sorted_map_insert"), (61, delete, "delete_extra"),
-    (98, delete, "delete_extra")]
+    (50, mapInsert, "sorted_map_insert"), (59, delete, "delete_extra"),
+    (94, delete, "delete_extra")]
   checkCalls delete deleteWords [
-    (19, lower, "sorted_map_lower_bound"), (64, push, "raw_vec_u32_insert"),
-    (106, mapRemove, "sorted_map_remove")]
+    (19, lower, "sorted_map_lower_bound"), (67, push, "raw_vec_u32_insert"),
+    (108, mapRemove, "sorted_map_remove")]
   IO.println "Range insertion: all eight linked call targets checked"
 
 def checkRangeInsertShim (path : String) : IO Unit := do
   let insert ← verifyElfSymbol path RangeInsert.Bounded.InsertTable.symbol
     (RangeInsert.Bounded.InsertTable.instructions.map Prod.fst)
   let shim ← verifyElfSymbol path "call_range_insert_u32"
-    [0xff010113, 0x00112623, 0x00000097, 0xe28080e7, 0x00c12083, 0x01010113, 0x00008067]
-  unless shim == insert + 0x1d0 do
+    [0xff010113, 0x00112623, 0x00000097, 0xe38080e7, 0x00c12083, 0x01010113, 0x00008067]
+  unless shim == insert + 0x1c0 do
     throw (IO.userError "Range insertion call target differs in the firmware shim")
 
 def runCheck : String → String → IO Unit

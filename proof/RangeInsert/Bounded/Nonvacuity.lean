@@ -5,8 +5,8 @@ import RawVec.Model
 /-! The bounded theorem's premises hold on a concrete machine with every
 linked bounded image, for each execution path and each capacity outcome,
 including zero scratch capacity and a full map. The layout part is adapted
-from the trapping routine's witness: the helper is 12 bytes longer, so the
-entry point starts at 0x15e0 and every shared routine keeps its address. -/
+from the trapping routine's witness: the helper is 20 bytes longer, so the
+entry point starts at 0x15e8 and every shared routine keeps its address. -/
 
 namespace Riscfree.RangeInsert.Bounded.Nonvacuity
 
@@ -20,7 +20,7 @@ open RangeSetBlazeValidation RangeSetBlazeValidation.RangeSetBlaze
 
 set_option maxRecDepth 8192
 
-private def base : Word := 0x15e0
+private def base : Word := 0x15e8
 private def stackTop : Word := 0x2800
 
 private theorem pairInsertLength : RawVec.PairInsert.instructions.length = 33 := rfl
@@ -30,8 +30,8 @@ private theorem mapInsertLength : SortedMap.Insert.instructions.length = 44 := r
 private theorem lowerLength : (SortedMap.Search.instructions .lower).length = 13 := rfl
 private theorem mapRemoveLength : SortedMap.Remove.instructions.length = 36 := rfl
 private theorem upperLength : (SortedMap.Search.instructions .upper).length = 13 := rfl
-private theorem helperLength : DeleteTable.instructions.length = 120 := rfl
-private theorem entryLength : InsertTable.instructions.length = 116 := rfl
+private theorem helperLength : DeleteTable.instructions.length = 122 := rfl
+private theorem entryLength : InsertTable.instructions.length = 112 := rfl
 
 private def image (cached : Word) : Model.Image where
   word index :=
@@ -42,12 +42,12 @@ private def image (cached : Word) : Model.Image where
     else if index < 0x4cf then Model.tableWord 0x4c2 (SortedMap.Search.instructions .lower) index
     else if index < 0x4f3 then Model.tableWord 0x4cf SortedMap.Remove.instructions index
     else if index < 0x500 then Model.tableWord 0x4f3 (SortedMap.Search.instructions .upper) index
-    else if index < 0x578 then Model.tableWord 0x500 DeleteTable.instructions index
-    else if index < 0x5ec then Model.tableWord 0x578 InsertTable.instructions index
+    else if index < 0x57a then Model.tableWord 0x500 DeleteTable.instructions index
+    else if index < 0x5ea then Model.tableWord 0x57a InsertTable.instructions index
     else if index = 0x940 then some cached
     else if index = 0x941 then some 0
     else none
-  keys := List.range' 0x109c (0x17b0 - 0x109c) ++ List.range' 0x2500 8
+  keys := List.range' 0x109c (0x17a8 - 0x109c) ++ List.range' 0x2500 8
 
 private def entries (index : Nat) : Pair :=
   match index with
@@ -60,6 +60,7 @@ private def contents (length capacity : Word) : Model.Contents Pair := ⟨length
 
 private def initial (start stop room : Word) : Empty.Snapshot :=
   { ra := Model.returnTo, sp := stackTop, s0 := 17, s1 := 18, s2 := 19, s3 := 20, s4 := 21, s5 := 22,
+    s6 := 23, s7 := 24, s8 := 25, s9 := 26, s10 := 27,
     a0 := 0x3000, a1 := 0x2500, a2 := start, a3 := stop, a4 := 0x6000, a5 := room }
 
 /-- The witnessed sizes: a map allocation of up to four entries holding
@@ -79,7 +80,7 @@ private theorem modeled (cached length start stop capacity room : Word) :
 private theorem modelCode {cached length capacity : Word} {machine : Machine}
     (modeled : Model.Modeled (image cached) (contents length capacity) machine) :
     CodeImages base machine := by
-  have entry := Model.tableImage modeled InsertTable.instructions (0x15e0#32) 0x15e0
+  have entry := Model.tableImage modeled InsertTable.instructions (0x15e8#32) 0x15e8
     rfl (by decide) (by decide) (by
       intro index inside byte small
       rw [entryLength] at inside
@@ -89,15 +90,15 @@ private theorem modelCode {cached length capacity : Word} {machine : Machine}
       have bound := inside
       rw [entryLength] at bound
       unfold image
-      simp only [if_neg (show ¬ 0x15e0 / 4 + index < 0x448 by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x466 by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x47f by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x4c2 by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x4cf by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x4f3 by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x500 by omega),
-        if_neg (show ¬ 0x15e0 / 4 + index < 0x578 by omega),
-        if_pos (show 0x15e0 / 4 + index < 0x5ec by omega)]
+      simp only [if_neg (show ¬ 0x15e8 / 4 + index < 0x448 by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x466 by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x47f by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x4c2 by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x4cf by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x4f3 by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x500 by omega),
+        if_neg (show ¬ 0x15e8 / 4 + index < 0x57a by omega),
+        if_pos (show 0x15e8 / 4 + index < 0x5ea by omega)]
       exact Model.tableWordAt _ _ inside)
   have helper := Model.tableImage modeled DeleteTable.instructions (0x1400#32) 0x1400
     rfl (by decide) (by decide) (by
@@ -116,7 +117,7 @@ private theorem modelCode {cached length capacity : Word} {machine : Machine}
         if_neg (show ¬ 0x1400 / 4 + index < 0x4cf by omega),
         if_neg (show ¬ 0x1400 / 4 + index < 0x4f3 by omega),
         if_neg (show ¬ 0x1400 / 4 + index < 0x500 by omega),
-        if_pos (show 0x1400 / 4 + index < 0x578 by omega)]
+        if_pos (show 0x1400 / 4 + index < 0x57a by omega)]
       exact Model.tableWordAt _ _ inside)
   have upper := Model.tableImage modeled (SortedMap.Search.instructions .upper) (0x13cc#32) 0x13cc
     rfl (by decide) (by decide) (by
@@ -233,8 +234,8 @@ private theorem dataFree (cached : Word) (index : Nat) (above : 0xc00 ≤ index)
   simp only [if_neg (lt 0x448 (by decide)), if_neg (lt 0x466 (by decide)),
     if_neg (lt 0x47f (by decide)), if_neg (lt 0x4c2 (by decide)),
     if_neg (lt 0x4cf (by decide)), if_neg (lt 0x4f3 (by decide)),
-    if_neg (lt 0x500 (by decide)), if_neg (lt 0x578 (by decide)),
-    if_neg (lt 0x5ec (by decide)), if_neg (neq 0x940 (by decide)), if_neg (neq 0x941 (by decide))]
+    if_neg (lt 0x500 (by decide)), if_neg (lt 0x57a (by decide)),
+    if_neg (lt 0x5ea (by decide)), if_neg (neq 0x940 (by decide)), if_neg (neq 0x941 (by decide))]
 
 private theorem cacheWord {cached length capacity : Word} {machine : Machine}
     (modeled : Model.Modeled (image cached) (contents length capacity) machine)
@@ -342,7 +343,7 @@ private theorem separation (length start stop capacity room : Word) (sizes : Siz
     (disjointBefore (by exact of_decide_eq_true rfl)).symm, disjointBefore (mapEnd.trans (by change 0x4020 ≤ (0x6000#32).toNat; decide)),
     (disjointBefore (by exact of_decide_eq_true rfl)).symm, disjointBefore (by exact of_decide_eq_true rfl),
     disjointBefore (by exact of_decide_eq_true rfl), (disjointBefore (by exact of_decide_eq_true rfl)).symm, ?_⟩
-  have imageEnd (span : Span) (member : span ∈ linkedCode base) : span.start + span.size ≤ 0x17b0 := by
+  have imageEnd (span : Span) (member : span ∈ linkedCode base) : span.start + span.size ≤ 0x17a8 := by
     simp only [linkedCode, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   intro span member
