@@ -109,7 +109,7 @@ def imported_dependency_modules(files: list[Path]) -> list[str]:
         found.add(module)
         path = DEPENDENCY_DIRECTORY / (module.replace(".", "/") + ".lean")
         if not path.is_file():
-            raise SystemExit(f"proof source check: {module} is imported but {path} is missing; run `lake build`")
+            raise SystemExit(f"proof source check: {module} is imported but {path} is missing; run `lake env true`")
         pending.extend(pattern.findall(path.read_text(encoding="utf-8")))
     return sorted(found)
 

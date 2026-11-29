@@ -25,7 +25,7 @@ build-raw-vec: fetch-range-insert
     set -euo pipefail
     cargo build --locked --release --example raw_vec --features raw-vec-demo
     python3 research/vec-ffi/linked/check_elf.py {{firmware_release}}/examples/raw_vec
-    lake build
+    just build-proofs
     {
         cat scripts/LinkedBytes.lean
         printf '%s\n' '#eval linkedBytes ["range-insert", "{{firmware_release}}/examples/raw_vec", "range-insert-shim", "{{firmware_release}}/examples/raw_vec", "sorted-map", "{{firmware_release}}/examples/raw_vec"]'
@@ -50,9 +50,15 @@ emulate-raw-vec: build-emulator-raw-vec
 
 # Check the Lean proofs and their axioms, then compare each routine's linked bytes in the firmware and the QEMU harness that call it.
 prove:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just fetch-proof-deps
     python3 scripts/check_proof_sources.py
-    lake build
-    lake env lean --run scripts/AxiomAudit.lean $(python3 scripts/check_proof_sources.py --dependency-modules)
+    just build-proofs
+    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
+    # Lean module names are whitespace-free. Pass them as separate arguments.
+    mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
+    lake env lean --run scripts/AxiomAudit.lean "${dependency_modules[@]}"
     just axiom-paths
     just build-linked
     just corrupt-linked
@@ -123,17 +129,59 @@ empty-range-axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
 # all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
 # 16 jobs was the fastest of 12, 16, 24, and 32 (docs/build-performance.md).
 kernel-check jobs="16":
-    lake build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just build-proofs
+    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
     { printf '%s\n' {{ slowest-replays }}; \
         { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
-        python3 scripts/check_proof_sources.py --dependency-modules; } | sort | \
-        grep -vxF {{ prepend("-e ", slowest-replays) }}; } | \
-        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed {} in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean {} > /dev/null'
+        printf '%s\n' "$dependency_modules"; } | sort | \
+        grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
+        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean "$1" > /dev/null' sh {}
 
 # The longest replays (about 210, 180, and 150 s with 16 jobs), which `kernel-check` starts first so that none of
 # them starts late and finishes last. The rest follow alphabetically, so every module still
 # replays exactly once; a module listed here that no longer exists fails its replay.
 slowest-replays := "Riscfree.RV32.DecoderNormalForm RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
+
+# Fetch the locked sources before restoring artifacts or scanning proof sources.
+[private]
+fetch-proof-deps:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if diagnostics=$(lake --no-ansi env true 2>&1); then
+        if [[ -n "$diagnostics" ]]; then
+            printf '%s\n' "$diagnostics" >&2
+        fi
+        # The pinned Lake can warn and exit successfully using the old lockfile.
+        [[ "$diagnostics" != *"warning: manifest out of date:"* ]]
+    else
+        printf '%s\n' "$diagnostics" >&2
+        exit 1
+    fi
+
+# Fetch Mathlib's official artifacts when needed, then build the project proofs.
+[private]
+build-proofs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }
+    if ! mathlib_ready; then
+        # Individual downloads can fail transiently, and the cache client can report
+        # success with files missing. Each retry fetches only the missing files.
+        for attempt in 1 2 3; do
+            # The pinned cache client predates the current official endpoint.
+            if MATHLIB_CACHE_GET_URL="${MATHLIB_CACHE_GET_URL:-https://cache.mathlib.org/mathlib4}" lake exe cache get Mathlib && mathlib_ready; then
+                break
+            fi
+            echo "Mathlib cache download or completeness check failed (attempt $attempt)" >&2
+            if [[ "$attempt" == 3 ]]; then
+                lake -q build --rehash --no-build +Mathlib
+                exit 1
+            fi
+        done
+    fi
+    lake build --rehash
 
 # Build every firmware and QEMU ELF file that `prove` checks.
 [private]
