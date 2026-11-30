@@ -46,6 +46,9 @@ RUN just fetch-proof-deps && just build-proofs \
 # the other packages, and this project's build) so no single layer is too large
 # to push or pull reliably.
 FROM tools
+LABEL org.opencontainers.image.source="https://github.com/CarlKCarlK/riscfree-starter" \
+      org.opencontainers.image.description="Prebuilt environment for the riscfree starter: verify compiled Rust with Lean and the Sail RISC-V model" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
 COPY --from=build /opt/riscfree-starter/split/mathlib /opt/riscfree-starter/lake/packages/mathlib
 COPY --from=build /opt/riscfree-starter/build/.lake/packages /opt/riscfree-starter/lake/packages
 COPY --from=build /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/lake/build
