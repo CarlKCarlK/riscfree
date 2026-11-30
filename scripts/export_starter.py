@@ -94,7 +94,9 @@ def main() -> int:
     try:
         files, commit, dirty = collect(allow_dirty)
         check_contents(files)
-        files[MARKER] = (marker(versions(allow_dirty), commit, dirty, files), False)
+        project_versions = versions(allow_dirty)
+        check_image_references(files, project_versions[0])
+        files[MARKER] = (marker(project_versions, commit, dirty, files), False)
         write(output, files)
     except ExportError as error:
         print(f"export-starter: {error}", file=sys.stderr)
@@ -257,6 +259,18 @@ def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
                         problems.append(f"{path}:{number}: imports {module}, which the export lacks")
     if problems:
         raise ExportError("rejected content:\n  " + "\n  ".join(problems))
+
+
+def check_image_references(files: dict[str, tuple[bytes, bool]], version: str) -> None:
+    """Every reference to the starter's image names the starter's own version."""
+    wrong = []
+    for path, (contents, _) in files.items():
+        for match in re.finditer(r"ghcr\.io/carlkcarlk/riscfree-starter:([\w.-]+)", contents.decode("utf-8")):
+            if match.group(1) != version:
+                wrong.append(f"{path}: {match.group(0)}")
+    if wrong:
+        raise ExportError(f"image references that do not name version {version} "
+                          "(update them with starter/lakefile.toml's version):\n  " + "\n  ".join(wrong))
 
 
 def marker(versions: tuple[str, str], commit: str, dirty: bool,

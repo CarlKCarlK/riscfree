@@ -170,6 +170,19 @@ test-range-insert-exhaustion: emulate-raw-vec
 export-starter dir:
     python3 scripts/export_starter.py "{{dir}}"
 
+# Export the starter with a routine's proof removed, for the fresh-agent
+# experiment: the copy has no Git history, so the proof cannot be recovered from it.
+export-starter-unproved dir symbol="popcount128":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    python3 scripts/export_starter.py "{{dir}}"
+    cd "{{dir}}" || exit 1
+    python3 infrastructure/scripts/reset_proof.py --force "{{symbol}}"
+    if grep -rqI "SailCorrect" proof routines; then
+        echo "export-starter-unproved: a proof remains in {{dir}}" >&2
+        exit 1
+    fi
+
 # Export the starter twice into fresh directories and require identical trees.
 check-starter-export:
     #!/usr/bin/env bash

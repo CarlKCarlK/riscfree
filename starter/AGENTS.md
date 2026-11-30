@@ -18,6 +18,14 @@ If the proof files are absent, do not look for the original proof elsewhere
 (Git history, other clones, or the web) unless the person says so: the
 exercise is to reconstruct it.
 
+## Where commands run
+
+Run `just` commands where the pinned tools are: inside the starter's
+container (a Dev Container or Codespace terminal, or
+`docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:<version> just <command>`
+from the repository root), or on a native installation
+(`docs/native-install.md`). Do not install other toolchain versions.
+
 ## Three kinds of success
 
 Keep them apart, in what you run and in what you report:

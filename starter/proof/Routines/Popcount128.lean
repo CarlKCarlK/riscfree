@@ -605,18 +605,19 @@ private theorem scratchRead {machine : Machine} {register : Register}
   exact ⟨value, readReg_succ.mpr stored⟩
 
 theorem popcount128SailCorrect : Spec := by
-  intro base returnAddress input memory machine
-    ⟨pc, nextPC, inputStored, words, mode, multiply, scratch, image⟩
+  -- The premises are read by name, so the proof does not depend on their order.
+  intro base returnAddress input memory machine premises
   have platform : Platform base machine input returnAddress memory :=
-    ⟨Riscfree.RV32.Platform.ofCodeImage mode image words, multiply⟩
-  obtain ⟨t0, t0Read⟩ := scratchRead scratch (register := .x5) (by decide)
-  obtain ⟨a1, a1Read⟩ := scratchRead scratch (register := .x11) (by decide)
-  obtain ⟨a2, a2Read⟩ := scratchRead scratch (register := .x12) (by decide)
-  obtain ⟨a3, a3Read⟩ := scratchRead scratch (register := .x13) (by decide)
-  obtain ⟨a4, a4Read⟩ := scratchRead scratch (register := .x14) (by decide)
-  obtain ⟨a5, a5Read⟩ := scratchRead scratch (register := .x15) (by decide)
-  obtain ⟨a6, a6Read⟩ := scratchRead scratch (register := .x16) (by decide)
-  obtain ⟨a7, a7Read⟩ := scratchRead scratch (register := .x17) (by decide)
+    ⟨Riscfree.RV32.Platform.ofCodeImage premises.mode premises.image premises.words,
+      premises.multiply⟩
+  obtain ⟨t0, t0Read⟩ := scratchRead premises.scratch (register := .x5) (by decide)
+  obtain ⟨a1, a1Read⟩ := scratchRead premises.scratch (register := .x11) (by decide)
+  obtain ⟨a2, a2Read⟩ := scratchRead premises.scratch (register := .x12) (by decide)
+  obtain ⟨a3, a3Read⟩ := scratchRead premises.scratch (register := .x13) (by decide)
+  obtain ⟨a4, a4Read⟩ := scratchRead premises.scratch (register := .x14) (by decide)
+  obtain ⟨a5, a5Read⟩ := scratchRead premises.scratch (register := .x15) (by decide)
+  obtain ⟨a6, a6Read⟩ := scratchRead premises.scratch (register := .x16) (by decide)
+  obtain ⟨a7, a7Read⟩ := scratchRead premises.scratch (register := .x17) (by decide)
   let initial : Snapshot := { a0 := input, a1, a2, a3, a4, a5, a6, a7, t0 }
   have entry : sync base machine initial = machine :=
     syncSelf base machine initial
@@ -627,7 +628,8 @@ theorem popcount128SailCorrect : Spec := by
         -- `read_xreg n` unfolds to Sail's read of register `xn`.
         rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact (t0Read : Sail.readReg Register.x5 machine = .ok t0 machine)
-        · exact (readReg_succ.mpr inputStored : Sail.readReg Register.x10 machine = .ok input machine)
+        · exact (readReg_succ.mpr premises.argument :
+            Sail.readReg Register.x10 machine = .ok input machine)
         · exact (a1Read : Sail.readReg Register.x11 machine = .ok a1 machine)
         · exact (a2Read : Sail.readReg Register.x12 machine = .ok a2 machine)
         · exact (a3Read : Sail.readReg Register.x13 machine = .ok a3 machine)
@@ -635,7 +637,7 @@ theorem popcount128SailCorrect : Spec := by
         · exact (a5Read : Sail.readReg Register.x15 machine = .ok a5 machine)
         · exact (a6Read : Sail.readReg Register.x16 machine = .ok a6 machine)
         · exact (a7Read : Sail.readReg Register.x17 machine = .ok a7 machine))
-      (by simpa [initial] using pc) (by simpa [initial] using nextPC)
+      (by simpa [initial] using premises.pc) (by simpa [initial] using premises.nextPC)
   let seed := setupResult initial
   let first := wordResult memory seed
   let second := wordResult memory first

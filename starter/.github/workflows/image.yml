@@ -1,0 +1,133 @@
+name: Container image
+
+# Builds the starter's container image for x86-64 and ARM64 from this
+# repository, measures it, and runs the acceptance tests in
+# infrastructure/container/acceptance.sh against it. A `v<version>` tag whose
+# version matches `lakefile.toml` also publishes the image to GHCR as
+# `ghcr.io/carlkcarlk/riscfree-starter:<version>`, with a build-provenance
+# attestation. Copies of this template skip it: the image is the maintainer's.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/carlkcarlk/riscfree-starter
+
+jobs:
+  build:
+    name: Build and test the image (${{ matrix.arch }})
+    if: github.repository == 'CarlKCarlK/riscfree-starter'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' lakefile.toml)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match lakefile.toml version $version" >&2
+            exit 1
+          fi
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker system prune -af > /dev/null
+          df -h /
+      - name: Build the image
+        run: |
+          start=$(date +%s)
+          docker build -f infrastructure/container/Dockerfile -t "$IMAGE:$VERSION-${{ matrix.arch }}" .
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Measure the compressed image and its pull time (local registry, no network)
+        run: |
+          built="$IMAGE:$VERSION-${{ matrix.arch }}"
+          local=localhost:5000/riscfree-starter:test
+          docker run -d -p 5000:5000 --name registry registry:2
+          sleep 3
+          docker tag "$built" "$local"
+          docker push -q "$local"
+          curl -fsS -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            http://localhost:5000/v2/riscfree-starter/manifests/test \
+            | python3 -c 'import json,sys; m=json.load(sys.stdin); print("COMPRESSED_MB=%d" % (sum(l["size"] for l in m["layers"]) // 1000000))' \
+            >> "$GITHUB_ENV"
+          # Remove every local copy, then pull it back as a reader would.
+          docker rmi "$built" "$local" > /dev/null
+          docker builder prune -af > /dev/null
+          start=$(date +%s)
+          docker pull -q "$local"
+          echo "PULL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          docker tag "$local" "$built"
+      - name: Acceptance tests
+        run: infrastructure/container/acceptance.sh "$IMAGE:$VERSION-${{ matrix.arch }}" "$RUNNER_TEMP/acceptance"
+      - name: Publish the architecture image
+        if: github.ref_type == 'tag'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.arch }}"
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Image build | ${BUILD_SECONDS:-?} s |"
+            echo "| Compressed image (the download) | ${COMPRESSED_MB:-?} MB |"
+            echo "| Pull and extract, without network time | ${PULL_SECONDS:-?} s |"
+            cat "$RUNNER_TEMP/acceptance/summary.md" 2>/dev/null || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish the multi-architecture image
+    needs: build
+    if: github.ref_type == 'tag' && github.repository == 'CarlKCarlK/riscfree-starter'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Combine the architecture images under the version tag
+        id: index
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          docker buildx imagetools create -t "$IMAGE:$version" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE:$version $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true

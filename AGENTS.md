@@ -87,8 +87,23 @@ they are more specific.
   never from their own location.
 - Riscfree's version is in its `lakefile.toml`, the starter's in
   `starter/lakefile.toml`; the export records both in
-  `infrastructure/RISCFREE_EXPORT.toml`. Bump the starter's version when
-  publishing a changed export.
+  `infrastructure/RISCFREE_EXPORT.toml`, and refuses any
+  `ghcr.io/carlkcarlk/riscfree-starter:<tag>` reference whose tag is not the
+  starter's version.
+- Release procedure for the starter and its container image:
+  1. Bump `version` in `starter/lakefile.toml` and every image reference in
+     `starter/` to match; commit, and let riscfree's CI pass.
+  2. `just export-starter <clone of riscfree-starter>`, commit there as
+     "Starter <version> exported from riscfree <commit>", and push `main`.
+  3. In riscfree-starter, run the `Container image` workflow manually; it
+     builds both architectures and runs `infrastructure/container/acceptance.sh`.
+  4. The maintainer pushes the tag `v<version>` to riscfree-starter (agents
+     prepare the command but do not push tags). The workflow then publishes
+     `ghcr.io/carlkcarlk/riscfree-starter:<version>` with a provenance
+     attestation.
+- `just export-starter-unproved <dir>` writes a starter with the
+  `popcount128` proof removed and no Git history, for the fresh-agent
+  experiment.
 - The starter ships one routine, `popcount128`, with its complete, approved
   proof, QEMU-only (no ESP32-C3 support; riscfree keeps its own). Its first
   `just verify` must pass. `just reset-proof popcount128` removes the proof

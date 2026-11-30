@@ -24,17 +24,28 @@ audit-proofs:
 # Each replay reports 6–7 GB resident, but that is mostly the memory-mapped Sail `.olean` files, which
 # all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
 # For riscfree on a 32-thread machine, 16 jobs was the fastest of 12, 16, 24, and 32.
+# `auto` runs as many as memory allows (about 1.2 GiB each beyond a 4 GiB
+# reserve), at most one per processor and at most 16; a number overrides it.
 [doc("Replay every proof module through Lean's kernel")]
-kernel-check jobs="16":
+kernel-check jobs="auto":
     #!/usr/bin/env bash
     set -euo pipefail
     just build-proofs
+    jobs="{{ jobs }}"
+    if [[ "$jobs" == auto ]]; then
+        available=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
+        jobs=$(( (available - 4) * 10 / 12 ))
+        (( jobs > $(nproc) )) && jobs=$(nproc)
+        (( jobs > 16 )) && jobs=16
+        (( jobs < 1 )) && jobs=1
+    fi
+    echo "kernel-check: $jobs parallel replays" >&2
     dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
     { printf '%s\n' {{ slowest-replays }}; \
         { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
         printf '%s\n' "$dependency_modules"; } | sort | \
         grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
-        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {}
+        xargs -P "$jobs" -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {}
 
 # Fetch the locked sources before restoring artifacts or scanning proof sources.
 [private]
