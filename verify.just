@@ -34,6 +34,11 @@ kernel-check jobs="auto":
     jobs="{{ jobs }}"
     if [[ "$jobs" == auto ]]; then
         available=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
+        # In a container, /proc/meminfo shows the host; a memory limit is in the cgroup.
+        limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
+        if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit / 1073741824 < available )); then
+            available=$(( limit / 1073741824 ))
+        fi
         jobs=$(( (available - 4) * 10 / 12 ))
         (( jobs > $(nproc) )) && jobs=$(nproc)
         (( jobs > 16 )) && jobs=16
