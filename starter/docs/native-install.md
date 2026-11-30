@@ -73,10 +73,11 @@ defaults.
    just verify
    ```
 
-Allow 16 GB of RAM and 16 GiB of free disk space. The first `just setup`
-downloads Mathlib's precompiled cache and builds the Sail model, Pico FV, and
-the shared RV32 proofs, which takes tens of minutes; later commands take a
-few minutes.
+Allow 16 GB of memory for the first `just setup`, which downloads Mathlib's
+precompiled cache and builds the Sail model, Pico FV, and the shared RV32
+proofs (about 30 minutes); later commands take a few minutes and need about
+12 GB. Allow about 25 GB of free disk space for the toolchains, Mathlib's
+downloaded cache, the compiled libraries in `.lake`, and working space.
 
 `just kernel-check` then replays every proof through Lean's kernel, using as
 many parallel replays as memory allows.

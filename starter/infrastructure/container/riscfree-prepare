@@ -15,12 +15,6 @@ if [ ! -w "${HOME:-/}" ]; then
 fi
 
 if [ -f lakefile.toml ] && [ -f infrastructure/RISCFREE_EXPORT.toml ] && [ ! -e .lake ]; then
-    image_commit=$(sed -n 's/^commit = "\(.*\)"$/\1/p' "$prebuilt/RISCFREE_EXPORT.toml")
-    checkout_commit=$(sed -n 's/^commit = "\(.*\)"$/\1/p' infrastructure/RISCFREE_EXPORT.toml)
-    if [ "$image_commit" != "$checkout_commit" ]; then
-        echo "riscfree-prepare: this image was built from riscfree $image_commit, but this" \
-            "checkout is from $checkout_commit; Lake will rebuild whatever changed." >&2
-    fi
     echo "riscfree-prepare: copying the prebuilt Lean build into .lake (about 8 GB, once)" >&2
     # A copy interrupted earlier leaves .lake.partial; start it over.
     rm -rf .lake.partial

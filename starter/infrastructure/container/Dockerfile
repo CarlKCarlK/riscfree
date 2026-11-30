@@ -66,6 +66,8 @@ COPY --from=build /opt/riscfree-starter/build/.lake/packages /opt/riscfree-start
 COPY --from=build /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/lake/build
 COPY --from=build /opt/riscfree-starter/build/infrastructure/RISCFREE_EXPORT.toml /opt/riscfree-starter/RISCFREE_EXPORT.toml
 COPY --chmod=755 infrastructure/container/riscfree-prepare /usr/local/bin/riscfree-prepare
+# A prompt that shows you are in the container, whatever the user ID.
+RUN printf '%s\n' "PS1='(riscfree-starter) \\w\\$ '" >> /etc/bash.bashrc
 # `ubuntu` (uid 1000) is the default user, as on most single-user Linux hosts;
 # `docker run --user "$(id -u):$(id -g)"` runs as the host user instead.
 USER ubuntu

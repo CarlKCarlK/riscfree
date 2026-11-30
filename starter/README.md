@@ -23,34 +23,43 @@ coding agent.
 
 ## Start
 
-Everything you need is in a prebuilt container: the pinned Rust and Lean
-toolchains, QEMU, and the Lean libraries, already compiled. Pick one way to
-run it.
+Pick one way to get the pinned Rust and Lean toolchains, QEMU, and the
+compiled Lean libraries. The first three use a prebuilt container image, so
+there is nothing to compile; your files stay in a normal Git checkout.
 
-**GitHub Codespaces** (nothing to install):
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CarlKCarlK/riscfree-starter)
-Choose a 4-core machine. When the terminal opens, run `just verify`.
+| Way | You need | Status |
+| --- | --- | --- |
+| [GitHub Codespaces](docs/codespaces.md) | a GitHub account and a browser | untested |
+| [Docker](docs/docker.md) | Docker, Git | tested on Linux (CI) |
+| [WSL Containers](docs/wsl-containers.md) | Windows with WSL 3, Git | experimental |
+| [Native installation](docs/native-install.md) | Linux (or WSL 2), about 30 minutes of building | tested on Ubuntu and WSL 2 |
 
-**VS Code with Dev Containers** (needs Docker; on Windows, the experimental
-[WSL Containers](docs/wsl-containers.md) may also work): install the Dev
-Containers extension, clone this repository (or your copy of it, made with
-**Use this template**), open the folder, and choose **Reopen in Container**.
-Then run `just verify` in the terminal.
+Every way ends the same: a terminal in which you run
 
-**Command line** (needs Docker):
+```bash
+just verify
+```
+
+which takes a few minutes and ends with `popcount128 PASS`.
+
+If you already use Docker, this is all you need:
 
 ```bash
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" \
-    ghcr.io/carlkcarlk/riscfree-starter:dev
-just verify   # inside the container
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:dev
 ```
 
-The first start downloads about 4 GB once and copies 8 GB of compiled Lean
-libraries into the checkout's `.lake` folder; then `just verify` takes a few
-minutes. Your files stay in your checkout, owned by you. To install the tools
-yourself instead, see [docs/native-install.md](docs/native-install.md).
+**VS Code** works with any of these: the repository includes a Dev Container
+configuration, so with Docker or WSL Containers, open the folder and choose
+**Reopen in Container** (each guide explains how). Codespaces uses the same
+configuration.
+
+**Resources:** with a container, allow about 30 GB of free disk space (a 4 GB
+download that unpacks to 13 GB, an 8 GB copy of the compiled Lean libraries in
+your checkout, and working space) and give the container at least 12 GB of
+memory. Rebuilding everything from source, as a native installation does the
+first time, needs 16 GB.
 
 ## What `just verify` checks
 
