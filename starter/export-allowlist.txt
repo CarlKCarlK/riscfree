@@ -1,0 +1,22 @@
+# riscfree files that `just export-starter` copies verbatim into the starter
+# project, one per line. A line ending in `/**` copies every tracked file below
+# that directory; `source -> destination` copies a file to another path. Every other exported file comes from `starter/` (with that
+# prefix removed) or is generated. This file itself is not exported.
+
+LICENSE-APACHE
+LICENSE-MIT
+lean-toolchain
+rust-toolchain.toml
+verify.just
+build-support/rust_object.rs
+emulator/.cargo/config.toml
+emulator/link.x
+emulator/src/runtime.rs
+src/watchdog.S -> firmware/src/watchdog.S
+proof/Riscfree/**
+scripts/AxiomAudit.lean
+scripts/AxiomPaths.lean
+scripts/KernelCheck.lean
+scripts/check_proof_sources.py
+scripts/ci/install-tools.sh
+scripts/corrupt_elf.py

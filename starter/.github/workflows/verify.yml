@@ -1,0 +1,97 @@
+name: Verify
+
+# Routine runs reuse cached Lean build artifacts and skip kernel replay. A
+# manual run with `full` selected builds everything without GitHub Actions
+# caches and replays every proof through Lean's kernel.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Full verification without GitHub Actions caches, plus kernel replay
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  emulate:
+    name: QEMU test cases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils qemu-system-misc
+          scripts/ci/install-tools.sh
+      - name: Run the routines under QEMU
+        run: just emulate
+
+  prove:
+    name: Lean proofs and linked machine code${{ inputs.full && ', with kernel replay' || '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.full && 180 || 120 }}
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils time
+          scripts/ci/install-tools.sh --lean
+      - name: Fetch locked Lake sources
+        run: just fetch-proof-deps
+      - name: Compute Lean cache keys
+        id: lean-keys
+        if: ${{ !inputs.full }}
+        run: |
+          mathlib=$(git ls-tree -z HEAD -- lean-toolchain lake-manifest.json | git hash-object --stdin)
+          config=$(git ls-tree -z HEAD -- lean-toolchain lake-manifest.json lakefile.toml \
+            justfile verify.just .github/workflows/verify.yml | git hash-object --stdin)
+          # A removed or renamed module can leave an orphan .olean on Lean's
+          # search path, so share builds only when the proof paths match.
+          paths=$(git ls-tree -rz --name-only HEAD -- proof | git hash-object --stdin)
+          source=$(git rev-parse HEAD:proof)
+          prefix="lean-ubuntu-24.04-x64-v1-$config-$paths-"
+          {
+            echo "mathlib=mathlib-downloads-ubuntu-24.04-x64-v1-$mathlib"
+            echo "prefix=$prefix"
+            echo "proof=$prefix$source"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore Mathlib's official cache downloads
+        if: ${{ !inputs.full }}
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/mathlib/*.ltar
+          key: ${{ steps.lean-keys.outputs.mathlib }}
+      - name: Restore Lake build artifacts
+        if: ${{ !inputs.full }}
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/build
+            .lake/packages/LeanRV/.lake/build
+            .lake/packages/LeanZKCircuit_Plonky3/.lake/build
+            .lake/packages/Sail/.lake/build
+            .lake/packages/pico-fv/.lake/build
+          key: ${{ steps.lean-keys.outputs.proof }}
+          restore-keys: ${{ steps.lean-keys.outputs.prefix }}
+      # The cache actions save only after this job succeeds.
+      - name: Check the proofs, axioms, statements, and linked machine code
+        run: /usr/bin/time -v just prove
+      - name: Replay declarations through Lean's kernel
+        if: ${{ inputs.full }}
+        run: /usr/bin/time -v just kernel-check 2

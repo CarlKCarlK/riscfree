@@ -18,7 +18,9 @@ naming the executors of the instructions the routine runs with
 those that only another instruction's semantics mentions. Add
 `--expect <axiom>` (repeatable) to fail unless that restricted search reaches
 exactly the listed axioms, so a change that puts a new axiom on the routine's
-path is noticed.
+path is noticed. `--allow <axiom>` (repeatable) instead fails unless that
+search reaches only listed axioms, for checks whose routines need not reach
+all of them.
 
 Give several checks, each with its own `--module`, theorems, and flags, to run
 them in one process. Importing the environment takes most of the running
@@ -51,6 +53,7 @@ structure Check where
   blocked : List Name
   roots : List Name
   expected : List Name
+  allowed : List Name
 
 /-- Constants directly mentioned by a declaration's type and, for definitions,
 theorems, and opaque constants, its value. -/
@@ -185,30 +188,34 @@ def runCheck (env : Environment) (cacheRef : IO.Ref UsesCache) (check : Check) :
         else
           IO.eprintln s!"  FAIL: unexpected {unexpected.toList}, missing {missing}"
           passed := false
+      unless check.allowed.isEmpty do
+        let unexpected := remaining.filter (!check.allowed.contains ·)
+        if unexpected.isEmpty then
+          IO.println s!"  OK: the restricted search reaches only allowed axioms ({remaining.size} of {check.allowed.length})"
+        else
+          IO.eprintln s!"  FAIL: axioms outside the allowed list: {unexpected.toList}"
+          passed := false
   return passed
 
-/-- Sort one check's arguments into theorems, `--block`, `--root`, and `--expect` names. -/
-def splitFlags : List String → List Name → List Name → List Name → List Name →
-    List Name × List Name × List Name × List Name
-  | "--block" :: name :: rest, theorems, blocked, roots, expected =>
-    splitFlags rest theorems (blocked ++ [name.toName]) roots expected
-  | "--root" :: name :: rest, theorems, blocked, roots, expected =>
-    splitFlags rest theorems blocked (roots ++ [name.toName]) expected
-  | "--expect" :: name :: rest, theorems, blocked, roots, expected =>
-    splitFlags rest theorems blocked roots (expected ++ [name.toName])
-  | name :: rest, theorems, blocked, roots, expected =>
-    splitFlags rest (theorems ++ [name.toName]) blocked roots expected
-  | [], theorems, blocked, roots, expected => (theorems, blocked, roots, expected)
+/-- Sort one check's arguments into theorems, `--block`, `--root`, `--expect`, and `--allow` names. -/
+def splitFlags : List String → Check → Check
+  | "--block" :: name :: rest, check => splitFlags rest { check with blocked := check.blocked ++ [name.toName] }
+  | "--root" :: name :: rest, check => splitFlags rest { check with roots := check.roots ++ [name.toName] }
+  | "--expect" :: name :: rest, check =>
+    splitFlags rest { check with expected := check.expected ++ [name.toName] }
+  | "--allow" :: name :: rest, check => splitFlags rest { check with allowed := check.allowed ++ [name.toName] }
+  | name :: rest, check => splitFlags rest { check with theorems := check.theorems ++ [name.toName] }
+  | [], check => check
 
 /-- Split the arguments into checks. Returns `none` for an empty list, for
 arguments before the first `--module`, and for a check without theorems. -/
 partial def parseChecks : List String → Option (List Check)
   | "--module" :: module :: rest =>
     let (own, others) := rest.span (· != "--module")
-    let (theorems, blocked, roots, expected) := splitFlags own [] [] [] []
-    if theorems.isEmpty then none
+    let check := splitFlags own
+      { module := module.toName, theorems := [], blocked := [], roots := [], expected := [], allowed := [] }
+    if check.theorems.isEmpty || !(check.expected.isEmpty || check.allowed.isEmpty) then none
     else
-      let check := { module := module.toName, theorems, blocked, roots, expected }
       if others.isEmpty then some [check]
       else (parseChecks others).map (check :: ·)
   | _ => none
@@ -216,7 +223,7 @@ partial def parseChecks : List String → Option (List Check)
 def main (arguments : List String) : IO UInt32 := do
   let some checks := parseChecks arguments
     | IO.eprintln "usage: AxiomPaths (--module <module> <theorem>... [--block <constant>]... \
-      [--root <constant>]... [--expect <axiom>]...)..."
+      [--root <constant>]... [--expect <axiom>]... | [--allow <axiom>]...)..."
       return 2
   initSearchPath (← findSysroot)
   let imports := checks.toArray.map fun check => ({ module := check.module } : Import)

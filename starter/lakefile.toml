@@ -1,0 +1,20 @@
+name = "riscfree_starter"
+moreLeanArgs = ["--tstack=400000"]
+defaultTargets = ["Riscfree"]
+
+[leanOptions]
+warningAsError = true
+
+# Sail's RISC-V model and Pico FV's per-instruction equivalence theorems.
+# `lake-manifest.json` pins this and every transitive revision.
+[[require]]
+name = "pico-fv"
+git = "https://github.com/NethermindEth/pico-fv"
+rev = "a7f9a0976e245aeef89c3f02c51ae85023207b53"
+
+# `proof/Riscfree/` is the shared RV32 infrastructure. Put each new routine's
+# proofs under `proof/Routines/`, which this library builds automatically.
+[[lean_lib]]
+name = "Riscfree"
+srcDir = "proof"
+globs = ["Riscfree.+", "Routines", "Routines.+"]

@@ -47,7 +47,8 @@ jobs:
               ':(exclude)README.md' ':(exclude)AGENTS.md' \
               ':(exclude)LICENSE-APACHE' ':(exclude)LICENSE-MIT' \
               ':(glob,exclude)docs/**/*.md' ':(glob,exclude)specs/**/*.md' \
-              ':(exclude)research/vec-ffi/README.md' ':(exclude)research/vec-ffi/REPORT.md'; then
+              ':(exclude)research/vec-ffi/README.md' ':(exclude)research/vec-ffi/REPORT.md' \
+              ':(glob,exclude)starter/**/*.md'; then
             echo 'docs-only=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -80,6 +81,12 @@ jobs:
           just emulate
           just emulate swar
           just test-range-insert-exhaustion
+      - name: Check that the starter export is repeatable, then run its QEMU cases
+        run: |
+          just check-starter-export
+          just export-starter "$RUNNER_TEMP/starter"
+          cd "$RUNNER_TEMP/starter"
+          just emulate
 
   proof:
     needs: changes
@@ -155,6 +162,20 @@ jobs:
       - name: Replay declarations through Lean's kernel
         if: ${{ inputs.full }}
         run: /usr/bin/time -v just kernel-check 2
+      # The export reuses riscfree's Lake packages and shared-module artifacts,
+      # copied rather than linked so the saved caches stay riscfree's own.
+      # Lake's traces decide what is reused; the starter's own modules build.
+      - name: Verify the exported starter with riscfree's build artifacts
+        run: |
+          just export-starter "$RUNNER_TEMP/starter"
+          python3 scripts/seed_starter_artifacts.py "$RUNNER_TEMP/starter"
+          cd "$RUNNER_TEMP/starter"
+          /usr/bin/time -v just prove
+      - name: Replay the exported starter through Lean's kernel
+        if: ${{ inputs.full }}
+        run: |
+          cd "$RUNNER_TEMP/starter"
+          /usr/bin/time -v just kernel-check 2
       - name: Record disk usage
         if: always()
         run: |

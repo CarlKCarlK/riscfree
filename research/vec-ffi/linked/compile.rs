@@ -13,8 +13,7 @@ use std::{
 #[path = "../../../build-support/rust_object.rs"]
 mod rust_object;
 
-pub use rust_object::compile;
-use rust_object::{cargo_object, nested_cargo};
+use rust_object::{TARGET, cargo_object, nested_cargo};
 
 /// Compile `<name>.rs` in `linked_directory`, which defines verified RawVec
 /// routines (`raw_vec` for insertion, `raw_vec_remove` for removal, `sorted_map`
@@ -131,4 +130,30 @@ fn shared_algorithm(manifest: &Path) -> PathBuf {
         algorithm.display()
     );
     algorithm
+}
+
+/// Compile one source file to an object, isolated from the caller's
+/// optimization settings and for an ISA without compressed instructions.
+pub fn compile(source: &Path, object: &Path) {
+    let status = Command::new(env::var_os("RUSTC").expect("Cargo sets RUSTC"))
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "lib",
+            "--emit",
+            "obj",
+            "--target",
+            TARGET,
+            "-C",
+            "opt-level=1",
+            "-C",
+            "panic=abort",
+            "-o",
+        ])
+        .arg(object)
+        .arg(source)
+        .status()
+        .unwrap_or_else(|error| panic!("start rustc for {}: {error}", source.display()));
+    assert!(status.success(), "compile {}", source.display());
 }

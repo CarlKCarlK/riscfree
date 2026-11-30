@@ -165,3 +165,18 @@ corrupt-linked:
 
 # The shared cases assert OOM returns and exercise exact-fit and zero capacities.
 test-range-insert-exhaustion: emulate-raw-vec
+
+# Write the standalone starter project to `dir` from committed files (see scripts/export_starter.py).
+export-starter dir:
+    python3 scripts/export_starter.py "{{dir}}"
+
+# Export the starter twice into fresh directories and require identical trees.
+check-starter-export:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    python3 scripts/export_starter.py "$scratch/first"
+    python3 scripts/export_starter.py "$scratch/second"
+    diff -r "$scratch/first" "$scratch/second"
+    echo "check-starter-export: two exports are identical"

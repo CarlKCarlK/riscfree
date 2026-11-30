@@ -1,0 +1,23 @@
+# The Rust functions whose compiled machine code the Lean proofs verify.
+# The QEMU harness and the optional ESP32-C3 firmware build this package into
+# one object (see `build-support/rust_object.rs`) and link it, so both run the
+# bytes that `just prove` checks. Changing this file, `Cargo.lock`, the Rust
+# toolchain, or any source changes the machine code: rerun `just prove`.
+[package]
+name = "routines"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[profile.release]
+# Cargo's release default. `opt-level = "s"` favors size; it can turn a loop
+# that level 3 unrolls back into a loop. Changing it changes the machine code.
+opt-level = 3
+codegen-units = 1
+panic = "abort"
+debug = false

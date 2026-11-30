@@ -70,3 +70,23 @@ they are more specific.
 - **Pin the toolchain; verify the bytes.** Pin compiler versions
   and compilation settings to make machine code reproducible.
   Independently check that the linked machine code matches the proof.
+
+## Starter project
+
+- `just export-starter <dir>` writes the standalone starter project from
+  committed files: the riscfree files listed in
+  `starter/export-allowlist.txt`, copied verbatim, plus everything under
+  `starter/`. Keep starter-only files in `starter/`, and keep shared files
+  generic, so the export needs no edits.
+- A change to an allowlisted file changes the starter too. CI verifies the
+  export in the same run (`proof` and `tests` jobs). Run the
+  `Starter from a fresh clone` workflow before a starter release and after
+  changes to shared infrastructure.
+- Never add a completed riscfree solution (population count, collections,
+  range insertion, RangeSetBlaze) to an exported path; the exporter's
+  deny-list rejects their identifiers and contents.
+- Never approve a starter statement (`approved-statements.txt`) on a
+  person's behalf.
+- Do not push the starter to a public repository, or publish a release,
+  without being asked.
+

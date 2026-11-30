@@ -73,29 +73,3 @@ pub fn nested_cargo() -> Command {
     command.env("RUSTC", env::var_os("RUSTC").expect("Cargo sets RUSTC"));
     command
 }
-
-/// Compile one source file to an object at `opt-level=1`, isolated from the
-/// caller's optimization settings.
-pub fn compile(source: &Path, object: &Path) {
-    let status = Command::new(env::var_os("RUSTC").expect("Cargo sets RUSTC"))
-        .args([
-            "--edition",
-            "2024",
-            "--crate-type",
-            "lib",
-            "--emit",
-            "obj",
-            "--target",
-            TARGET,
-            "-C",
-            "opt-level=1",
-            "-C",
-            "panic=abort",
-            "-o",
-        ])
-        .arg(object)
-        .arg(source)
-        .status()
-        .unwrap_or_else(|error| panic!("start rustc for {}: {error}", source.display()));
-    assert!(status.success(), "compile {}", source.display());
-}

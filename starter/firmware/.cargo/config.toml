@@ -1,0 +1,16 @@
+[build]
+# `esp-hal` requires this target name. The flags below compile this
+# package and its dependencies without compressed instructions (`-c` alone
+# leaves LLVM's `zca` subset enabled), so the harness's calls into the
+# verified routines leave the word-aligned return addresses the proofs
+# assume. The prebuilt `core` library remains compressed, but never calls the
+# routines. `just prove` checks every call site
+# (`scripts/check_call_sites.py`).
+target = "riscv32imc-unknown-none-elf"
+
+[target.riscv32imc-unknown-none-elf]
+runner = "espflash flash --monitor"
+rustflags = [
+  "-C", "target-feature=-c,-zca",
+  "-C", "link-arg=-Tlinkall.x",
+]
