@@ -13,14 +13,28 @@ Windows and macOS should work the same way but is untested so far.
   follow the [post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/)
   so that you can run `docker` without `sudo`.
 - **Windows:** [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
-  with the WSL 2 backend. Run the commands below in your WSL distribution's
-  terminal (for example Ubuntu), not in PowerShell. (Docker Desktop is not the
-  only option on Windows; see [WSL Containers](wsl-containers.md).)
+  with the WSL 2 backend. In Docker Desktop's **Settings → Resources → WSL
+  integration**, turn on integration for your WSL distribution (for example
+  Ubuntu), so that its terminal has the `docker` command. Run the commands
+  below in that distribution's terminal, not in PowerShell. (Docker Desktop is
+  not the only option on Windows; see [WSL Containers](wsl-containers.md).)
 - **macOS:** [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/).
   The image runs natively on Apple Silicon and on Intel Macs.
 
-On Windows and macOS, start Docker Desktop and give it enough resources in
-**Settings → Resources**: at least 12 GB of memory and 30 GB of disk.
+Start Docker Desktop, and make sure containers can use at least 12 GB of
+memory and 30 GB of disk:
+
+- **macOS:** Docker Desktop's **Settings → Resources**.
+- **Windows (WSL 2 backend):** Docker Desktop runs in WSL, so WSL's memory
+  limit applies (by default half of Windows' memory). To raise it, put this in
+  `%UserProfile%\.wslconfig` (create the file if needed):
+
+  ```ini
+  [wsl2]
+  memory=16GB
+  ```
+
+  then run `wsl --shutdown` in PowerShell and start Docker Desktop again.
 
 Check that Docker is running. In a terminal (Linux, macOS, or the WSL
 distribution on Windows):
@@ -75,8 +89,9 @@ Inside the container:
 just verify
 ```
 
-It takes a few minutes and ends with `popcount128 PASS`. Then see the
-[README](../README.md) for what to try next.
+It takes a few minutes. It succeeded if it ends without an `error:` line and
+returns to the prompt (`echo $?` then prints `0`); its last lines include
+`popcount128 PASS`. Then see the [README](../README.md) for what to try next.
 
 ## Exit, resume, and update
 
@@ -86,9 +101,12 @@ It takes a few minutes and ends with `popcount128 PASS`. Then see the
   on the host. It starts at once; nothing is copied again.
 - **Files you create** in the container belong to you on the host, because
   `--user "$(id -u):$(id -g)"` runs the container as your own user.
-- **Update** to a newer image, on the host:
+- **Update** the checkout and the image together, so that they match (see
+  [Keeping the checkout and image in step](updating.md)). On the host, in the
+  `riscfree-starter` folder:
 
   ```bash
+  git pull
   docker pull ghcr.io/carlkcarlk/riscfree-starter:dev
   rm -rf .lake   # so the next start copies the new compiled libraries
   ```

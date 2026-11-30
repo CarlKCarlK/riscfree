@@ -22,8 +22,8 @@ no Git or Docker on your computer. Status: untested so far.
 1. To keep your work, first make your own copy of the repository with
    GitHub's **Use this template** button, and use your copy below.
 2. On the repository's page, choose **Code → Codespaces → Create codespace
-   on main** (or follow the **Open in GitHub Codespaces** link in the
-   [README](../README.md)). If asked, choose the 4-core machine.
+   on main**, or use the **Open in GitHub Codespaces** button in the
+   [README](../README.md). If asked, choose the 4-core machine.
 3. Wait for the codespace to open in the browser: it downloads the starter's
    image and copies about 8 GB of compiled Lean libraries, which takes several
    minutes the first time.
@@ -34,7 +34,9 @@ no Git or Docker on your computer. Status: untested so far.
    just verify
    ```
 
-   It takes a few minutes and ends with `popcount128 PASS`.
+   It takes a few minutes. It succeeded if it ends without an `error:` line
+   and returns to the prompt (`echo $?` then prints `0`); its last lines
+   include `popcount128 PASS`.
 
 ## Stop, resume, and clean up
 

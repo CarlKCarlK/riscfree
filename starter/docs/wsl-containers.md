@@ -51,7 +51,8 @@ PowerShell:
 wslc settings
 ```
 
-This opens (and creates) `%LOCALAPPDATA%\wslc\settings.yaml`. For example, to
+This creates `%LOCALAPPDATA%\wslc\settings.yaml` and opens it; Windows may
+first ask which program to open it with (Notepad is fine). For example, to
 store images on drive D and allow 16 GB of memory:
 
 ```yaml
@@ -60,11 +61,16 @@ session:
   memorySize: 16GB
 ```
 
-Processors default to all of them. Save the file, then apply the settings:
+Processors default to all of them. Save the file. If a WSL Containers
+session is already running, apply the settings by ending it:
 
 ```powershell
 wslc system session terminate
 ```
+
+On a fresh installation there is no session yet, so this reports
+`WSLC_E_SESSION_NOT_FOUND`; that is fine, and the settings apply when the
+first session starts.
 
 ## 3. Get the starter
 
@@ -78,28 +84,39 @@ git clone https://github.com/CarlKCarlK/riscfree-starter.git
 Keeping the clone in the WSL file system (`~`) rather than under `/mnt/c`
 makes the Linux tools much faster.
 
-## 4. Start the container
+## 4. Try a small container first
 
-PowerShell, mounting the clone from step 3 (replace `<you>` with your WSL
-user name; `wsl whoami` prints it):
+Before downloading the starter's 4 GB image, check that containers run and can
+see your clone, with Ubuntu's small image (about 30 MB). PowerShell (replace
+`<you>` with your WSL user name; `wsl whoami` prints it):
+
+```powershell
+wslc run --rm -v \\wsl.localhost\Ubuntu\home\<you>\riscfree-starter:/workspace ubuntu:24.04 ls /workspace
+```
+
+It should list the clone's files (`README.md`, `justfile`, and so on). If the
+mount fails, Microsoft documents `--mount` rather than `-v`; try
+`--mount type=bind,source=\\wsl.localhost\Ubuntu\home\<you>\riscfree-starter,target=/workspace`
+instead, and use whichever works in the next step. As a last resort, clone
+into a Windows folder (for example `C:\src\riscfree-starter`, with Git for
+Windows) and mount that, which is slower.
+
+## 5. Start the starter's container
+
+PowerShell, with the mount that worked in step 4:
 
 ```powershell
 wslc run --rm -it -v \\wsl.localhost\Ubuntu\home\<you>\riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:dev
 ```
 
 The first time, this downloads the image (about 4 GB) and copies the compiled
-Lean libraries (about 8 GB) into the clone's `.lake` folder. Untested: if the
-mount fails, Microsoft documents `--mount` rather than `-v`; try
-`--mount type=bind,source=\\wsl.localhost\Ubuntu\home\<you>\riscfree-starter,target=/workspace`
-instead. As a last resort, clone into a Windows folder (for example
-`C:\src\riscfree-starter`, with Git for Windows) and mount that, which is
-slower.
+Lean libraries (about 8 GB) into the clone's `.lake` folder.
 
 You are inside the container when the prompt changes to
 `(riscfree-starter) /workspace$`. `/workspace` is your clone: the container
 sees and changes the same files.
 
-## 5. Verify
+## 6. Verify
 
 Container:
 
@@ -107,7 +124,9 @@ Container:
 just verify
 ```
 
-It takes a few minutes and ends with `popcount128 PASS`.
+It takes a few minutes. It succeeded if it ends without an `error:` line and
+returns to the prompt (`echo $?` then prints `0`); its last lines include
+`popcount128 PASS`.
 
 ## Exit, resume, and update
 
@@ -115,14 +134,21 @@ It takes a few minutes and ends with `popcount128 PASS`.
   the clone.
 - **Resume** later by running the same `wslc run` command in PowerShell.
   Nothing is copied again.
-- **Update** to a newer image (untested). PowerShell:
+- **Update** the checkout and the image together (untested), so that they
+  match (see [Keeping the checkout and image in step](updating.md)). WSL
+  Ubuntu:
+
+  ```bash
+  cd ~/riscfree-starter && git pull && rm -rf .lake
+  ```
+
+  PowerShell:
 
   ```powershell
   wslc pull ghcr.io/carlkcarlk/riscfree-starter:dev
   ```
 
-  Then, in WSL Ubuntu, `rm -rf ~/riscfree-starter/.lake` so the next start
-  copies the new compiled libraries, and start the container as before.
+  Then start the container as before; it copies the new compiled libraries.
   `wslc image list` shows downloaded images, and `wslc image prune` removes
   unused ones.
 

@@ -16,8 +16,9 @@ on:
   push:
     tags: ["v*"]
     branches: [main, "release/**"]
-    # Documentation alone does not change the image.
-    paths-ignore: ["**.md", "docs/**", "LICENSE-*"]
+    # Documentation alone does not change the image, and neither does the
+    # export record, which every export rewrites.
+    paths-ignore: ["**.md", "docs/**", "LICENSE-*", "infrastructure/RISCFREE_EXPORT.toml"]
   workflow_dispatch:
 
 permissions:

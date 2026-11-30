@@ -34,13 +34,17 @@ there is nothing to compile; your files stay in a normal Git checkout.
 | [WSL Containers](docs/wsl-containers.md) | Windows with WSL 3, Git | experimental |
 | [Native installation](docs/native-install.md) | Linux (or WSL 2), about 30 minutes of building | tested on Ubuntu and WSL 2 |
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CarlKCarlK/riscfree-starter)
+
 Every way ends the same: a terminal in which you run
 
 ```bash
 just verify
 ```
 
-which takes a few minutes and ends with `popcount128 PASS`.
+It takes a few minutes, and succeeds when it finishes without an `error:`
+line (its exit status is 0); its last lines include `popcount128 PASS`. To
+update later, see [docs/updating.md](docs/updating.md).
 
 If you already use Docker, this is all you need:
 
