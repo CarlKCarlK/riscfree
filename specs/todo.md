@@ -53,6 +53,13 @@ Improve reusable proof infrastructure only as needed by the approved work.
 
 ## Starter project
 
+- [ ] Low priority: keep `just kernel-check`'s parallel timing messages from
+  interleaving. With several replays finishing together, GNU `time` lines
+  can mix character by character in the log (for example
+  "rreeppllaayyeedd ..."), so counting `replayed` lines undercounts. The pass
+  or fail result is unaffected: `xargs` exits nonzero if any replay fails.
+  For example, have each job write its line to its own file, or prefix and
+  flush whole lines.
 - [ ] Bring the existing population-count proofs up to the newer standards,
   separately from the starter's infrastructure refactoring. Compile both
   routines directly from Rust instead of the hand-copied `src/popcount.S` and

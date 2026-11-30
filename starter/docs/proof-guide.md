@@ -105,8 +105,8 @@ per execution path.
 
 ## Compiler settings
 
-`routines/Cargo.toml` compiles at Cargo's release default, `opt-level = 3`.
-Smaller levels (`"s"`, `"z"`) can produce shorter code with loops that level 3
-unrolls, and `"z"` can move code into outlined helper functions reached by
-tail calls. Each setting is a different program with a different proof. Choose
-it before the statement is approved.
+`routines/Cargo.toml` compiles at `opt-level = "s"`, which optimizes for size.
+Cargo's release default, `opt-level = 3`, can unroll loops into much longer
+straight-line code, and `"z"` can move code into outlined helper functions
+reached by tail calls. Each setting is a different program with a different
+proof. Choose it before the statement is approved.
