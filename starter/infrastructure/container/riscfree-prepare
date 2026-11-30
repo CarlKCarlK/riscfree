@@ -15,11 +15,19 @@ if [ ! -w "${HOME:-/}" ]; then
 fi
 
 if [ -f lakefile.toml ] && [ -f infrastructure/RISCFREE_EXPORT.toml ] && [ ! -e .lake ]; then
-    echo "riscfree-prepare: copying the prebuilt Lean build into .lake (about 8 GB, once)" >&2
+    echo "riscfree-prepare: copying the prebuilt Lean build into .lake (about 8 GB, once;" \
+        "several minutes on a slow mount)" >&2
     # A copy interrupted earlier leaves .lake.partial; start it over.
     rm -rf .lake.partial
-    # As an ordinary user, `cp -a` keeps timestamps but makes the copy ours.
-    cp -a "$prebuilt/lake" .lake.partial
+    # A plain copy: it preserves no timestamps, owner, or permissions, which some
+    # mounts refuse to set (WSL Containers' mounts of WSL paths refuse
+    # timestamps). Lake does not need them: it decides what to rebuild from
+    # content hashes. The files belong to the current user.
+    if ! cp -R "$prebuilt/lake" .lake.partial; then
+        echo "riscfree-prepare: copying into .lake.partial failed (see the messages above);" \
+            "the next start removes it and tries again" >&2
+        exit 1
+    fi
     mv .lake.partial .lake
 fi
 exec "$@"
