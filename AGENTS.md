@@ -91,8 +91,10 @@ they are more specific.
   `ghcr.io/carlkcarlk/riscfree-starter:<tag>` reference whose tag is not the
   starter's version.
 - Release procedure for the starter and its container image:
-  1. Bump `version` in `starter/lakefile.toml` and every image reference in
-     `starter/` to match; commit, and let riscfree's CI pass.
+  1. Bump `version` in `starter/lakefile.toml`, and change every image
+     reference in `starter/` (`:dev` during development) to that version;
+     commit, and let riscfree's CI pass. Each push to riscfree-starter `main`
+     publishes a `:dev` image; a release tag refuses `:dev` references.
   2. `just export-starter <clone of riscfree-starter>`, commit there as
      "Starter <version> exported from riscfree <commit>", and push `main`.
   3. In riscfree-starter, run the `Container image` workflow manually; it

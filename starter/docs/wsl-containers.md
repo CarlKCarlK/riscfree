@@ -30,7 +30,7 @@ Clone the repository in your WSL distribution (for example in `~`, not under
 `/mnt/c`), then run the container from PowerShell, mounting the clone:
 
 ```powershell
-wslc run --rm -it -v \\wsl.localhost\Ubuntu\home\<you>\riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.0
+wslc run --rm -it -v \\wsl.localhost\Ubuntu\home\<you>\riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:dev
 just verify   # inside the container
 ```
 

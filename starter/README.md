@@ -43,7 +43,7 @@ Then run `just verify` in the terminal.
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" \
-    ghcr.io/carlkcarlk/riscfree-starter:0.1.0
+    ghcr.io/carlkcarlk/riscfree-starter:dev
 just verify   # inside the container
 ```
 
