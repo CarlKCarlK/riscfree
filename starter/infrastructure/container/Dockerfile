@@ -18,10 +18,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates build-essential \
         python3 binutils time qemu-system-misc \
     && rm -rf /var/lib/apt/lists/*
-# The toolchains live under /opt, owned by root and readable by every user, so
-# the container can run as any user ID (`docker run --user`, or the ID that Dev
-# Containers chooses) without changing them. Cargo keeps its per-user state in
-# $HOME/.cargo, which `riscfree-prepare` makes sure is writable.
+# The toolchains live under /opt, so the container can run as any user ID
+# (`docker run --user`, or the ID that Dev Containers chooses). elan and rustup
+# write their settings files even when only running a toolchain, so their
+# directories are writable by every user; the container has a single user, so
+# this grants nothing beyond it. Cargo keeps its per-user state in $HOME/.cargo,
+# which `riscfree-prepare` makes sure is writable.
 ENV RUSTUP_HOME=/opt/rustup ELAN_HOME=/opt/elan PATH=/opt/cargo/bin:/opt/elan/bin:$PATH
 WORKDIR /opt/riscfree-starter/build
 COPY rust-toolchain.toml lean-toolchain ./
@@ -32,7 +34,8 @@ RUN export CARGO_HOME=/opt/cargo \
     && cargo install just --locked --version 1.58.0 \
     && elan toolchain install "$(cat lean-toolchain)" \
     && rm -rf /opt/cargo/registry /opt/cargo/git \
-    && chmod -R a+rX /opt
+    && elan show && rustup show \
+    && chmod -R a+rX /opt && chmod -R a+rwX /opt/elan /opt/rustup
 
 # The shared infrastructure first: Mathlib's official cache, then the Sail
 # model, Pico FV, and `proof/Riscfree/`, from only the files they depend on, so

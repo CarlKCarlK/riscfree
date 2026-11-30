@@ -29,6 +29,26 @@ env:
   IMAGE: ghcr.io/carlkcarlk/riscfree-starter
 
 jobs:
+  # A few minutes: the toolchain stage alone, run as another user ID and as
+  # the default user, so a broken toolchain shows up before the long build.
+  smoke:
+    name: Toolchains run as any user
+    if: github.repository == 'CarlKCarlK/riscfree-starter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build the toolchain stage
+        run: docker build --target tools -f infrastructure/container/Dockerfile -t tools:smoke .
+      - name: Run the toolchains as uid 4321 and as the default user
+        run: |
+          for user in 4321:4321 1000:1000; do
+            docker run --rm --user "$user" -e HOME=/tmp/home -w /opt/riscfree-starter/build tools:smoke \
+              sh -c 'mkdir -p "$HOME" && lean --version && lake --version && cargo --version && rustc --version && just --version'
+          done
+
   build:
     name: Build and test the image (${{ matrix.arch }})
     if: github.repository == 'CarlKCarlK/riscfree-starter'
