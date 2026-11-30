@@ -3,16 +3,8 @@
 Prove that the machine code the Rust compiler produces meets a
 specification, using Lean and the Sail RISC-V model.
 
-You write a Rust function and an English specification. With a coding agent,
-you write a Lean statement of the specification, have a person review it, and
-prove it about the exact linked bytes of the compiled function. `just verify`
-checks the proof, the axioms it uses, the reviewed statement, and that the
-executable contains exactly the verified bytes, and then runs the function
-under QEMU.
-
-The included example verifies `add_wrapping_u32`, which returns
-`left + right` modulo 2³². A good first exercise is a 128-bit population
-count:
+The starter holds one Rust function, `popcount128`, which counts the one bits
+in four 32-bit words:
 
 ```rust
 #[unsafe(no_mangle)]
@@ -25,14 +17,22 @@ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
 }
 ```
 
+It is not verified yet. With a coding agent, you write a Lean statement of
+its specification, review and approve that statement, and prove it about the
+exact linked bytes of the compiled function. The rest of the repository
+builds, runs, and checks that work.
+
+You work in `routines/` (Rust and test cases) and `proof/Routines/` (Lean).
 Coding agents should start with [`AGENTS.md`](AGENTS.md). People should also
-read [`docs/proof-guide.md`](docs/proof-guide.md).
+read [`docs/proof-guide.md`](docs/proof-guide.md). You should not need to
+open `infrastructure/`.
 
 ## Set up
 
-On x86-64 Ubuntu, or Ubuntu under WSL 2, install the build tools, Rust, and
-Lean. The pinned versions come from `rust-toolchain.toml` (Rust 1.100.0 with
-the RV32 targets and `llvm-tools`) and `lean-toolchain` (Lean 4.28.0-rc1).
+On Ubuntu (either native or under Windows Subsystem for Linux 2), install the
+following prerequisites. They have been tested on x86-64. The pinned
+versions come from `rust-toolchain.toml` (Rust 1.100.0 with the RV32 targets
+and `llvm-tools`) and `lean-toolchain` (Lean 4.28.0-rc1).
 
 ```bash
 sudo apt-get update
@@ -44,46 +44,52 @@ rustup toolchain install --profile minimal --no-self-update
 cargo install just --locked --version 1.58.0
 ```
 
-Allow 16 GB of RAM and 16 GiB of free disk space. The first `just prove`
+Then build and check the infrastructure:
+
+```bash
+just setup
+```
+
+Allow 16 GB of RAM and 16 GiB of free disk space. The first `just setup`
 downloads Mathlib's precompiled cache and builds the Sail model, Pico FV, and
-the shared RV32 proofs, which takes tens of minutes; later runs take a few
-minutes.
+the shared RV32 proofs, which takes tens of minutes; later commands take a
+few minutes. It ends by listing the routines that are not verified yet:
+
+```text
+setup: the proof infrastructure builds and passes its checks.
+setup: not verified yet: popcount128. `just prove` fails until each has an approved statement and a proof.
+```
+
+## Three kinds of success
+
+| Command | What passing means |
+| --- | --- |
+| `just setup` | The tools, the proof infrastructure, and the QEMU executable build and pass their own checks. No routine is verified. |
+| `just emulate` | The test cases pass under QEMU. Tests are evidence, not a proof. |
+| `just prove` | Every routine is verified: each has an approved statement, a proof of it about the linked bytes, and a nonvacuity proof, and every check passes. |
+
+Until `popcount128` is proved, `just prove` and `just verify` fail, and so
+does the proof step of the repository's CI.
 
 ## Commands
 
 ```bash
-just verify          # everything CI checks: just prove, then just emulate
-just prove           # proofs, axioms, approved statements, linked bytes of both harnesses
-just emulate         # run the test cases under QEMU
-just kernel-check 2  # replay every proof through Lean's kernel, two workers
-just disasm SYMBOL   # a routine's linked words and disassembly
-just draft-table SYMBOL          # draft a routine's Lean instruction table
-just statement NAME              # print a statement for review
-just approve-statement NAME      # reviewers only: approve a statement
-just run-esp32       # optional: flash the ESP32-C3 firmware and show its results
+just setup                    # build and check the infrastructure; verifies no routine
+just emulate                  # run the test cases under QEMU
+just disasm popcount128       # a routine's linked words and disassembly
+just draft-table popcount128  # draft a routine's Lean instruction table
+just statement NAME           # print a statement for review
+just approve-statement NAME   # reviewers only: approve a statement
+just prove                    # verify every routine
+just verify                   # everything CI checks: just prove, then just emulate
+just kernel-check 2           # replay every proof through Lean's kernel, two workers
 ```
-
-## Optional ESP32-C3 hardware
-
-QEMU is enough for every exercise. To also run the routines on an ESP32-C3
-board, install `espflash` (`cargo install espflash --locked --version 4.5.0`),
-connect the board, and run `just run-esp32`. Each case prints a line, then
-`PASS`.
-
-The firmware links the same `routines` object as the QEMU harness, and
-`just prove` checks its bytes too. `esp-hal` requires the
-`riscv32imc-unknown-none-elf` target, which allows compressed instructions,
-but the firmware's own code is compiled without them, so each call of a
-verified routine leaves the word-aligned return address the theorems
-assume. `scripts/check_call_sites.py` checks every call site in the linked
-firmware, and rejects any routine whose address is taken, because an
-indirect call cannot be checked statically.
 
 ## How it works
 
 - `routines/` is an ordinary `no_std` Cargo crate. The QEMU harness's build
-  script compiles it straight to an object for `riscv32im` (no compressed
-  instructions, as the pinned Sail model requires) and links it.
+  script compiles it straight to an object for `riscv32im`, with no
+  compressed instructions, as the pinned Sail model requires, and links it.
 - Each routine's proof starts from its instruction table, which
   `decode_table` checks against Sail's decoder in Lean's kernel. `just prove`
   checks that the table's words are exactly the linked bytes and that every
@@ -103,16 +109,28 @@ not as part of the proof.
 
 ## Layout
 
+Where you work:
+
 | Path | Contents |
 | --- | --- |
-| `routines/` | the Rust functions under verification |
-| `cases/` | test cases shared by the QEMU harness and the firmware |
-| `emulator/` | the QEMU harness |
-| `proof/Routines/` | each routine's table, statement, proof, and nonvacuity |
-| `proof/Routines.lean` | the registry of verified routines |
+| `routines/src/lib.rs` | the Rust functions to verify |
+| `routines/cases.rs`, `routines/cases/` | their test cases, which `just emulate` runs |
+| `proof/Routines/` | each routine's table, statement, proof, and nonvacuity, and the approved statements |
+| `proof/Routines.lean` | the registry of verified routines, empty at first |
+| `docs/` | the proof guide |
+
+What supports it:
+
+| Path | Contents |
+| --- | --- |
 | `proof/Riscfree/` | the shared RV32 proof infrastructure |
-| `scripts/` | the checks |
-| `RISCFREE_EXPORT.toml` | the riscfree commit this starter was exported from |
+| `infrastructure/` | the QEMU harness, the compilation helper, the checks, and `RISCFREE_EXPORT.toml` |
+| `justfile` | the commands |
+| `lakefile.toml`, `lake-manifest.json`, `lean-toolchain`, `rust-toolchain.toml` | the pinned Lean project and toolchains |
+
+The starter's version is in `lakefile.toml`.
+`infrastructure/RISCFREE_EXPORT.toml` records the version and commit of
+riscfree it was exported from.
 
 ## Credits
 

@@ -24,7 +24,7 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     starter = Path(sys.argv[1]).resolve()
-    if not (starter / "RISCFREE_EXPORT.toml").is_file():
+    if not (starter / "infrastructure" / "RISCFREE_EXPORT.toml").is_file():
         sys.exit(f"{starter} holds no starter export")
     source_lake = ROOT / ".lake"
     target_lake = starter / ".lake"

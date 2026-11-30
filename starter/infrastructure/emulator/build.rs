@@ -7,8 +7,19 @@ use std::{
 mod rust_object;
 
 fn main() {
-    // Compile the verified routines exactly as the QEMU harness does, and link them.
-    let routines = Path::new("../routines");
+    assert_eq!(
+        env::var("TARGET").expect("Cargo sets TARGET"),
+        rust_object::TARGET,
+        "the QEMU harness must not contain compressed instructions"
+    );
+    let manifest_directory =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    println!("cargo:rustc-link-search={}", manifest_directory.display());
+    println!("cargo:rustc-link-arg=-Tlink.x");
+    println!("cargo:rerun-if-changed=link.x");
+
+    // Compile the verified routines to one object and link it.
+    let routines = Path::new("../../routines");
     for input in ["Cargo.toml", "Cargo.lock", "src"] {
         println!("cargo:rerun-if-changed={}", routines.join(input).display());
     }

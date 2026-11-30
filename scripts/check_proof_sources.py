@@ -2,12 +2,15 @@
 
 Usage: python3 scripts/check_proof_sources.py [--dependency-modules]
 
+Run it from the project root.
+
 `--dependency-modules` prints those dependency modules instead, one per line,
 for the kernel replay.
 
 Scans every `.lean` file under `proof/`, every module of each mathematical
-dependency listed in `scripts/scanned-dependencies.txt` that those files import
-directly or transitively, and `lakefile.toml`, with comments and string
+dependency listed in `scanned-dependencies.txt` (next to this script) that
+those files import directly or transitively, and `lakefile.toml`, with
+comments and string
 literals removed, so prose may still mention a forbidden name. Each line of
 that optional file names a Lake package and its module prefix. Without the
 file, no dependency is scanned. When the file lists a package, the scan fails
@@ -22,10 +25,14 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# The project root is the working directory, where `just` runs its recipes.
+# This script lives at `scripts/` in riscfree but at `infrastructure/scripts/`
+# in the starter, so its own location does not identify the root.
+ROOT = Path.cwd()
 PROOF_DIRECTORY = "proof"
-# The mathematical dependencies whose sources are scanned and kernel-replayed.
-SCANNED_DEPENDENCIES = ROOT / "scripts" / "scanned-dependencies.txt"
+# The mathematical dependencies whose sources are scanned and kernel-replayed,
+# listed next to this script.
+SCANNED_DEPENDENCIES = Path(__file__).resolve().parent / "scanned-dependencies.txt"
 
 FORBIDDEN = [
     (r"\bsorry\b", "`sorry` leaves a goal unproved"),
@@ -138,7 +145,12 @@ def imported_dependency_modules(files: list[Path], directory: Path, prefix: str)
 
 
 def main() -> int:
+    # Run from anywhere else, the scan would find no proofs and pass vacuously.
+    if not (ROOT / "lakefile.toml").is_file():
+        raise SystemExit(f"proof source check: run from the project root; {ROOT} has no lakefile.toml")
     own_files = sorted((ROOT / PROOF_DIRECTORY).rglob("*.lean"))
+    if not own_files:
+        raise SystemExit(f"proof source check: no Lean files under {ROOT / PROOF_DIRECTORY}")
     dependencies = [(directory, imported_dependency_modules(own_files, directory, prefix))
                     for directory, prefix in scanned_dependencies()]
     modules = [module for _, found in dependencies for module in found]

@@ -7,8 +7,10 @@ The export combines three sources:
 * the riscfree files listed in `starter/export-allowlist.txt`, copied verbatim;
 * every file under `starter/` except the allowlist, with that prefix removed;
 * generated files: `lake-manifest.json` (riscfree's, with the packages that
-  only riscfree requires removed) and `RISCFREE_EXPORT.toml`, which records
-  the riscfree commit and the SHA-256 of every exported file.
+  only riscfree requires removed) and `infrastructure/RISCFREE_EXPORT.toml`,
+  which records the starter's version (from `starter/lakefile.toml`),
+  riscfree's version (from riscfree's `lakefile.toml`), the riscfree commit,
+  and the SHA-256 of every exported file.
 
 File contents come from Git's `HEAD`, never from the working tree, so build
 artifacts, ignored files, and uncommitted edits cannot leak into an export.
@@ -19,7 +21,8 @@ developing the starter.
 
 Replacing an output directory never deletes anything the export did not
 write. An existing directory must be empty or hold a previous export. Then
-only the files that the previous `RISCFREE_EXPORT.toml` lists are removed,
+only the files that the previous `RISCFREE_EXPORT.toml` lists are removed
+(earlier exports kept it at the root rather than under `infrastructure/`),
 and only if each still has its recorded contents. A `.git` directory and
 every other file are left alone. The export refuses if a Git repository in
 the output directory has uncommitted changes, if a listed file was edited,
@@ -30,8 +33,9 @@ order, only the executable bit is kept, and nothing records a time.
 
 Before writing, the export rejects content that must not reach the starter:
 the completed riscfree solutions (population count, collections, range
-insertion, RangeSetBlaze), private paths and e-mail addresses, imports of
-modules the export lacks, and unexpectedly large files.
+insertion, RangeSetBlaze), the CI fixture's routine (`starter-fixture/`),
+private paths and e-mail addresses, imports of modules the export lacks, and
+unexpectedly large files.
 """
 
 import hashlib
@@ -45,7 +49,10 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parent.parent
 OVERLAY = "starter"
 ALLOWLIST = f"{OVERLAY}/export-allowlist.txt"
-MARKER = "RISCFREE_EXPORT.toml"
+MARKER = "infrastructure/RISCFREE_EXPORT.toml"
+# Where earlier exports wrote the marker. Replacing such an export reads its
+# file list from there, and removes that marker too.
+LEGACY_MARKERS = ("RISCFREE_EXPORT.toml",)
 # Packages that the riscfree lakefile requires and the starter does not.
 DROPPED_PACKAGES = {"range-set-blaze-vibe-validation"}
 STARTER_PACKAGE = "riscfree_starter"
@@ -60,6 +67,9 @@ SOLUTION_PATTERNS = [
     r"RawVec", r"raw_vec", r"SortedMap", r"sorted_map", r"RangeInsert", r"range_insert",
     r"RangeSetBlaze", r"range-set-blaze", r"vec-ffi",
 ]
+# The CI fixture's routine (`starter-fixture/`), which must never reach the
+# starter: the starter has exactly one routine, and it is unproved.
+FIXTURE_PATTERNS = [r"add_wrapping", r"AddWrapping", r"addWrapping"]
 # Riscfree files whose contents must never appear in an export, by hash.
 SOLUTION_FILES = [
     "proof/Popcount.lean", "proof/PopcountSpec.lean", "proof/PopcountSwar.lean",
@@ -89,7 +99,7 @@ def main() -> int:
     try:
         files, commit, dirty = collect(allow_dirty)
         check_contents(files)
-        files[MARKER] = (marker(commit, dirty, files), False)
+        files[MARKER] = (marker(versions(allow_dirty), commit, dirty, files), False)
         write(output, files)
     except ExportError as error:
         print(f"export-starter: {error}", file=sys.stderr)
@@ -126,7 +136,7 @@ def collect(allow_dirty: bool) -> tuple[dict[str, tuple[bytes, bool]], str, bool
     def add(exported: str, source: str) -> None:
         if exported in sources:
             raise ExportError(f"{exported} would be exported from both {sources[exported]} and {source}")
-        if exported in (MARKER, "lake-manifest.json"):
+        if exported in (MARKER, *LEGACY_MARKERS, "lake-manifest.json"):
             raise ExportError(f"{source} would replace the generated {exported}")
         sources[exported] = source
 
@@ -201,6 +211,21 @@ def manifest(allow_dirty: bool) -> bytes:
     return (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode()
 
 
+def versions(allow_dirty: bool) -> tuple[str, str]:
+    """The starter's version and riscfree's, from their Lake configurations."""
+    found = []
+    for path in [f"{OVERLAY}/lakefile.toml", "lakefile.toml"]:
+        text = (ROOT / path).read_text() if allow_dirty else git("show", f"HEAD:{path}")
+        # The package's own `version` precedes the first table, such as
+        # `[leanOptions]`. (No TOML parser: Python 3.10 lacks `tomllib`.)
+        top = re.split(r"^\[", text, maxsplit=1, flags=re.MULTILINE)[0]
+        versions = re.findall(r'^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$', top, flags=re.MULTILINE)
+        if len(versions) != 1:
+            raise ExportError(f"{path} needs one top-level `version = \"MAJOR.MINOR.PATCH\"` line")
+        found.append(versions[0])
+    return found[0], found[1]
+
+
 def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
     solution_hashes = {}
     for path in SOLUTION_FILES:
@@ -226,6 +251,9 @@ def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
             for pattern in SOLUTION_PATTERNS:
                 if re.search(pattern, line):
                     problems.append(f"{path}:{number}: names riscfree's solution ({pattern})")
+            for pattern in FIXTURE_PATTERNS:
+                if re.search(pattern, line):
+                    problems.append(f"{path}:{number}: names the CI fixture's routine ({pattern})")
             for pattern, reason in PRIVATE_PATTERNS:
                 if re.search(pattern, line) and not path.startswith("LICENSE-"):
                     problems.append(f"{path}:{number}: contains {reason}")
@@ -239,10 +267,14 @@ def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
         raise ExportError("rejected content:\n  " + "\n  ".join(problems))
 
 
-def marker(commit: str, dirty: bool, files: dict[str, tuple[bytes, bool]]) -> bytes:
+def marker(versions: tuple[str, str], commit: str, dirty: bool,
+           files: dict[str, tuple[bytes, bool]]) -> bytes:
+    version, riscfree_version = versions
     lines = [
         "# Written by riscfree's `just export-starter`. Do not edit: the next export",
         "# uses this list to replace exactly the files it wrote.",
+        f'version = "{version}"',
+        f'riscfree_version = "{riscfree_version}"',
         f'commit = "{commit}"',
         f"dirty = {'true' if dirty else 'false'}",
         "",
@@ -253,17 +285,17 @@ def marker(commit: str, dirty: bool, files: dict[str, tuple[bytes, bool]]) -> by
     return ("\n".join(lines) + "\n").encode()
 
 
-def previous_files(output: Path) -> dict[str, str]:
+def previous_files(output: Path, marker_path: str) -> dict[str, str]:
     """The files and hashes that the previous export in `output` recorded."""
     recorded = {}
     in_files = False
-    for line in (output / MARKER).read_text(encoding="utf-8").splitlines():
+    for line in (output / marker_path).read_text(encoding="utf-8").splitlines():
         if line == "[files]":
             in_files = True
         elif in_files and line:
             match = re.fullmatch(r'"([^"]+)" = "([0-9a-f]{64})"', line)
             if not match:
-                raise ExportError(f"{output / MARKER}: malformed line {line!r}")
+                raise ExportError(f"{output / marker_path}: malformed line {line!r}")
             recorded[match.group(1)] = match.group(2)
     return recorded
 
@@ -281,9 +313,12 @@ def write(output: Path, files: dict[str, tuple[bytes, bool]]) -> None:
             if status.returncode != 0 or status.stdout.strip():
                 raise ExportError(f"{output} is a Git repository with uncommitted changes (or Git failed); "
                                   "commit or stash them first")
-        if (output / MARKER).is_file():
-            previous = previous_files(output)
-            previous[MARKER] = ""  # Replaced unconditionally; it is ours.
+        markers = [path for path in (MARKER, *LEGACY_MARKERS) if (output / path).is_file()]
+        if len(markers) > 1:
+            raise ExportError(f"{output} holds more than one export marker: {', '.join(markers)}")
+        if markers:
+            previous = previous_files(output, markers[0])
+            previous[markers[0]] = ""  # Replaced or removed unconditionally; it is ours.
         elif any(entry.name != ".git" for entry in output.iterdir()):
             raise ExportError(f"{output} is not empty and holds no previous export")
     # Check everything before changing anything.

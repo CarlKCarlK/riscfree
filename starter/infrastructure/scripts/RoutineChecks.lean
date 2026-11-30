@@ -3,12 +3,16 @@ import Routines
 /-!
 # Routine checks
 
-`just prove` runs these after `lake build` and after building the
-executables. Sail's `LeanRV32D` declares a top-level `main`, so this file
+`just prove` runs these after `lake build` and after building the QEMU
+executable. Sail's `LeanRV32D` declares a top-level `main`, so this file
 cannot be run with `lean --run`; `just prove` appends an `#eval` of
 `RoutineChecks.run` and passes the result to Lean on standard input. A failed
 check throws, so Lean exits with an error. No proof imports this file, so
 editing it rebuilds no proof.
+
+`just setup` evaluates `RoutineChecks.setup` instead, which checks only the
+infrastructure and lists the exported functions that are not yet proved. It
+never reports a routine as verified.
 
 For every routine in `Routines.registry`, the checks require that
 
@@ -19,17 +23,18 @@ For every routine in `Routines.registry`, the checks require that
    the instruction table, `MachineMode`, and `CodeImage`), still has the
    digest that a reviewer approved in `proof/Routines/approved-statements.txt`;
 3. each nonvacuity theorem exists and uses the correctness theorem;
-4. the `routines` object exports exactly the registered functions (plus any
-   listed in `Routines.unverified`);
-5. each executable holds the routine's exact bytes, every control transfer
-   resolves as `Riscfree.Linked` requires, and the QEMU executable has no
-   compressed instructions;
-6. a copy of each executable with one bit of the routine flipped, and a copy
+4. the `routines` object exports exactly the registered functions, and the
+   registry is not empty, so `just prove` never passes without verifying a
+   routine;
+5. the QEMU executable holds the routine's exact bytes, every control
+   transfer resolves as `Riscfree.Linked` requires, and the executable has
+   no compressed instructions, so every call leaves the word-aligned return
+   address that the statements assume;
+6. a copy of the executable with one bit of the routine flipped, and a copy
    with the compressed-instruction flag set, are rejected for that reason.
 
 It also runs self-tests showing that unsupported control transfers fail
-closed, and writes the arguments of the axiom-path check and the registered
-symbols, for `scripts/check_call_sites.py`.
+closed, and writes the arguments of the axiom-path check.
 -/
 
 open Lean Riscfree LeanRV32D.Functions RV32IM
@@ -112,7 +117,7 @@ partial def registryTables (value : Expr) : CoreM (List Name) := do
       | throwError "Routines.registry: every entry must be a structure literal, not {entry}"
     let some (.const table _) := arguments[1]?.map Expr.consumeMData
       | throwError "Routines.registry: an entry's `instructions` must name a table constant, \
-          such as `AddWrapping.instructions`"
+          such as `<Name>.instructions`"
     return table :: (← registryTables rest)
   | _ => throwError "Routines.registry must be a literal list of routines"
 
@@ -158,26 +163,39 @@ def checkStatements : CoreM Unit := do
     unless Routines.registry.any (·.statement == name) do
       throwError "{approvedPath} approves {name}, which no registered routine uses"
 
-def printDigests : CoreM Unit := do
+/-- Print the digest of `statement`, which `just approve-statement` records.
+It needs only the statement, imported by `Routines`, so a person can approve
+it before the proof exists. -/
+def printDigest (statement : Name) : CoreM Unit := do
   let env ← getEnv
-  for routine in Routines.registry do
-    IO.println s!"{routine.statement} {digest env routine.statement}"
+  let some (.defnInfo statementValue) := env.find? statement
+    | throwError "{statement} is not a definition that `proof/Routines.lean` imports"
+  unless statementValue.type == mkSort levelZero do
+    throwError "{statement} must be a proposition"
+  IO.println s!"{statement} {digest env statement}"
 
 /-! ## Linked code -/
 
-def checkObject (object : String) : IO Unit := do
+-- The global functions that the `routines` object defines.
+def exportedFunctions (object : String) : IO (List String) := do
   let output ← IO.Process.run { cmd := "nm", args := #["--defined-only", "-g", object] }
-  let functions := (output.splitOn "\n").map columns |>.filterMap fun
+  return (output.splitOn "\n").map columns |>.filterMap fun
     | [_, kind, name] => if kind == "T" || kind == "W" then some name else none
     | _ => none
+
+def checkObject (object : String) : IO Unit := do
+  let functions ← exportedFunctions object
   for name in functions do
-    unless Routines.registry.any (·.symbol == name) || Routines.unverified.contains name do
-      throw (IO.userError s!"the routines object exports `{name}`, which no registry entry \
-        verifies; add its proof and entry to `proof/Routines.lean`")
+    unless Routines.registry.any (·.symbol == name) do
+      throw (IO.userError s!"`{name}` is not verified yet: the routines object exports it, but \
+        no entry in `proof/Routines.lean` registers its proof")
   for routine in Routines.registry do
     unless functions.contains routine.symbol do
       throw (IO.userError s!"the registry lists `{routine.symbol}`, which the routines object \
         does not export")
+  if Routines.registry.isEmpty then
+    throw (IO.userError "no routine is registered in `proof/Routines.lean`, so there is nothing \
+      to verify")
   IO.println s!"{object}: exports exactly the {functions.length} registered functions"
 
 def expectRejection (what : String) (reason : String) (check : IO Unit) : IO Unit := do
@@ -192,7 +210,7 @@ def expectRejection (what : String) (reason : String) (check : IO Unit) : IO Uni
   IO.println s!"{what}: rejected as expected"
 
 def corrupt (arguments : Array String) : IO Unit := do
-  let result ← IO.Process.output { cmd := "python3", args := #["scripts/corrupt_elf.py"] ++ arguments }
+  let result ← IO.Process.output { cmd := "python3", args := #["infrastructure/scripts/corrupt_elf.py"] ++ arguments }
   unless result.exitCode == 0 do
     throw (IO.userError s!"corrupt_elf.py {arguments}: {result.stderr}")
 
@@ -254,34 +272,46 @@ def axiomPathArguments : CoreM (List String) := do
       allowedAxioms.flatMap fun name => ["--allow", name]
   return arguments
 
-/-! ## Entry point -/
+/-! ## Entry points -/
 
-/-- `object` is the compiled `routines` object; `executables` are the linked
-executables that call the routines; `uncompressed` are those that must have
-no compressed instructions; `scratch` receives corrupted copies and the
+-- A copy of `executable` with the compressed-instruction flag set must be
+-- rejected for that reason.
+def checkUncompressed (executable scratch : String) : IO Unit := do
+  verifyUncompressed executable
+  let corrupted := s!"{scratch}/executable-rvc.elf"
+  corrupt #["rvc", executable, corrupted]
+  expectRejection corrupted "EF_RISCV_RVC is set" (verifyUncompressed corrupted)
+
+/-- `object` is the compiled `routines` object, `executable` the QEMU
+executable that links it, and `scratch` receives corrupted copies and the
 axiom-path arguments. -/
-def run (object : String) (executables uncompressed : List String) (scratch : String) : CoreM Unit := do
+def run (object executable scratch : String) : CoreM Unit := do
   selfTests
   checkStatements
   checkObject object
-  for path in executables do
-    for routine in Routines.registry do
-      verifyRoutine path routine
-  for path in uncompressed do
-    verifyUncompressed path
+  for routine in Routines.registry do
+    verifyRoutine executable routine
   IO.FS.createDirAll scratch
-  for path in executables do
-    let name := (System.FilePath.mk path).fileName.getD "executable"
-    for routine in Routines.registry do
-      let corrupted := s!"{scratch}/{name}-{routine.symbol}.elf"
-      corrupt #["flip", path, routine.symbol, corrupted]
-      expectRejection s!"{corrupted}" "bytes differ from the Lean proof" (verifyRoutine corrupted routine)
-  for path in uncompressed do
-    let name := (System.FilePath.mk path).fileName.getD "executable"
-    let corrupted := s!"{scratch}/{name}-rvc.elf"
-    corrupt #["rvc", path, corrupted]
-    expectRejection corrupted "EF_RISCV_RVC is set" (verifyUncompressed corrupted)
+  checkUncompressed executable scratch
+  for routine in Routines.registry do
+    let corrupted := s!"{scratch}/executable-{routine.symbol}.elf"
+    corrupt #["flip", executable, routine.symbol, corrupted]
+    expectRejection s!"{corrupted}" "bytes differ from the Lean proof" (verifyRoutine corrupted routine)
   IO.FS.writeFile s!"{scratch}/axiom-path-arguments" ("\n".intercalate (← axiomPathArguments) ++ "\n")
-  IO.FS.writeFile s!"{scratch}/symbols" ("\n".intercalate (Routines.registry.map (·.symbol)) ++ "\n")
+
+/-- The infrastructure checks that need no proved routine: the fail-closed
+self-tests, the compressed-instruction check and its rejection of a corrupted
+copy, and a list of the exported functions with no registered proof.
+Verifies no routine. -/
+def setup (object executable scratch : String) : IO Unit := do
+  selfTests
+  IO.FS.createDirAll scratch
+  checkUncompressed executable scratch
+  let unproved := (← exportedFunctions object).filter fun name =>
+    !Routines.registry.any (·.symbol == name)
+  IO.println "setup: the proof infrastructure builds and passes its checks."
+  unless unproved.isEmpty do
+    IO.println s!"setup: not verified yet: {", ".intercalate unproved}. \
+      `just prove` fails until each has an approved statement and a proof."
 
 end RoutineChecks

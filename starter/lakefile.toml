@@ -1,4 +1,5 @@
 name = "riscfree_starter"
+version = "0.1.0"
 moreLeanArgs = ["--tstack=400000"]
 defaultTargets = ["Riscfree"]
 

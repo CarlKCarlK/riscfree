@@ -1,22 +1,27 @@
 # riscfree files that `just export-starter` copies verbatim into the starter
 # project, one per line. A line ending in `/**` copies every tracked file below
-# that directory; `source -> destination` copies a file to another path. Every other exported file comes from `starter/` (with that
+# that directory to the same path; `source -> destination` copies a file to
+# another path. Every other exported file comes from `starter/` (with that
 # prefix removed) or is generated. This file itself is not exported.
+#
+# Readers work in `routines/`, `proof/Routines/`, and `docs/`. Everything that
+# supports them goes under `infrastructure/`, except the files that tools look
+# for at the root (toolchain pins, Lake configuration) and `proof/Riscfree/`,
+# which Lake builds from `proof/`.
 
 LICENSE-APACHE
 LICENSE-MIT
 lean-toolchain
 rust-toolchain.toml
-verify.just
-build-support/rust_object.rs
-emulator/.cargo/config.toml
-emulator/link.x
-emulator/src/runtime.rs
-src/watchdog.S -> firmware/src/watchdog.S
 proof/Riscfree/**
-scripts/AxiomAudit.lean
-scripts/AxiomPaths.lean
-scripts/KernelCheck.lean
-scripts/check_proof_sources.py
-scripts/ci/install-tools.sh
-scripts/corrupt_elf.py
+verify.just -> infrastructure/verify.just
+build-support/rust_object.rs -> infrastructure/build-support/rust_object.rs
+emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml
+emulator/link.x -> infrastructure/emulator/link.x
+emulator/src/runtime.rs -> infrastructure/emulator/src/runtime.rs
+scripts/AxiomAudit.lean -> infrastructure/scripts/AxiomAudit.lean
+scripts/AxiomPaths.lean -> infrastructure/scripts/AxiomPaths.lean
+scripts/KernelCheck.lean -> infrastructure/scripts/KernelCheck.lean
+scripts/check_proof_sources.py -> infrastructure/scripts/check_proof_sources.py
+scripts/ci/install-tools.sh -> infrastructure/scripts/ci/install-tools.sh
+scripts/corrupt_elf.py -> infrastructure/scripts/corrupt_elf.py

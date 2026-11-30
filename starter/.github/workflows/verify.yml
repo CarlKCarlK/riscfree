@@ -3,6 +3,10 @@ name: Verify
 # Routine runs reuse cached Lean build artifacts and skip kernel replay. A
 # manual run with `full` selected builds everything without GitHub Actions
 # caches and replays every proof through Lean's kernel.
+#
+# `just prove` fails until every routine in `routines/` is proved, so the
+# caches are saved after `just setup`, which builds the infrastructure, rather
+# than at the end of the job.
 on:
   push:
   pull_request:
@@ -33,12 +37,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends binutils qemu-system-misc
-          scripts/ci/install-tools.sh
+          infrastructure/scripts/ci/install-tools.sh
       - name: Run the routines under QEMU
         run: just emulate
 
   prove:
-    name: Lean proofs and linked machine code${{ inputs.full && ', with kernel replay' || '' }}
+    name: Lean infrastructure and proofs${{ inputs.full && ', with kernel replay' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.full && 180 || 120 }}
     env:
@@ -51,7 +55,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends binutils time
-          scripts/ci/install-tools.sh --lean
+          infrastructure/scripts/ci/install-tools.sh --lean
       - name: Fetch locked Lake sources
         run: just fetch-proof-deps
       - name: Compute Lean cache keys
@@ -60,7 +64,7 @@ jobs:
         run: |
           mathlib=$(git ls-tree -z HEAD -- lean-toolchain lake-manifest.json | git hash-object --stdin)
           config=$(git ls-tree -z HEAD -- lean-toolchain lake-manifest.json lakefile.toml \
-            justfile verify.just .github/workflows/verify.yml | git hash-object --stdin)
+            justfile infrastructure/verify.just .github/workflows/verify.yml | git hash-object --stdin)
           # A removed or renamed module can leave an orphan .olean on Lean's
           # search path, so share builds only when the proof paths match.
           paths=$(git ls-tree -rz --name-only HEAD -- proof | git hash-object --stdin)
@@ -72,14 +76,16 @@ jobs:
             echo "proof=$prefix$source"
           } >> "$GITHUB_OUTPUT"
       - name: Restore Mathlib's official cache downloads
+        id: mathlib-cache
         if: ${{ !inputs.full }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.cache/mathlib/*.ltar
           key: ${{ steps.lean-keys.outputs.mathlib }}
       - name: Restore Lake build artifacts
+        id: lake-cache
         if: ${{ !inputs.full }}
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             .lake/build
@@ -89,9 +95,30 @@ jobs:
             .lake/packages/pico-fv/.lake/build
           key: ${{ steps.lean-keys.outputs.proof }}
           restore-keys: ${{ steps.lean-keys.outputs.prefix }}
-      # The cache actions save only after this job succeeds.
-      - name: Check the proofs, axioms, statements, and linked machine code
+      - name: Build and check the infrastructure
+        id: setup
+        run: /usr/bin/time -v just setup
+      - name: Save Mathlib's official cache downloads
+        if: ${{ !inputs.full && steps.mathlib-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/mathlib/*.ltar
+          key: ${{ steps.lean-keys.outputs.mathlib }}
+      - name: Save Lake build artifacts
+        if: ${{ !inputs.full && steps.lake-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .lake/build
+            .lake/packages/LeanRV/.lake/build
+            .lake/packages/LeanZKCircuit_Plonky3/.lake/build
+            .lake/packages/Sail/.lake/build
+            .lake/packages/pico-fv/.lake/build
+          key: ${{ steps.lean-keys.outputs.proof }}
+      # Fails until every routine has an approved statement and a proof.
+      - name: Verify the routines (proofs, axioms, statements, linked machine code)
         run: /usr/bin/time -v just prove
+      # Runs even when `just prove` fails, since it checks the infrastructure too.
       - name: Replay declarations through Lean's kernel
-        if: ${{ inputs.full }}
+        if: ${{ inputs.full && !cancelled() && steps.setup.outcome == 'success' }}
         run: /usr/bin/time -v just kernel-check 2

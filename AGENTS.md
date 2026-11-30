@@ -78,6 +78,25 @@ they are more specific.
   `starter/export-allowlist.txt`, copied verbatim, plus everything under
   `starter/`. Keep starter-only files in `starter/`, and keep shared files
   generic, so the export needs no edits.
+- Keep the starter's top level small. Readers work in `routines/`
+  (functions and test cases), `proof/Routines/`, and `docs/`; everything that
+  supports them goes under `infrastructure/`, apart from the files tools look
+  for at the root. Shared scripts may land at a different path in the
+  starter, so they find the project from the working directory (the root,
+  where `just` runs recipes) or from `source_directory()` in `verify.just`,
+  never from their own location.
+- Riscfree's version is in its `lakefile.toml`, the starter's in
+  `starter/lakefile.toml`; the export records both in
+  `infrastructure/RISCFREE_EXPORT.toml`. Bump the starter's version when
+  publishing a changed export.
+- The starter ships one routine, `popcount128`, unproved and QEMU-only (no
+  ESP32-C3 support; riscfree keeps its own). Its `just setup` checks the
+  infrastructure and `just prove` must fail until a reader proves the
+  routine. Never add a worked example, proof, statement, or approval to it.
+- `starter-fixture/` (never exported) replaces the starter's routine with
+  `add_wrapping_u32` and its approved, completed proof, so CI can run every
+  guardrail of the starter's `just prove`, including rejection of a missing or
+  stale approval. Keep it passing when the starter's checks change.
 - A change to an allowlisted file changes the starter too. CI verifies the
   export in the same run (`proof` and `tests` jobs). Run the
   `Starter from a fresh clone` workflow before a starter release and after

@@ -1,7 +1,8 @@
 //! Compile Rust to RV32 objects from a build script, isolated from the
 //! settings Cargo passes to that build script, for an ISA without compressed
-//! instructions. The firmware and QEMU build scripts link the resulting
-//! objects, so both executables contain the same verified machine code.
+//! instructions. Every build script that links the resulting objects (the
+//! QEMU harnesses and, in riscfree, the ESP32-C3 firmware) therefore links
+//! the same verified machine code.
 
 use std::{env, ffi::OsStr, path::Path, process::Command};
 
@@ -54,7 +55,7 @@ pub fn cargo_object(
 }
 
 /// A `cargo` command for the pinned toolchain that ignores the settings
-/// Cargo passes to build scripts, such as the firmware's link flags.
+/// Cargo passes to build scripts, such as a harness's link flags.
 pub fn nested_cargo() -> Command {
     let mut command = Command::new(env::var_os("CARGO").expect("Cargo sets CARGO"));
     for (key, _) in env::vars_os() {

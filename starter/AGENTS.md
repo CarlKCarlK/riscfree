@@ -3,28 +3,38 @@
 This repository proves, in Lean, that the machine code the Rust compiler
 produces for a function meets a specification. The proof is about the exact
 linked bytes, executed on the Sail RISC-V model, not about the Rust source.
-`just verify` checks the proofs, the axioms they use, the approved
-statements, and that the linked executable contains exactly the verified
-bytes, and then runs the routines under QEMU.
 
-The worked example is `add_wrapping_u32`. Read its files in this order before
-starting a new routine: `routines/src/lib.rs`, `cases/add_wrapping.rs`,
-`proof/Routines/AddWrapping/Code.lean`, `proof/Routines/AddWrapping/Spec.lean`,
-`proof/Routines/AddWrapping.lean`, `proof/Routines/AddWrapping/Nonvacuity.lean`,
-and `proof/Routines.lean`. `docs/proof-guide.md` explains them line by line.
+The starter holds one function, `popcount128` in `routines/src/lib.rs`, with
+test cases but no proof. Your task is to verify it: write the Lean statement
+of its specification, have a person approve it, prove it, and prove that its
+premises can hold. `docs/proof-guide.md` explains the infrastructure and gives
+the shape of each file you write.
 
-## What you replace or add for each new routine
+## Three kinds of success
 
-| Piece | Where | Model |
-| --- | --- | --- |
-| The Rust function | `routines/src/lib.rs` | `add_wrapping_u32` |
-| Its QEMU test cases | `cases/<name>.rs`, called from `emulator/src/main.rs` | `cases/add_wrapping.rs` |
-| The instruction table and its decoding theorem | `proof/Routines/<Name>/Code.lean` | drafted by `just draft-table` |
-| The statement to be reviewed | `proof/Routines/<Name>/Spec.lean` | `AddWrapping/Spec.lean` |
-| The proof | `proof/Routines/<Name>.lean` | `AddWrapping.lean` |
-| Nonvacuity | `proof/Routines/<Name>/Nonvacuity.lean` | `AddWrapping/Nonvacuity.lean` |
-| The registry entry | `proof/Routines.lean` | the `add_wrapping_u32` entry |
-| Optional hardware cases | the same `cases/<name>.rs`, called from `firmware/src/main.rs` | `firmware/src/main.rs` |
+Keep them apart, in what you run and in what you report:
+
+- `just setup` passing means the tools, the proof infrastructure, and the QEMU
+  executable build and pass their own checks. It verifies no routine, and it
+  lists the routines that are not verified yet.
+- `just emulate` passing means the test cases pass under QEMU. Tests are not
+  a proof.
+- `just prove` passing means every routine is verified. It fails while any
+  function that `routines/` exports lacks an approved statement and a proof.
+
+## What you add for a routine
+
+| Piece | Where |
+| --- | --- |
+| The instruction table and its decoding theorem | `proof/Routines/<Name>/Code.lean`, drafted by `just draft-table` |
+| The statement to be reviewed | `proof/Routines/<Name>/Spec.lean` |
+| The proof | `proof/Routines/<Name>.lean` |
+| Nonvacuity | `proof/Routines/<Name>/Nonvacuity.lean` |
+| The registry entry | `proof/Routines.lean` |
+
+A new Rust function also needs test cases: a file under `routines/cases/`,
+declared and called in `routines/cases.rs`, following
+`routines/cases/popcount128.rs`.
 
 You may add general lemmas under `proof/Riscfree/` when a routine needs one,
 for example a step lemma for an instruction that no existing lemma covers.
@@ -35,15 +45,16 @@ definition.
 
 Never edit these to make a check pass. If one seems wrong, stop and ask.
 
+- Everything under `infrastructure/`: the compilation helper, the QEMU
+  harness and its `Cargo.lock`, the checks in `infrastructure/scripts/`, the
+  shared recipes in `infrastructure/verify.just`, and
+  `infrastructure/RISCFREE_EXPORT.toml`.
 - The toolchain and dependency pins: `rust-toolchain.toml`, `lean-toolchain`,
-  `lakefile.toml`, `lake-manifest.json`, `routines/Cargo.lock`,
-  `emulator/Cargo.lock`, and the release profile in `routines/Cargo.toml`.
-- The compilation path: `build-support/rust_object.rs`, `emulator/build.rs`,
-  `emulator/link.x`, `emulator/.cargo/config.toml`, `emulator/src/runtime.rs`,
-  `firmware/build.rs`, `firmware/.cargo/config.toml`, and both `Cargo.lock`
-  files of the harnesses.
-- The checks: everything in `scripts/`, `verify.just`, and the recipes in
-  `justfile`.
+  `lakefile.toml`, `lake-manifest.json`, `routines/Cargo.lock`, and the
+  release profile in `routines/Cargo.toml`.
+- The recipes in `justfile` and the workflow in `.github/`.
+- The Rust function under verification. Changing it changes the machine
+  code, and the task is to verify the function as given.
 - The reviewed statements: `proof/Routines/approved-statements.txt`. Only a
   person records an approval, with `just approve-statement`. Never edit this
   file or run that recipe yourself.
@@ -55,49 +66,49 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
 
 ## How to proceed
 
-1. **Write the Rust function** in `routines/src/lib.rs` as
-   `#[unsafe(no_mangle)] pub extern "C" fn`. Keep it `no_std`.
-2. **Add test cases** in `cases/<name>.rs` and call them from both
-   `emulator/src/main.rs` and `firmware/src/main.rs`. The linker drops a
-   routine that nothing calls, and then the byte check cannot find it. Call
-   routines directly, never through a function pointer: the call-site check
-   rejects a routine whose address is taken. Run `just emulate`.
-3. **Look at the machine code**: `just disasm <symbol>`. Note loops, calls,
-   memory accesses, and instructions such as `mul`.
-4. **Draft the table**: `just draft-table <symbol>` prints a
-   `def instructions` to paste into `Code.lean`, next to a `linkedWordsDecode`
-   theorem like the example's. If the routine uses `mul`, `div`, or `rem`, add
-   the premises `(misaRead : Sail.readReg Register.misa state = .ok misa state)`
-   and `(multiply : _get_Misa_M misa = 1#1)` and pass both to `decode_table`.
+1. **Run `just setup`.** The first run takes tens of minutes. It must pass
+   and list the routine as not verified yet.
+2. **Run `just emulate`.** The test cases must pass.
+3. **Look at the machine code**: `just disasm popcount128`. Note loops,
+   calls, memory accesses, and instructions such as `mul`.
+4. **Draft the table**: `just draft-table popcount128` prints a
+   `def instructions` to paste into `Code.lean`, next to a
+   `linkedWordsDecode` theorem (see the proof guide). If the routine uses
+   `mul`, `div`, or `rem`, add the premises
+   `(misaRead : Sail.readReg Register.misa state = .ok misa state)` and
+   `(multiply : _get_Misa_M misa = 1#1)` and pass both to `decode_table`.
    Large tables need `set_option maxRecDepth 32768 in` and
    `set_option maxHeartbeats 16000000 in`. Build with
    `lake build Routines.<Name>.Code`.
 5. **Write the statement** in `Spec.lean` as `Premises`, `Conclusion`, and
-   `Spec`, following the example. Derive it from the English specification,
-   not from the machine code. State:
+   `Spec`. Derive it from the person's English specification, not from the
+   machine code; if they have not given one, ask. State:
    - the entry state: `PC` and `nextPC` at `base`, each argument register;
    - `MachineMode` and `CodeImage`;
    - for each memory word the routine reads or writes, that it is readable or
-     writable and what it holds;
+     writable and what it holds, in the forms the proof guide describes;
+   - any other machine feature the code needs, such as `misa.M` for `mul`;
    - in the conclusion: the exact instruction count (or a bound), return to
      `returnAddress`, the result registers, every memory effect (and that all
      other memory is unchanged), and every register that keeps its value.
    Cover every legitimate input. Do not add premises merely to simplify the
    proof.
-6. **Stop for review.** Show the person `Spec.lean` and the output of
+6. **Stop for review.** Import the `Spec` module in `proof/Routines.lean` (no
+   registry entry yet). Show the person `Spec.lean` and the output of
    `just statement Routines.<Name>.Spec`, explain how each premise and
    conclusion follows from the English specification, and ask them to approve
    it with `just approve-statement Routines.<Name>.Spec`. You may keep working
    on the proof meanwhile, but if the statement must change, ask again.
 7. **Prove** `theorem <name>SailCorrect : Spec` in `proof/Routines/<Name>.lean`:
    a snapshot of the PC and the registers the routine writes, one lemma per
-   instruction, loop invariants for loops (`RV32.runCountdown`), and the
-   final composition. See `docs/proof-guide.md`.
+   instruction, a loop invariant for each loop (`RV32.runCountdown`), and the
+   final composition.
 8. **Prove nonvacuity**: bundle the premises (`Premises`), show that the
    bundle invokes the theorem, and build concrete machines with
    `Riscfree.RV32.Witness.machine` that satisfy the bundle on each execution
-   path (each loop shape, each early return, each error path).
-9. **Register** the routine in `proof/Routines.lean`.
+   path.
+9. **Register the routine** in `proof/Routines.lean`: import its proof and
+   nonvacuity modules and add its entry to `registry`.
 10. **Run `just verify`**, and `just kernel-check 2` before calling the work
     done.
 
@@ -120,18 +131,17 @@ All of the following, with no change to the preserved files:
     statement (with every definition of this project it uses) has the
     approved digest;
   - each nonvacuity theorem uses the correctness theorem;
-  - the `routines` object exports exactly the registered functions;
-  - both executables (QEMU and ESP32-C3) hold each routine's exact bytes,
-    every control transfer resolves, the QEMU executable has no compressed
-    instructions, and corrupted copies are rejected;
-  - every call of a routine in both executables returns to a word-aligned
-    address;
+  - the `routines` object exports exactly the registered functions, and at
+    least one;
+  - the QEMU executable holds each routine's exact bytes, every control
+    transfer resolves, the executable has no compressed instructions, and
+    corrupted copies are rejected;
   - the QEMU cases pass.
 - `just kernel-check 2` passes (independent replay in Lean's kernel).
-- Optionally, the ESP32-C3 firmware prints its cases' `PASS` lines.
 
 ## What not to do
 
+- Do not report `just setup` or `just emulate` passing as verification.
 - Do not weaken or reword an approved statement, or add premises, to get a
   proof through. Ask instead.
 - Do not edit `approved-statements.txt` or run `just approve-statement`.
@@ -140,8 +150,6 @@ All of the following, with no change to the preserved files:
 - Do not hand-edit instruction words, copy assembly into the project, or
   change compiler settings to obtain friendlier machine code. The proof must
   be about what the pinned compiler produces from the Rust source.
-- Do not change a routine's Rust code after its statement is approved
-  without saying so: the machine code, and therefore the table, changes.
 - Do not mark the work done while any check fails or is skipped.
 
 ## Control transfers

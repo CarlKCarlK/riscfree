@@ -1,68 +1,56 @@
 # Recipes shared with riscfree: proof dependencies, the proof build, the
 # source scan and axiom audit, and kernel replay.
-import 'verify.just'
+import 'infrastructure/verify.just'
 
 scratch := "target/checks"
 llvm_objdump := `ls "$(rustc --print sysroot)"/lib/rustlib/*/bin/llvm-objdump 2>/dev/null | head -n 1`
+harness := "python3 infrastructure/scripts/build_harness.py infrastructure/emulator"
 
-# Everything CI checks: the proofs and linked machine code, then the QEMU run.
-verify: prove emulate
-
-# Check the proofs, axioms, approved statements, and the linked machine code
-# of both the QEMU harness and the ESP32-C3 firmware.
-prove:
+# Build and check the proof infrastructure and the QEMU executable. Needs no
+# completed proof, verifies no routine, and lists the routines not yet verified.
+[doc("Build and check the infrastructure; verifies no routine")]
+setup:
     #!/usr/bin/env bash
     set -euo pipefail
     just audit-proofs
-    mapfile -t emulator < <(python3 scripts/build_harness.py emulator)
-    mapfile -t firmware < <(python3 scripts/build_harness.py firmware)
-    # Both build scripts compile the same crate the same way.
-    cmp "${emulator[1]}" "${firmware[1]}"
-    { cat scripts/RoutineChecks.lean
-      printf '#eval RoutineChecks.run "%s" ["%s", "%s"] ["%s"] "%s"\n' \
-        "${emulator[1]}" "${emulator[0]}" "${firmware[0]}" "${emulator[0]}" "{{scratch}}"
+    mapfile -t paths < <({{harness}})
+    { cat infrastructure/scripts/RoutineChecks.lean
+      printf '#eval RoutineChecks.setup "%s" "%s" "%s"\n' "${paths[1]}" "${paths[0]}" "{{scratch}}"
     } | lake env lean -DwarningAsError=true --stdin
-    mapfile -t arguments < "{{scratch}}/axiom-path-arguments"
-    lake env lean --run scripts/AxiomPaths.lean "${arguments[@]}"
-    mapfile -t symbols < "{{scratch}}/symbols"
-    for executable in "${emulator[0]}" "${firmware[0]}"; do
-        python3 scripts/check_call_sites.py "{{llvm_objdump}}" "$executable" "${symbols[@]}"
-    done
 
-# Build the QEMU harness, which links the routines, and run its test cases.
+# Run the test cases under QEMU. Passing tests are not a proof.
 emulate:
-    cd emulator && cargo run --locked --release
+    cd infrastructure/emulator && cargo run --locked --release
 
-# Optional: flash the ESP32-C3 firmware and print its test results. Run `just prove` first.
-run-esp32:
-    cd firmware && cargo run --locked --release
-
-# Print a routine's linked words and disassembly from the QEMU harness.
+# Print a routine's linked words and disassembly.
 disasm symbol:
     #!/usr/bin/env bash
     set -euo pipefail
-    mapfile -t paths < <(python3 scripts/build_harness.py emulator)
+    mapfile -t paths < <({{harness}})
     "{{llvm_objdump}}" -d --disassemble-symbols="{{symbol}}" "${paths[0]}"
 
 # Draft the Lean instruction table for a routine. Lean checks every entry.
 draft-table symbol:
     #!/usr/bin/env bash
     set -euo pipefail
-    mapfile -t paths < <(python3 scripts/build_harness.py emulator)
-    python3 scripts/lean_table.py "{{llvm_objdump}}" "${paths[0]}" "{{symbol}}"
+    mapfile -t paths < <({{harness}})
+    python3 infrastructure/scripts/lean_table.py "{{llvm_objdump}}" "${paths[0]}" "{{symbol}}"
 
-# Print an elaborated statement for review, for example `just statement Routines.AddWrapping.Spec`.
+# Print an elaborated statement for review, for example `just statement Routines.<Name>.Spec`.
+[doc("Print a statement for review")]
 statement name:
     printf 'import Routines\nset_option pp.fieldNotation false\n#print %s\n' "{{name}}" | lake env lean --stdin
 
 # For reviewers only: record the digest of a statement you have read and approve.
+[doc("Reviewers only: approve a statement you have read")]
 approve-statement name:
     #!/usr/bin/env bash
     set -euo pipefail
     just build-proofs
-    digest=$({ cat scripts/RoutineChecks.lean; echo '#eval RoutineChecks.printDigests'; } \
+    digest=$({ cat infrastructure/scripts/RoutineChecks.lean
+        printf '#eval RoutineChecks.printDigest "%s".toName\n' "{{name}}"; } \
         | lake env lean --stdin | awk -v name="{{name}}" '$1 == name { print $2 }')
-    [[ -n "$digest" ]] || { echo "{{name}} is not a registered statement" >&2; exit 1; }
+    [[ -n "$digest" ]] || { echo "could not compute the digest of {{name}}" >&2; exit 1; }
     python3 - "{{name}}" "$digest" <<'PYTHON'
     import sys
     from pathlib import Path
@@ -72,6 +60,25 @@ approve-statement name:
     path.write_text("\n".join(lines + [f"{name} {digest}"]) + "\n")
     print(f"approved {name} {digest}")
     PYTHON
+
+# Verify every routine: the proofs, their axioms, the approved statements, and
+# the linked machine code. Fails unless every function in `routines/` has an
+# approved statement and a proof.
+[doc("Verify every routine; fails while any is unproved")]
+prove:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just audit-proofs
+    mapfile -t paths < <({{harness}})
+    { cat infrastructure/scripts/RoutineChecks.lean
+      printf '#eval RoutineChecks.run "%s" "%s" "%s"\n' "${paths[1]}" "${paths[0]}" "{{scratch}}"
+    } | lake env lean -DwarningAsError=true --stdin
+    mapfile -t arguments < "{{scratch}}/axiom-path-arguments"
+    lake env lean --run infrastructure/scripts/AxiomPaths.lean "${arguments[@]}"
+    echo "prove: every routine is verified."
+
+# Everything CI checks: `just prove`, then the test cases under QEMU.
+verify: prove emulate
 
 # The longest replays, which `kernel-check` starts first.
 slowest-replays := "Riscfree.RV32.DecoderNormalForm"

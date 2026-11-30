@@ -1,6 +1,6 @@
 """Build a harness and print the paths of its executable and routines object.
 
-Usage: python3 scripts/build_harness.py <crate directory> [cargo build arguments...]
+Usage: python3 infrastructure/scripts/build_harness.py <crate directory> [cargo build arguments...]
 
 Runs `cargo build --locked --release` in the crate directory and reads Cargo's
 JSON messages, so the paths are those of this build: the linked executable,

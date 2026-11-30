@@ -1,6 +1,11 @@
 # Verification recipes shared by riscfree and the starter project that
 # `just export-starter` writes. The importing justfile defines
-# `slowest-replays`, the modules that `kernel-check` starts first.
+# `slowest-replays`, the modules that `kernel-check` starts first. Recipes run
+# in the importing justfile's directory, the project root; the scripts they
+# use sit next to this file, which is at riscfree's root but under
+# `infrastructure/` in the starter.
+
+verify-scripts := source_directory() / "scripts"
 
 # Scan the proof sources, build the proofs, and audit the axioms their declarations reach.
 [private]
@@ -8,27 +13,28 @@ audit-proofs:
     #!/usr/bin/env bash
     set -euo pipefail
     just fetch-proof-deps
-    python3 scripts/check_proof_sources.py
+    python3 "{{verify-scripts}}/check_proof_sources.py"
     just build-proofs
-    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
+    dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
     # Lean module names are whitespace-free. Pass them as separate arguments.
     mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
-    lake env lean --run scripts/AxiomAudit.lean "${dependency_modules[@]}"
+    lake env lean --run "{{verify-scripts}}/AxiomAudit.lean" "${dependency_modules[@]}"
 
 # Optional: replay every proof module through Lean's kernel with leanchecker's replay. Not part of `prove`.
 # Each replay reports 6–7 GB resident, but that is mostly the memory-mapped Sail `.olean` files, which
 # all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
 # For riscfree on a 32-thread machine, 16 jobs was the fastest of 12, 16, 24, and 32.
+[doc("Replay every proof module through Lean's kernel")]
 kernel-check jobs="16":
     #!/usr/bin/env bash
     set -euo pipefail
     just build-proofs
-    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
+    dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
     { printf '%s\n' {{ slowest-replays }}; \
         { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
         printf '%s\n' "$dependency_modules"; } | sort | \
         grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
-        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean "$1" > /dev/null' sh {}
+        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {}
 
 # Fetch the locked sources before restoring artifacts or scanning proof sources.
 [private]

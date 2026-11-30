@@ -6,9 +6,9 @@ import Riscfree.RV32.Decode
 
 A `Routine` names a linked symbol, the instruction table its proof decodes,
 the theorem that proves its approved statement, and the routines it calls.
-The checks here run outside the proofs (see `scripts/LinkedBytes.lean`): they
-compare an executable's bytes with the table and resolve every control
-transfer in the table.
+The checks here run outside the proofs, in the linked-byte check that
+`just prove` runs: they compare an executable's bytes with the table and
+resolve every control transfer in the table.
 
 ## Control transfers fail closed
 

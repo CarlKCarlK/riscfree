@@ -1,6 +1,6 @@
 """Draft the Lean instruction table of a linked routine.
 
-Usage: python3 scripts/lean_table.py <llvm-objdump> <ELF> <symbol>
+Usage: python3 infrastructure/scripts/lean_table.py <llvm-objdump> <ELF> <symbol>
 
 Reads the routine's words from the ELF symbol table and section headers, as
 the Lean linked-byte check does, decodes each RV32IM word's fields into the

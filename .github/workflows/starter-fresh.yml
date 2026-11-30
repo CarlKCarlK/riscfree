@@ -38,8 +38,24 @@ jobs:
           git -C "$RUNNER_TEMP/export" -c user.name=export -c user.email=export@localhost \
             commit -q -m "Starter export"
           git clone -q "$RUNNER_TEMP/export" "$RUNNER_TEMP/clone"
-      - name: Verify the clone
+      # What a reader runs first. `just prove` must then fail, because the
+      # starter's routine has no proof yet.
+      - name: Set up the clone and run its QEMU cases
         run: |
+          cd "$RUNNER_TEMP/clone"
+          /usr/bin/time -v just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
+          just emulate
+          if just prove > "$RUNNER_TEMP/prove.log" 2>&1; then
+            cat "$RUNNER_TEMP/prove.log"
+            echo "just prove passed with an unproved routine" >&2
+            exit 1
+          fi
+          grep -F '`popcount128` is not verified yet' "$RUNNER_TEMP/prove.log"
+      # Then a completed proof (see starter-fixture/README.md) in the same clone.
+      - name: Verify the clone with the completed fixture proof
+        run: |
+          python3 scripts/apply_starter_fixture.py "$RUNNER_TEMP/clone"
           cd "$RUNNER_TEMP/clone"
           /usr/bin/time -v just verify
       - name: Replay the clone through Lean's kernel
