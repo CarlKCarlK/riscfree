@@ -448,8 +448,9 @@ limitations.
 
 `just export-starter <dir>` writes a standalone starter project for readers
 from the shared infrastructure and the files in `starter/`. It holds the
-article's `popcount128` function, its QEMU test cases, and no proof of it:
-readers verify it themselves. It contains none of riscfree's completed
+article's `popcount128` function, its QEMU test cases, and its complete,
+approved proof of the directly compiled code, which `just reset-proof`
+removes so that readers can rebuild it. It contains none of riscfree's own
 proofs, and no ESP32-C3 support. It is published as the
 [riscfree-starter](https://github.com/CarlKCarlK/riscfree-starter) template
 repository. `starter/README.md` describes it; `scripts/export_starter.py`
@@ -457,11 +458,10 @@ describes the export, which reads only committed files, records both
 projects' versions (from the two `lakefile.toml` files) and the riscfree
 commit in `infrastructure/RISCFREE_EXPORT.toml`, is repeatable, and replaces
 only files that a previous export wrote. CI checks the export in every run,
-reusing riscfree's build artifacts: the starter's `just setup` must pass and
-its `just prove` must reject the unproved routine. `starter-fixture/`, which
-is never exported, then supplies a completed proof (`add_wrapping_u32`) so
-that CI also runs every guardrail of the starter's `just prove`. A manually
-dispatched workflow does the same from a fresh clone without caches.
+reusing riscfree's build artifacts: the starter's `just prove` must pass, and
+must reject a missing or stale approval and, after `just reset-proof`, the
+unproved routine. A manually dispatched workflow does the same from a fresh
+clone without caches.
 
 ## Credits
 

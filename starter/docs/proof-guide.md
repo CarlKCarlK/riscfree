@@ -1,8 +1,10 @@
 # Proof guide
 
 This guide explains the proof infrastructure and the shape of the four Lean
-files that verify a routine. Names in angle brackets, such as `<Name>`, are
-placeholders: for `popcount128`, `<Name>` could be `Popcount128`.
+files that verify a routine. The starter's proof of `popcount128`, in
+`proof/Routines/Popcount128/` and `proof/Routines/Popcount128.lean`, is a
+complete example of each (until `just reset-proof popcount128` removes it).
+Names in angle brackets, such as `<Name>`, are placeholders.
 
 ## The model
 

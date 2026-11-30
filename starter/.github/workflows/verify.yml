@@ -4,9 +4,10 @@ name: Verify
 # manual run with `full` selected builds everything without GitHub Actions
 # caches and replays every proof through Lean's kernel.
 #
-# `just prove` fails until every routine in `routines/` is proved, so the
-# caches are saved after `just setup`, which builds the infrastructure, rather
-# than at the end of the job.
+# `just prove` fails while any routine in `routines/` is unproved (for
+# example after `just reset-proof`), so the caches are saved after
+# `just setup`, which builds the infrastructure, rather than at the end of
+# the job.
 on:
   push:
   pull_request:
@@ -115,7 +116,7 @@ jobs:
             .lake/packages/Sail/.lake/build
             .lake/packages/pico-fv/.lake/build
           key: ${{ steps.lean-keys.outputs.proof }}
-      # Fails until every routine has an approved statement and a proof.
+      # Fails while any routine lacks an approved statement and a proof.
       - name: Verify the routines (proofs, axioms, statements, linked machine code)
         run: /usr/bin/time -v just prove
       # Runs even when `just prove` fails, since it checks the infrastructure too.

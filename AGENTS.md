@@ -89,14 +89,13 @@ they are more specific.
   `starter/lakefile.toml`; the export records both in
   `infrastructure/RISCFREE_EXPORT.toml`. Bump the starter's version when
   publishing a changed export.
-- The starter ships one routine, `popcount128`, unproved and QEMU-only (no
-  ESP32-C3 support; riscfree keeps its own). Its `just setup` checks the
-  infrastructure and `just prove` must fail until a reader proves the
-  routine. Never add a worked example, proof, statement, or approval to it.
-- `starter-fixture/` (never exported) replaces the starter's routine with
-  `add_wrapping_u32` and its approved, completed proof, so CI can run every
-  guardrail of the starter's `just prove`, including rejection of a missing or
-  stale approval. Keep it passing when the starter's checks change.
+- The starter ships one routine, `popcount128`, with its complete, approved
+  proof, QEMU-only (no ESP32-C3 support; riscfree keeps its own). Its first
+  `just verify` must pass. `just reset-proof popcount128` removes the proof
+  for readers to rebuild; CI checks that the starter then rejects the
+  unproved routine, and a missing or stale approval. Keep a single example.
+- The starter's `popcount128` statement approval belongs to the maintainer;
+  never record or change it on a person's behalf.
 - A change to an allowlisted file changes the starter too. CI verifies the
   export in the same run (`proof` and `tests` jobs). Run the
   `Starter from a fresh clone` workflow before a starter release and after

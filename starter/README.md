@@ -17,10 +17,20 @@ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
 }
 ```
 
-It is not verified yet. With a coding agent, you write a Lean statement of
-its specification, review and approve that statement, and prove it about the
-exact linked bytes of the compiled function. The rest of the repository
-builds, runs, and checks that work.
+The starter ships it fully verified: a reviewed Lean statement of its
+specification, and a proof, checked by Lean's kernel, that the exact linked
+machine code of the compiled function meets that statement on the Sail RISC-V
+model. Start by checking that everything works, then remove the proof and
+rebuild it yourself with a coding agent:
+
+```bash
+just verify                   # every check passes
+just reset-proof popcount128  # remove the statement, proof, and approval
+just prove                    # now fails: popcount128 is not verified yet
+```
+
+With the agent, you write a new statement of the specification, review and
+approve it, and prove it. `git restore proof` brings back the original.
 
 You work in `routines/` (Rust and test cases) and `proof/Routines/` (Lean).
 Coding agents should start with [`AGENTS.md`](AGENTS.md). People should also
@@ -90,26 +100,27 @@ defaults.
    just setup
    ```
 
+   Then check everything, including the `popcount128` proof:
+
+   ```bash
+   just verify
+   ```
+
 Allow 16 GB of RAM and 16 GiB of free disk space. The first `just setup`
 downloads Mathlib's precompiled cache and builds the Sail model, Pico FV, and
 the shared RV32 proofs, which takes tens of minutes; later commands take a
-few minutes. It ends by listing the routines that are not verified yet:
-
-```text
-setup: the proof infrastructure builds and passes its checks.
-setup: not verified yet: popcount128. `just prove` fails until each has an approved statement and a proof.
-```
+few minutes.
 
 ## Three kinds of success
 
 | Command | What passing means |
 | --- | --- |
-| `just setup` | The tools, the proof infrastructure, and the QEMU executable build and pass their own checks. No routine is verified. |
+| `just setup` | The tools, the proof infrastructure, and the QEMU executable build and pass their own checks. It verifies no routine, and lists any that have no proof. |
 | `just emulate` | The test cases pass under QEMU. Tests are evidence, not a proof. |
 | `just prove` | Every routine is verified: each has an approved statement, a proof of it about the linked bytes, and a nonvacuity proof, and every check passes. |
 
-Until `popcount128` is proved, `just prove` and `just verify` fail, and so
-does the proof step of the repository's CI.
+After `just reset-proof`, `just prove` and `just verify` fail, and so does
+the proof step of the repository's CI, until the routine is proved again.
 
 ## Commands
 
@@ -120,6 +131,7 @@ just disasm popcount128       # a routine's linked words and disassembly
 just draft-table popcount128  # draft a routine's Lean instruction table
 just statement NAME           # print a statement for review
 just approve-statement NAME   # reviewers only: approve a statement
+just reset-proof popcount128  # remove a routine's proof, to rebuild it
 just prove                    # verify every routine
 just verify                   # everything CI checks: just prove, then just emulate
 just kernel-check 2           # replay every proof through Lean's kernel, two workers
@@ -156,7 +168,7 @@ Where you work:
 | `routines/src/lib.rs` | the Rust functions to verify |
 | `routines/cases.rs`, `routines/cases/` | their test cases, which `just emulate` runs |
 | `proof/Routines/` | each routine's table, statement, proof, and nonvacuity, and the approved statements |
-| `proof/Routines.lean` | the registry of verified routines, empty at first |
+| `proof/Routines.lean` | the registry of verified routines |
 | `docs/` | the proof guide |
 
 What supports it:

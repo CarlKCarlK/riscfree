@@ -5,10 +5,18 @@ produces for a function meets a specification. The proof is about the exact
 linked bytes, executed on the Sail RISC-V model, not about the Rust source.
 
 The starter holds one function, `popcount128` in `routines/src/lib.rs`, with
-test cases but no proof. Your task is to verify it: write the Lean statement
-of its specification, have a person approve it, prove it, and prove that its
-premises can hold. `docs/proof-guide.md` explains the infrastructure and gives
-the shape of each file you write.
+test cases and a complete, approved proof in `proof/Routines/Popcount128/`
+and `proof/Routines/Popcount128.lean`. A person may run
+`just reset-proof popcount128`, which removes the statement, proof, table,
+nonvacuity, registry entry, and approval; the usual task is then to rebuild
+the proof: write the Lean statement of its specification, have the person
+approve it, prove it, and prove that its premises can hold. The same steps
+verify a new function. `docs/proof-guide.md` explains the infrastructure and
+gives the shape of each file you write.
+
+If the proof files are absent, do not look for the original proof elsewhere
+(Git history, other clones, or the web) unless the person says so: the
+exercise is to reconstruct it.
 
 ## Three kinds of success
 
@@ -16,7 +24,7 @@ Keep them apart, in what you run and in what you report:
 
 - `just setup` passing means the tools, the proof infrastructure, and the QEMU
   executable build and pass their own checks. It verifies no routine, and it
-  lists the routines that are not verified yet.
+  lists any routine that has no proof.
 - `just emulate` passing means the test cases pass under QEMU. Tests are not
   a proof.
 - `just prove` passing means every routine is verified. It fails while any
@@ -66,8 +74,8 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
 
 ## How to proceed
 
-1. **Run `just setup`.** The first run takes tens of minutes. It must pass
-   and list the routine as not verified yet.
+1. **Run `just setup`.** The first run takes tens of minutes. It must pass,
+   and it lists the routines that have no proof.
 2. **Run `just emulate`.** The test cases must pass.
 3. **Look at the machine code**: `just disasm popcount128`. Note loops,
    calls, memory accesses, and instructions such as `mul`.
@@ -142,6 +150,8 @@ All of the following, with no change to the preserved files:
 ## What not to do
 
 - Do not report `just setup` or `just emulate` passing as verification.
+- Do not run `just reset-proof` unless the person asks; it deletes proof
+  files (which `git restore proof` brings back).
 - Do not weaken or reword an approved statement, or add premises, to get a
   proof through. Ask instead.
 - Do not edit `approved-statements.txt` or run `just approve-statement`.

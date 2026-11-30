@@ -61,6 +61,12 @@ approve-statement name:
     print(f"approved {name} {digest}")
     PYTHON
 
+# Remove a routine's statement, proof, nonvacuity, table, registry entry, and
+# approval, keeping its Rust code and test cases, to reconstruct the proof.
+[doc("Remove a routine's proof to reconstruct it; `git restore proof` undoes it")]
+reset-proof symbol:
+    python3 infrastructure/scripts/reset_proof.py "{{symbol}}"
+
 # Verify every routine: the proofs, their axioms, the approved statements, and
 # the linked machine code. Fails unless every function in `routines/` has an
 # approved statement and a proof.

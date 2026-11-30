@@ -32,9 +32,8 @@ The same commit always produces the same bytes: files are written in sorted
 order, only the executable bit is kept, and nothing records a time.
 
 Before writing, the export rejects content that must not reach the starter:
-the completed riscfree solutions (population count, collections, range
-insertion, RangeSetBlaze), the CI fixture's routine (`starter-fixture/`),
-private paths and e-mail addresses, imports of modules the export lacks, and
+riscfree's own proofs (its population counts, collections, range insertion,
+and RangeSetBlaze), private paths and e-mail addresses, imports of modules the export lacks, and
 unexpectedly large files.
 """
 
@@ -58,18 +57,14 @@ DROPPED_PACKAGES = {"range-set-blaze-vibe-validation"}
 STARTER_PACKAGE = "riscfree_starter"
 MAX_FILE_BYTES = 1 << 20
 
-# Identifiers and file names of riscfree's completed proofs. The starter's
-# README and AGENTS.md may name the population-count exercise, but never its
-# solution.
+# Identifiers and file names of riscfree's own proofs, which the starter does
+# not ship. (The starter's `popcount128` proof is its own, in `starter/`.)
 SOLUTION_PATTERNS = [
-    r"PopcountSwar", r"PopcountSpec", r"popcount128SailCorrect", r"popcount128SwarSailCorrect",
-    r"popcount128_swar", r"popcount_swar", r"inputBits", r"\bscanInput",
+    r"PopcountSwar", r"PopcountSpec", r"popcount128SwarSailCorrect",
+    r"popcount128_swar", r"popcount_swar", r"\bscanInput",
     r"RawVec", r"raw_vec", r"SortedMap", r"sorted_map", r"RangeInsert", r"range_insert",
     r"RangeSetBlaze", r"range-set-blaze", r"vec-ffi",
 ]
-# The CI fixture's routine (`starter-fixture/`), which must never reach the
-# starter: the starter has exactly one routine, and it is unproved.
-FIXTURE_PATTERNS = [r"add_wrapping", r"AddWrapping", r"addWrapping"]
 # Riscfree files whose contents must never appear in an export, by hash.
 SOLUTION_FILES = [
     "proof/Popcount.lean", "proof/PopcountSpec.lean", "proof/PopcountSwar.lean",
@@ -251,9 +246,6 @@ def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
             for pattern in SOLUTION_PATTERNS:
                 if re.search(pattern, line):
                     problems.append(f"{path}:{number}: names riscfree's solution ({pattern})")
-            for pattern in FIXTURE_PATTERNS:
-                if re.search(pattern, line):
-                    problems.append(f"{path}:{number}: names the CI fixture's routine ({pattern})")
             for pattern, reason in PRIVATE_PATTERNS:
                 if re.search(pattern, line) and not path.startswith("LICENSE-"):
                     problems.append(f"{path}:{number}: contains {reason}")

@@ -94,17 +94,14 @@ jobs:
           echo "EMULATE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           run just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
           echo "READY_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-          grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
+          grep -qF 'setup: every exported routine has a registered proof' "$RUNNER_TEMP/setup.log"
           # Lake prints one line per module it builds; reused modules print none.
           echo "REBUILT_MODULES=$(grep -cE '\] Built ' "$RUNNER_TEMP/setup.log" || true)" >> "$GITHUB_ENV"
           grep -E '\] Built ' "$RUNNER_TEMP/setup.log" | head -20 || true
           # `--no-build` fails if anything is out of date.
           run lake build --no-build
-          if run just prove > "$RUNNER_TEMP/prove.log" 2>&1; then
-            echo "just prove passed with an unproved routine" >&2
-            exit 1
-          fi
-          grep -F '`popcount128` is not verified yet' "$RUNNER_TEMP/prove.log"
+          run just prove
+          echo "PROVE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
       - name: Check that Lake reuses the artifacts at another mount path
         run: |
           image=localhost:5000/riscfree-starter:prototype
@@ -127,6 +124,7 @@ jobs:
             echo "| Pull and extract (no network) | ${PULL_SECONDS:-?} s |"
             echo "| Clone to just emulate passing | ${EMULATE_SECONDS:-?} s |"
             echo "| Clone to just setup passing | ${READY_SECONDS:-?} s |"
+            echo "| Clone to just prove passing | ${PROVE_SECONDS:-?} s |"
             echo "| Modules Lake rebuilt in setup | ${REBUILT_MODULES:-?} |"
             echo "| Reuse at another mount path | ${OTHER_PATH_REUSE:-no} |"
           } | tee -a "$GITHUB_STEP_SUMMARY"

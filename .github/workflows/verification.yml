@@ -86,10 +86,6 @@ jobs:
           just check-starter-export
           just export-starter "$RUNNER_TEMP/starter"
           (cd "$RUNNER_TEMP/starter" && just emulate)
-          # The CI fixture's routine too (see starter-fixture/README.md).
-          cp -a "$RUNNER_TEMP/starter" "$RUNNER_TEMP/fixture"
-          python3 scripts/apply_starter_fixture.py "$RUNNER_TEMP/fixture"
-          (cd "$RUNNER_TEMP/fixture" && just emulate)
 
   proof:
     needs: changes
@@ -168,34 +164,22 @@ jobs:
       # The export reuses riscfree's Lake packages and shared-module artifacts,
       # copied rather than linked so the saved caches stay riscfree's own.
       # Lake's traces decide what is reused; the starter's own modules build.
-      - name: Set up the exported starter with riscfree's build artifacts
+      - name: Verify the exported starter with riscfree's build artifacts
         run: |
           just export-starter "$RUNNER_TEMP/starter"
           python3 scripts/seed_starter_artifacts.py "$RUNNER_TEMP/starter"
           cd "$RUNNER_TEMP/starter"
-          /usr/bin/time -v just setup 2>&1 | tee "$RUNNER_TEMP/starter-setup.log"
-          grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/starter-setup.log"
-      # The starter ships `popcount128` unproved, so its `just prove` must fail.
-      - name: Check that the starter's just prove rejects the unproved routine
+          /usr/bin/time -v just prove
+      - name: Replay the exported starter through Lean's kernel
+        if: ${{ inputs.full }}
         run: |
           cd "$RUNNER_TEMP/starter"
-          if just prove > "$RUNNER_TEMP/starter-prove.log" 2>&1; then
-            cat "$RUNNER_TEMP/starter-prove.log"
-            echo "just prove passed with an unproved routine" >&2
-            exit 1
-          fi
-          grep -F '`popcount128` is not verified yet' "$RUNNER_TEMP/starter-prove.log"
-      # The fixture replaces the starter's routine with a completed proof, so
-      # every guardrail of `just prove` runs (see starter-fixture/README.md).
-      - name: Verify the starter with the completed fixture proof
+          /usr/bin/time -v just kernel-check 2
+      # The guardrails must reject a missing or stale approval, and a routine
+      # whose proof `just reset-proof` removed.
+      - name: Check that the starter rejects unapproved and unproved routines
         run: |
-          cp -a --reflink=auto "$RUNNER_TEMP/starter" "$RUNNER_TEMP/fixture"
-          python3 scripts/apply_starter_fixture.py "$RUNNER_TEMP/fixture"
-          cd "$RUNNER_TEMP/fixture"
-          /usr/bin/time -v just prove
-      - name: Check that the starter enforces statement approval
-        run: |
-          cd "$RUNNER_TEMP/fixture"
+          cd "$RUNNER_TEMP/starter"
           approvals=proof/Routines/approved-statements.txt
           cp "$approvals" "$RUNNER_TEMP/approvals"
           expect_rejection() {
@@ -204,20 +188,21 @@ jobs:
               echo "just prove accepted $2" >&2
               exit 1
             fi
-            grep -qF "$1" "$RUNNER_TEMP/rejection.log" || { cat "$RUNNER_TEMP/rejection.log"; exit 1; }
+            grep -F "$1" "$RUNNER_TEMP/rejection.log" || { cat "$RUNNER_TEMP/rejection.log"; exit 1; }
             echo "just prove rejected $2"
           }
-          grep -v '^Routines.AddWrapping.Spec ' "$RUNNER_TEMP/approvals" > "$approvals"
+          grep -v '^Routines.Popcount128.Spec ' "$RUNNER_TEMP/approvals" > "$approvals"
           expect_rejection 'has no approved digest' 'a statement without an approval'
-          sed 's/^Routines.AddWrapping.Spec .*/Routines.AddWrapping.Spec 0000000000000000/' \
+          sed 's/^Routines.Popcount128.Spec .*/Routines.Popcount128.Spec 0000000000000000/' \
             "$RUNNER_TEMP/approvals" > "$approvals"
           expect_rejection 'changed since a reviewer approved it' 'a statement whose digest differs'
           cp "$RUNNER_TEMP/approvals" "$approvals"
-      - name: Replay the starter with the fixture proof through Lean's kernel
-        if: ${{ inputs.full }}
-        run: |
-          cd "$RUNNER_TEMP/fixture"
-          /usr/bin/time -v just kernel-check 2
+          git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -q -m export
+          just reset-proof popcount128
+          just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
+          expect_rejection '`popcount128` is not verified yet' 'a routine without a proof'
+          git restore proof
       - name: Record disk usage
         if: always()
         run: |

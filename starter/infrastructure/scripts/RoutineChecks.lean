@@ -310,7 +310,9 @@ def setup (object executable scratch : String) : IO Unit := do
   let unproved := (← exportedFunctions object).filter fun name =>
     !Routines.registry.any (·.symbol == name)
   IO.println "setup: the proof infrastructure builds and passes its checks."
-  unless unproved.isEmpty do
+  if unproved.isEmpty then
+    IO.println "setup: every exported routine has a registered proof; `just prove` verifies them."
+  else
     IO.println s!"setup: not verified yet: {", ".intercalate unproved}. \
       `just prove` fails until each has an approved statement and a proof."
 
