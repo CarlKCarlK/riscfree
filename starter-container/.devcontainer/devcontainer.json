@@ -1,0 +1,17 @@
+{
+  // The prebuilt riscfree starter environment: pinned Rust and Lean, `just`,
+  // QEMU, and the shared Lean infrastructure. This checkout is mounted into
+  // it, so edits persist on the host. See infrastructure/container/Dockerfile.
+  "name": "riscfree starter",
+  "image": "ghcr.io/carlkcarlk/riscfree-starter:0.1.0",
+  "remoteUser": "ubuntu",
+  "updateRemoteUserUID": true,
+  // Copy the prebuilt `.lake` into the checkout on first use.
+  "postCreateCommand": "riscfree-prepare true",
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  "customizations": {
+    "vscode": {
+      "extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]
+    }
+  }
+}

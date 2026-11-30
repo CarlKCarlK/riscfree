@@ -1,0 +1,133 @@
+name: Starter image prototype
+
+# Builds the starter's prebuilt container image from an export (with the
+# prototype files in starter-container/), measures its size, and times what a
+# reader does: clone, pull, `just emulate`, and `just setup`. It also checks
+# that Lake reuses the prebuilt artifacts from a checkout at another path. It
+# pushes only to a throwaway registry inside the job, never to GHCR.
+on:
+  workflow_dispatch:
+  push:
+    branches: [starter-export]
+    paths:
+      - starter-container/**
+      - .github/workflows/starter-image.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  image:
+    name: Build and time the image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker system prune -af > /dev/null
+          df -h /
+      - name: Export the starter, add the prototype files, and commit it
+        run: |
+          python3 scripts/export_starter.py "$RUNNER_TEMP/export"
+          cp -a starter-container/. "$RUNNER_TEMP/export/"
+          git -C "$RUNNER_TEMP/export" init -q -b main
+          git -C "$RUNNER_TEMP/export" add -A
+          git -C "$RUNNER_TEMP/export" -c user.name=export -c user.email=export@localhost \
+            commit -q -m "Starter export with container prototype"
+      - name: Build the image
+        run: |
+          start=$(date +%s)
+          docker build -f "$RUNNER_TEMP/export/infrastructure/container/Dockerfile" \
+            -t riscfree-starter:prototype "$RUNNER_TEMP/export"
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          docker history --format '{{.Size}}\t{{.CreatedBy}}' riscfree-starter:prototype | cut -c1-150
+          docker image inspect riscfree-starter:prototype --format '{{.Size}}'
+      - name: Push to a local registry and measure the compressed layers
+        run: |
+          docker run -d -p 5000:5000 --name registry registry:2
+          sleep 3
+          docker tag riscfree-starter:prototype localhost:5000/riscfree-starter:prototype
+          start=$(date +%s)
+          docker push -q localhost:5000/riscfree-starter:prototype
+          echo "PUSH_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          manifest=$(curl -fsS -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            http://localhost:5000/v2/riscfree-starter/manifests/prototype)
+          echo "$manifest" | python3 -c 'import json,sys; m=json.load(sys.stdin); sizes=[l["size"] for l in m["layers"]]; print("layers (MB):", [round(s/1e6) for s in sizes]); print("COMPRESSED_BYTES=%d" % sum(sizes))' \
+            | tee /dev/stderr | grep COMPRESSED_BYTES >> "$GITHUB_ENV"
+          echo "UNCOMPRESSED_BYTES=$(docker image inspect riscfree-starter:prototype --format '{{.Size}}')" >> "$GITHUB_ENV"
+      - name: Pull the image as a reader would (from the local registry, so without network time)
+        run: |
+          docker rmi -f riscfree-starter:prototype localhost:5000/riscfree-starter:prototype > /dev/null
+          docker builder prune -af > /dev/null
+          start=$(date +%s)
+          docker pull -q localhost:5000/riscfree-starter:prototype
+          echo "PULL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      # The reader's path, timed from a fresh clone. The image's user is uid
+      # 1000, as on most single-user Linux machines; the runner's is not.
+      - name: Fresh clone, then just emulate and just setup in the container
+        run: |
+          image=localhost:5000/riscfree-starter:prototype
+          start=$(date +%s)
+          git clone -q "$RUNNER_TEMP/export" "$RUNNER_TEMP/reader"
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/reader"
+          run() { docker run --rm -v "$RUNNER_TEMP/reader:/workspace" "$image" "$@"; }
+          run just emulate
+          echo "EMULATE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          run just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          echo "READY_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
+          # Lake prints one line per module it builds; reused modules print none.
+          echo "REBUILT_MODULES=$(grep -cE '\] Built ' "$RUNNER_TEMP/setup.log" || true)" >> "$GITHUB_ENV"
+          grep -E '\] Built ' "$RUNNER_TEMP/setup.log" | head -20 || true
+          # `--no-build` fails if anything is out of date.
+          run lake build --no-build
+          if run just prove > "$RUNNER_TEMP/prove.log" 2>&1; then
+            echo "just prove passed with an unproved routine" >&2
+            exit 1
+          fi
+          grep -F '`popcount128` is not verified yet' "$RUNNER_TEMP/prove.log"
+      - name: Check that Lake reuses the artifacts at another mount path
+        run: |
+          image=localhost:5000/riscfree-starter:prototype
+          git clone -q "$RUNNER_TEMP/export" "$RUNNER_TEMP/elsewhere"
+          sudo chown -R 1000:1000 "$RUNNER_TEMP/elsewhere"
+          docker run --rm -v "$RUNNER_TEMP/elsewhere:/workspaces/my-proofs" -w /workspaces/my-proofs \
+            "$image" lake build --no-build
+          echo "OTHER_PATH_REUSE=yes" >> "$GITHUB_ENV"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.arch }}"
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Image build | ${BUILD_SECONDS:-?} s |"
+            echo "| Uncompressed image | $(( ${UNCOMPRESSED_BYTES:-0} / 1000000 )) MB |"
+            echo "| Compressed (registry) | $(( ${COMPRESSED_BYTES:-0} / 1000000 )) MB |"
+            echo "| Push to local registry | ${PUSH_SECONDS:-?} s |"
+            echo "| Pull and extract (no network) | ${PULL_SECONDS:-?} s |"
+            echo "| Clone to just emulate passing | ${EMULATE_SECONDS:-?} s |"
+            echo "| Clone to just setup passing | ${READY_SECONDS:-?} s |"
+            echo "| Modules Lake rebuilt in setup | ${REBUILT_MODULES:-?} |"
+            echo "| Reuse at another mount path | ${OTHER_PATH_REUSE:-no} |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h /
