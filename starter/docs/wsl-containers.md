@@ -114,6 +114,17 @@ It should list the clone's files (`README.md`, `justfile`, and so on). If the
 files appear and you are back at the PowerShell prompt, the test succeeded.
 You are not yet inside an interactive container. Continue to step 5.
 
+`$repo` lasts only until you close this PowerShell window. Optionally, if you
+expect to come back to the project, save the location for future windows as
+a user environment variable:
+
+```powershell
+[Environment]::SetEnvironmentVariable("RISCFREE_REPO", $repo, "User")
+```
+
+New PowerShell windows then have it as `$env:RISCFREE_REPO` (see "Resume"
+below).
+
 If the mount fails, Microsoft documents `--mount` rather than `-v`; try
 `--mount "type=bind,source=${repo},target=/workspace"` instead, and use
 whichever works in step 5. As a last resort, clone into a Windows folder (for
@@ -152,8 +163,15 @@ returns to the prompt (`echo $?` then prints `0`); its last lines include
 
 - **Exit** with `exit` (or Ctrl-D); you are back in PowerShell. Your files and
   everything built stay in the clone.
-- **Resume** later by setting `$repo` again in a new PowerShell window and
-  running the step 5 command. Nothing is copied again.
+- **Resume** later in a new PowerShell window. If you saved
+  `RISCFREE_REPO` in step 4:
+
+  ```powershell
+  wslc run --rm -it -v "${env:RISCFREE_REPO}:/workspace" ghcr.io/carlkcarlk/riscfree-starter:dev
+  ```
+
+  Otherwise set `$repo` again (step 4) and run the step 5 command. Nothing is
+  copied again.
 - **Update** the checkout and the image together (untested), so that they
   match (see [Keeping the checkout and image in step](updating.md)). WSL
   Ubuntu, in the clone:
