@@ -106,6 +106,8 @@ they are more specific.
   deny-list rejects their identifiers and contents.
 - Never approve a starter statement (`approved-statements.txt`) on a
   person's behalf.
-- Do not push the starter to a public repository, or publish a release,
-  without being asked.
+- The maintainer has authorized publishing new starter exports to
+  `CarlKCarlK/riscfree-starter` and pushing riscfree development branches at
+  any time. Merging into `main`, release tags, and GitHub releases still need
+  to be asked for.
 
