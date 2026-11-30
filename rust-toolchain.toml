@@ -4,3 +4,5 @@
 [toolchain]
 channel = "1.100.0"
 targets = ["riscv32imc-unknown-none-elf", "riscv32im-unknown-none-elf"]
+# `llvm-objdump` disassembles RV32 code, which host binutils cannot.
+components = ["llvm-tools"]

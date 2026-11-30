@@ -1,0 +1,70 @@
+# Verification recipes shared by riscfree and the starter project that
+# `just export-starter` writes. The importing justfile defines
+# `slowest-replays`, the modules that `kernel-check` starts first.
+
+# Scan the proof sources, build the proofs, and audit the axioms their declarations reach.
+[private]
+audit-proofs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just fetch-proof-deps
+    python3 scripts/check_proof_sources.py
+    just build-proofs
+    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
+    # Lean module names are whitespace-free. Pass them as separate arguments.
+    mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
+    lake env lean --run scripts/AxiomAudit.lean "${dependency_modules[@]}"
+
+# Optional: replay every proof module through Lean's kernel with leanchecker's replay. Not part of `prove`.
+# Each replay reports 6–7 GB resident, but that is mostly the memory-mapped Sail `.olean` files, which
+# all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
+# For riscfree on a 32-thread machine, 16 jobs was the fastest of 12, 16, 24, and 32.
+kernel-check jobs="16":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just build-proofs
+    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
+    { printf '%s\n' {{ slowest-replays }}; \
+        { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
+        printf '%s\n' "$dependency_modules"; } | sort | \
+        grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
+        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean "$1" > /dev/null' sh {}
+
+# Fetch the locked sources before restoring artifacts or scanning proof sources.
+[private]
+fetch-proof-deps:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if diagnostics=$(lake --no-ansi env true 2>&1); then
+        if [[ -n "$diagnostics" ]]; then
+            printf '%s\n' "$diagnostics" >&2
+        fi
+        # The pinned Lake can warn and exit successfully using the old lockfile.
+        [[ "$diagnostics" != *"warning: manifest out of date:"* ]]
+    else
+        printf '%s\n' "$diagnostics" >&2
+        exit 1
+    fi
+
+# Fetch Mathlib's official artifacts when needed, then build the project proofs.
+[private]
+build-proofs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }
+    if ! mathlib_ready; then
+        # Individual downloads can fail transiently, and the cache client can report
+        # success with files missing. Each retry fetches only the missing files.
+        for attempt in 1 2 3; do
+            # The pinned cache client predates the current official endpoint.
+            if MATHLIB_CACHE_GET_URL="${MATHLIB_CACHE_GET_URL:-https://cache.mathlib.org/mathlib4}" lake exe cache get Mathlib && mathlib_ready; then
+                break
+            fi
+            echo "Mathlib cache download or completeness check failed (attempt $attempt)" >&2
+            if [[ "$attempt" == 3 ]]; then
+                lake -q build --rehash --no-build +Mathlib
+                exit 1
+            fi
+        done
+    fi
+    lake build --rehash

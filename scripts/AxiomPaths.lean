@@ -7,7 +7,7 @@ Run after `lake build`. Each check starts with `--module`, names the module
 whose imports must contain its theorems, and lists the theorems to explain:
 
 ```bash
-lake env lean --run scripts/AxiomPaths.lean --module RawVec Riscfree.RawVec.rawVecU32InsertSailCorrect
+lake env lean --run scripts/AxiomPaths.lean --module Example Riscfree.Example.exampleSailCorrect
 ```
 
 A check may also add `--block <constant>` (repeatable) to list the axioms the

@@ -1,10 +1,10 @@
 import Riscfree.RV32.Decode
 
 /-!
-# Decoding instructions that no popcount proof uses
+# Decoding instructions from further families
 
 A regression test for the pre-simplified decoder: these words come from
-instruction families that the popcount routines never execute, such as stores,
+instruction families beyond simple register arithmetic, such as stores,
 calls, unsigned comparisons, and byte loads. They decode from the same two
 platform facts as every other word, with no instruction-specific lemma, so a
 new program supplies only its table.

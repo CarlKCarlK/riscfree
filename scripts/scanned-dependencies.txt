@@ -1,0 +1,4 @@
+# Mathematical dependencies whose imported modules `scripts/check_proof_sources.py`
+# scans and `just kernel-check` replays: <Lake package directory> <module prefix>.
+# The proofs that riscfree's range insertion theorems connect to.
+range-set-blaze-vibe-validation RangeSetBlaze

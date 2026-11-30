@@ -51,6 +51,21 @@ This checklist governs project priorities across development sessions.
 
 Improve reusable proof infrastructure only as needed by the approved work.
 
+## Starter project
+
+- [ ] Bring the existing population-count proofs up to the newer standards,
+  separately from the starter's infrastructure refactoring. Compile both
+  routines directly from Rust instead of the hand-copied `src/popcount.S` and
+  `src/popcount_swar.S`. Replace the `Platform` premise (code mapping
+  assumed) with `MachineMode` and `CodeImage` (fetch derived from Sail).
+  Use consistent function and theorem names. Add machine-checked nonvacuity
+  for every execution path, as `AGENTS.md` requires. Direct `riscv32im`
+  compilation of the article's function at `opt-level = "s"` with Rust
+  1.100.0 gives 28 instructions and 112 bytes, but 21 of the 28 words differ
+  from `PopcountSwar.instructions`: without the C extension, LLVM allocates
+  registers differently. Compiling for `riscv32imc` reproduces the verified
+  instructions exactly, before compression.
+
 ## Article preparation
 
 - [ ] Measure machine-code size and instruction counts.

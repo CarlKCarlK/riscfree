@@ -8,12 +8,12 @@ import LeanChecker.Replay
 Run after `lake build`:
 
 ```bash
-lake env lean --run scripts/KernelCheck.lean RawVec RawVec.Insert ...
+lake env lean --run scripts/KernelCheck.lean Example Example.Spec ...
 ```
 
 `leanchecker M` replays every module whose name starts with `M`, all at once
-and each with its own imported environment. `RawVec` is a prefix of every
-`RawVec.*` module, so `leanchecker RawVec` loads all of them together and runs
+and each with its own imported environment. `Example` is a prefix of every
+`Example.*` module, so `leanchecker Example` loads all of them together and can run
 out of memory. This script replays exactly the named modules, one after
 another: each module's new declarations go through Lean's kernel into the
 environment of its imports.
