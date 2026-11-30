@@ -71,10 +71,21 @@ jobs:
             /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           docker system prune -af > /dev/null
           df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      # The layer cache in GHCR (`riscfree-starter-cache`) keeps the shared
+      # infrastructure's layers between runs, so an edit to a proof or the
+      # documentation rebuilds only what depends on it.
       - name: Build the image
         run: |
           start=$(date +%s)
-          docker build -f infrastructure/container/Dockerfile -t "$IMAGE:$VERSION-${{ matrix.arch }}" .
+          docker buildx build --load -f infrastructure/container/Dockerfile \
+            -t "$IMAGE:$VERSION-${{ matrix.arch }}" \
+            --cache-from "type=registry,ref=$IMAGE-cache:${{ matrix.arch }}" \
+            --cache-to "type=registry,ref=$IMAGE-cache:${{ matrix.arch }},mode=max" .
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
       # Development images are published before the tests, so they can be tried
       # sooner; release images only after them.

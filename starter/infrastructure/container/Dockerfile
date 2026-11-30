@@ -34,22 +34,31 @@ RUN export CARGO_HOME=/opt/cargo \
     && rm -rf /opt/cargo/registry /opt/cargo/git \
     && chmod -R a+rX /opt
 
-# Build the starter's Lean code exactly as `just setup` does.
-FROM tools AS build
-COPY . .
-RUN just fetch-proof-deps && just build-proofs \
-    && mkdir /opt/riscfree-starter/split \
-    && mv .lake/packages/mathlib /opt/riscfree-starter/split/mathlib \
-    && chmod -R a+rX /opt/riscfree-starter
+# The shared infrastructure first: Mathlib's official cache, then the Sail
+# model, Pico FV, and `proof/Riscfree/`, from only the files they depend on, so
+# that later edits (a routine's proof, the documentation) reuse these layers.
+FROM tools AS infrastructure
+COPY lakefile.toml lake-manifest.json ./
+RUN lake --no-ansi env true \
+    && for attempt in 1 2 3; do \
+         MATHLIB_CACHE_GET_URL=https://cache.mathlib.org/mathlib4 lake exe cache get Mathlib && break; \
+         [ "$attempt" = 3 ] && exit 1; \
+       done
+COPY proof/Riscfree proof/Riscfree
+RUN modules=$(find proof/Riscfree -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g') \
+    && lake build $modules
 
-# The final image: the tools, plus the built `.lake` in separate layers (Mathlib,
-# the other packages, and this project's build) so no single layer is too large
-# to push or pull reliably.
+# Then everything else, exactly as `just setup` does; Lake reuses what is built.
+FROM infrastructure AS build
+COPY . .
+RUN just fetch-proof-deps && just build-proofs && chmod -R a+rX /opt/riscfree-starter
+
+# The final image: the tools, plus the built `.lake` in two layers, the packages
+# (Mathlib, the Sail model, Pico FV; under 3 GB compressed) and this project's build.
 FROM tools
 LABEL org.opencontainers.image.source="https://github.com/CarlKCarlK/riscfree-starter" \
       org.opencontainers.image.description="Prebuilt environment for the riscfree starter: verify compiled Rust with Lean and the Sail RISC-V model" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
-COPY --from=build /opt/riscfree-starter/split/mathlib /opt/riscfree-starter/lake/packages/mathlib
 COPY --from=build /opt/riscfree-starter/build/.lake/packages /opt/riscfree-starter/lake/packages
 COPY --from=build /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/lake/build
 COPY --from=build /opt/riscfree-starter/build/infrastructure/RISCFREE_EXPORT.toml /opt/riscfree-starter/RISCFREE_EXPORT.toml
