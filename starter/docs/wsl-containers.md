@@ -40,10 +40,11 @@ It prints the WSL version (for example 3.0.5.0).
 
 ## 2. Choose where images are stored, and how much memory they get
 
-Do this before the first download: changing the storage location later does
-not move images already downloaded. The image needs about 13 GB, and the
-proofs need at least 12 GB of memory, while WSL Containers default to half of
-Windows' memory.
+WSL Containers keep downloaded images in their own storage, a virtual disk
+that is separate from your Git checkout: the image takes about 13 GB there,
+while the checkout (step 3) holds your files and an 8 GB copy of the compiled
+Lean libraries. Choose the image storage location before the first download:
+changing it later does not move images already downloaded.
 
 PowerShell:
 
@@ -53,7 +54,7 @@ wslc settings
 
 This creates `%LOCALAPPDATA%\wslc\settings.yaml` and opens it; Windows may
 first ask which program to open it with (Notepad is fine). For example, to
-store images on drive D and allow 16 GB of memory:
+keep images on drive D and give containers 16 GB of memory:
 
 ```yaml
 session:
@@ -61,8 +62,16 @@ session:
   memorySize: 16GB
 ```
 
-Processors default to all of them. Save the file. If a WSL Containers
-session is already running, apply the settings by ending it:
+- **Memory:** WSL Containers default to half of Windows' memory. The proofs
+  need at least 12 GB. On a computer with plenty of memory, give them much
+  more (for example 32 GB of 64 GB): builds and `just kernel-check` run more
+  work in parallel with more memory. Leave enough for Windows and your other
+  programs, since memory given to containers may be held while they run.
+- **Processors:** containers use all of them by default (`cpuCount` limits
+  them).
+
+Save the file. If a WSL Containers session is already running, apply the
+settings by ending it:
 
 ```powershell
 wslc system session terminate
@@ -74,47 +83,58 @@ first session starts.
 
 ## 3. Get the starter
 
-WSL Ubuntu (Git is usually installed already; check with `git --version`):
+WSL Ubuntu: clone the repository wherever you keep projects in WSL's file
+system. Below, `~/src` is just an example. (Git is usually installed already;
+check with `git --version`.)
 
 ```bash
-cd ~
+mkdir -p ~/src && cd ~/src
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
+cd riscfree-starter
+wslpath -w "$PWD"
 ```
 
-Keeping the clone in the WSL file system (`~`) rather than under `/mnt/c`
-makes the Linux tools much faster.
+The last command prints the clone's location as Windows sees it, for example
+`\\wsl.localhost\Ubuntu\home\you\src\riscfree-starter`; you need it in
+PowerShell next. Keeping the clone in WSL's file system rather than under
+`/mnt/c` makes the Linux tools much faster.
 
 ## 4. Try a small container first
 
 Before downloading the starter's 4 GB image, check that containers run and can
-see your clone, with Ubuntu's small image (about 30 MB). PowerShell (replace
-`<you>` with your WSL user name; `wsl whoami` prints it):
+see your clone, with Ubuntu's small image (about 30 MB). PowerShell: first save
+the location that `wslpath -w` printed in a variable, then run one command:
 
 ```powershell
-wslc run --rm -v \\wsl.localhost\Ubuntu\home\<you>\riscfree-starter:/workspace ubuntu:24.04 ls /workspace
+$repo = "\\wsl.localhost\Ubuntu\home\you\src\riscfree-starter"   # paste your own
+wslc run --rm -v "${repo}:/workspace" ubuntu:24.04 ls /workspace
 ```
 
 It should list the clone's files (`README.md`, `justfile`, and so on). If the
-mount fails, Microsoft documents `--mount` rather than `-v`; try
-`--mount type=bind,source=\\wsl.localhost\Ubuntu\home\<you>\riscfree-starter,target=/workspace`
-instead, and use whichever works in the next step. As a last resort, clone
-into a Windows folder (for example `C:\src\riscfree-starter`, with Git for
-Windows) and mount that, which is slower.
+files appear and you are back at the PowerShell prompt, the test succeeded.
+You are not yet inside an interactive container. Continue to step 5.
 
-## 5. Start the starter's container
+If the mount fails, Microsoft documents `--mount` rather than `-v`; try
+`--mount "type=bind,source=${repo},target=/workspace"` instead, and use
+whichever works in step 5. As a last resort, clone into a Windows folder (for
+example `C:\src\riscfree-starter`, with Git for Windows), set `$repo` to that
+folder, and mount it, which is slower.
 
-PowerShell, with the mount that worked in step 4:
+## 5. Start an interactive riscfree container
+
+PowerShell, in the same window (so `$repo` is still set), with the mount that
+worked in step 4:
 
 ```powershell
-wslc run --rm -it -v \\wsl.localhost\Ubuntu\home\<you>\riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:dev
+wslc run --rm -it -v "${repo}:/workspace" ghcr.io/carlkcarlk/riscfree-starter:dev
 ```
 
 The first time, this downloads the image (about 4 GB) and copies the compiled
 Lean libraries (about 8 GB) into the clone's `.lake` folder.
 
-You are inside the container when the prompt changes to
-`(riscfree-starter) /workspace$`. `/workspace` is your clone: the container
-sees and changes the same files.
+This time the command does not return: you are inside the container, and the
+prompt changes to `(riscfree-starter) /workspace$`. `/workspace` is your
+clone: the container sees and changes the same files.
 
 ## 6. Verify
 
@@ -130,16 +150,16 @@ returns to the prompt (`echo $?` then prints `0`); its last lines include
 
 ## Exit, resume, and update
 
-- **Exit** with `exit` (or Ctrl-D). Your files and everything built stay in
-  the clone.
-- **Resume** later by running the same `wslc run` command in PowerShell.
-  Nothing is copied again.
+- **Exit** with `exit` (or Ctrl-D); you are back in PowerShell. Your files and
+  everything built stay in the clone.
+- **Resume** later by setting `$repo` again in a new PowerShell window and
+  running the step 5 command. Nothing is copied again.
 - **Update** the checkout and the image together (untested), so that they
   match (see [Keeping the checkout and image in step](updating.md)). WSL
-  Ubuntu:
+  Ubuntu, in the clone:
 
   ```bash
-  cd ~/riscfree-starter && git pull && rm -rf .lake
+  git pull && rm -rf .lake
   ```
 
   PowerShell:

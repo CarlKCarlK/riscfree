@@ -22,7 +22,10 @@ Windows and macOS should work the same way but is untested so far.
   The image runs natively on Apple Silicon and on Intel Macs.
 
 Start Docker Desktop, and make sure containers can use at least 12 GB of
-memory and 30 GB of disk:
+memory and 30 GB of disk. On a computer with plenty of memory, allow much
+more (for example 32 GB of 64 GB): builds and `just kernel-check` run more work
+in parallel with more memory. Leave enough for the rest of the system.
+Containers can use all processors by default.
 
 - **macOS:** Docker Desktop's **Settings → Resources**.
 - **Windows (WSL 2 backend):** Docker Desktop runs in WSL, so WSL's memory
@@ -52,15 +55,19 @@ You also need Git. On Linux and in WSL it is usually installed already
 
 ## 2. Get the starter
 
-In the same terminal, on your computer (the "host"), clone the repository into
-your home directory. On Windows, stay in the WSL file system (`~`), not under
-`/mnt/c`, which is much slower.
+In the same terminal, on your computer (the "host"), clone the repository
+wherever you keep projects; `~/src` below is just an example. On Windows, stay
+in the WSL file system, not under `/mnt/c`, which is much slower.
 
 ```bash
-cd ~
+mkdir -p ~/src && cd ~/src
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
 ```
+
+The checkout holds your files and, after the first start, an 8 GB copy of the
+compiled Lean libraries. Docker keeps the image itself (about 13 GB) in its own
+storage, separate from the checkout.
 
 To keep your work in your own GitHub repository, first make a copy with
 GitHub's **Use this template** button and clone that instead.
