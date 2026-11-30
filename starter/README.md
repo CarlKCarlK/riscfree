@@ -57,11 +57,22 @@ defaults.
    export PATH="$HOME/.cargo/bin:$HOME/.elan/bin:$PATH"
    ```
 
-3. Clone your copy of this repository (for example, one made with GitHub's
-   **Use this template**) and change into it. `rust-toolchain.toml` and
-   `lean-toolchain` select the pinned Rust 1.100.0 (with the RV32 targets and
-   `llvm-tools`) and Lean 4.28.0-rc1 for this directory only. Install the Rust
-   toolchain, and `just` 1.58 or newer if you do not have it:
+3. Clone the repository into your Linux home directory and change into it.
+   (Under WSL 2, avoid `/mnt/c`, which is much slower.) To keep your work in
+   your own GitHub repository, first make a copy with GitHub's
+   **Use this template** button and clone that instead.
+
+   ```bash
+   cd ~
+   git clone https://github.com/CarlKCarlK/riscfree-starter.git
+   cd riscfree-starter
+   ```
+
+4. From inside the repository, install the pinned Rust toolchain, and `just`
+   if you do not have it. `rust-toolchain.toml` and `lean-toolchain` select
+   Rust 1.100.0 (with the RV32 targets and `llvm-tools`) and Lean 4.28.0-rc1
+   for this directory only, so these commands fail with "no default is
+   configured" if run anywhere else.
 
    ```bash
    rustup toolchain install --profile minimal --no-self-update
@@ -73,7 +84,7 @@ defaults.
    If `just --version` reports a version older than 1.58, run the
    `cargo install` line anyway. Lean's toolchain installs itself on first use.
 
-4. Build and check the infrastructure:
+5. Build and check the infrastructure:
 
    ```bash
    just setup
