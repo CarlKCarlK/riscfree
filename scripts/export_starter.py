@@ -268,7 +268,7 @@ def check_image_references(files: dict[str, tuple[bytes, bool]], version: str) -
         for match in re.finditer(r"ghcr\.io/carlkcarlk/riscfree-starter:([\w.-]+)", contents.decode("utf-8")):
             # `dev` names the development image built from `main`; a release tag
             # refuses it (see the starter's image workflow).
-            if match.group(1) not in (version, "dev"):
+            if not re.fullmatch(rf"({re.escape(version)}|dev)(-amd64|-arm64)?", match.group(1)):
                 wrong.append(f"{path}: {match.group(0)}")
     if wrong:
         raise ExportError(f"image references that do not name version {version} "
