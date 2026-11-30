@@ -29,26 +29,55 @@ open `infrastructure/`.
 
 ## Set up
 
-On Ubuntu (either native or under Windows Subsystem for Linux 2), install the
-following prerequisites. They have been tested on x86-64. The pinned
-versions come from `rust-toolchain.toml` (Rust 1.100.0 with the RV32 targets
-and `llvm-tools`) and `lean-toolchain` (Lean 4.28.0-rc1).
+The starter needs Rust, Lean, Python 3, QEMU, and a few build tools. These
+instructions have been tested on x86-64 Ubuntu, including Ubuntu under WSL 2.
+Other Linux distributions should work with equivalent packages. macOS and
+native Windows are untested (the recipes use `bash` 4 and GNU `time`); on
+Windows, use WSL 2. The steps are safe on an everyday development machine:
+they install only what is missing, and change no global Rust or Lean
+defaults.
 
-```bash
-sudo apt-get update
-sudo apt-get install -y git curl ca-certificates build-essential python3 binutils time qemu-system-misc
-curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
-export PATH="$HOME/.cargo/bin:$HOME/.elan/bin:$PATH"
-rustup toolchain install --profile minimal --no-self-update
-cargo install just --locked --version 1.58.0
-```
+1. Install the system packages (on Debian or Ubuntu):
 
-Then build and check the infrastructure:
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y git curl ca-certificates build-essential \
+       python3 binutils time qemu-system-misc
+   ```
 
-```bash
-just setup
-```
+2. Install the Rust and Lean toolchain managers, if you do not have them:
+
+   ```bash
+   if ! command -v rustup >/dev/null; then
+       curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+   fi
+   if ! command -v elan >/dev/null; then
+       curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+   fi
+   export PATH="$HOME/.cargo/bin:$HOME/.elan/bin:$PATH"
+   ```
+
+3. Clone your copy of this repository (for example, one made with GitHub's
+   **Use this template**) and change into it. `rust-toolchain.toml` and
+   `lean-toolchain` select the pinned Rust 1.100.0 (with the RV32 targets and
+   `llvm-tools`) and Lean 4.28.0-rc1 for this directory only. Install the Rust
+   toolchain, and `just` 1.58 or newer if you do not have it:
+
+   ```bash
+   rustup toolchain install --profile minimal --no-self-update
+   if ! command -v just >/dev/null; then
+       cargo install just --locked --version 1.58.0
+   fi
+   ```
+
+   If `just --version` reports a version older than 1.58, run the
+   `cargo install` line anyway. Lean's toolchain installs itself on first use.
+
+4. Build and check the infrastructure:
+
+   ```bash
+   just setup
+   ```
 
 Allow 16 GB of RAM and 16 GiB of free disk space. The first `just setup`
 downloads Mathlib's precompiled cache and builds the Sail model, Pico FV, and

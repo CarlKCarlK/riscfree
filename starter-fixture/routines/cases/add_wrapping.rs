@@ -1,5 +1,4 @@
-//! The `add_wrapping_u32` cases that the QEMU harness and the ESP32-C3
-//! firmware share.
+//! The `add_wrapping_u32` cases, which `just emulate` runs under QEMU.
 
 use core::{fmt::Arguments, hint::black_box};
 

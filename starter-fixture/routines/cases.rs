@@ -1,8 +1,5 @@
-//! The test cases of every verified routine, which both the QEMU harness and
-//! the ESP32-C3 firmware run.
-//!
-//! Add a file under `cases/` for each new routine, declare it below, and call
-//! it from `run`. The harnesses call only `run`, so they need no changes.
+//! The CI fixture's test cases, which `just emulate` runs under QEMU in
+//! place of the starter's.
 
 use core::fmt::Arguments;
 
