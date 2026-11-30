@@ -119,26 +119,15 @@ jobs:
         run: |
           echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
-      - name: Measure the compressed image and its pull time (local registry, no network)
+      # The BuildKit builder keeps its own copy of every layer; free it before
+      # the tests, so the runner's disk holds only the loaded image.
+      - name: Free the builder's storage
         run: |
-          built="$IMAGE:$VERSION-${{ matrix.arch }}"
-          local=localhost:5000/riscfree-starter:test
-          docker run -d -p 5000:5000 --name registry registry:2
-          sleep 3
-          docker tag "$built" "$local"
-          docker push -q "$local"
-          curl -fsS -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
-            -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-            http://localhost:5000/v2/riscfree-starter/manifests/test \
-            | python3 -c 'import json,sys; m=json.load(sys.stdin); print("COMPRESSED_MB=%d" % (sum(l["size"] for l in m["layers"]) // 1000000))' \
-            >> "$GITHUB_ENV"
-          # Remove every local copy, then pull it back as a reader would.
-          docker rmi "$built" "$local" > /dev/null
-          docker builder prune -af > /dev/null
-          start=$(date +%s)
-          docker pull -q "$local"
-          echo "PULL_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-          docker tag "$local" "$built"
+          docker buildx rm --all-inactive --force > /dev/null 2>&1 || true
+          docker buildx prune -af > /dev/null
+          docker image inspect "$IMAGE:$VERSION-${{ matrix.arch }}" --format '{{.Size}}' \
+            | python3 -c 'import sys; print("UNCOMPRESSED_MB=%d" % (int(sys.stdin.read()) // 1000000))' >> "$GITHUB_ENV"
+          df -h /
       - name: Acceptance tests
         run: infrastructure/container/acceptance.sh "$IMAGE:$VERSION-${{ matrix.arch }}" "$RUNNER_TEMP/acceptance"
       - name: Publish the architecture image
@@ -156,8 +145,7 @@ jobs:
             echo "| Measure | Value |"
             echo "| --- | --- |"
             echo "| Image build | ${BUILD_SECONDS:-?} s |"
-            echo "| Compressed image (the download) | ${COMPRESSED_MB:-?} MB |"
-            echo "| Pull and extract, without network time | ${PULL_SECONDS:-?} s |"
+            echo "| Unpacked image | ${UNCOMPRESSED_MB:-?} MB |"
             cat "$RUNNER_TEMP/acceptance/summary.md" 2>/dev/null || true
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
