@@ -31,8 +31,8 @@ run it.
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CarlKCarlK/riscfree-starter)
 Choose a 4-core machine. When the terminal opens, run `just verify`.
 
-**VS Code with Dev Containers** (needs Docker, or
-[WSL Containers](docs/wsl-containers.md) on Windows): install the Dev
+**VS Code with Dev Containers** (needs Docker; on Windows, the experimental
+[WSL Containers](docs/wsl-containers.md) may also work): install the Dev
 Containers extension, clone this repository (or your copy of it, made with
 **Use this template**), open the folder, and choose **Reopen in Container**.
 Then run `just verify` in the terminal.

@@ -1,10 +1,11 @@
-# WSL Containers on Windows (preliminary)
+# WSL Containers on Windows (experimental)
 
 Windows can run the starter's container without Docker Desktop, using WSL
 Containers (`wslc.exe`), which come with WSL 2.9.3 and later. The image is a
 standard OCI image, so nothing about it is specific to Docker. WSL Containers
 are new (public preview), and Microsoft's documentation does not yet describe
-everything below, so treat these steps as untested; please report what works.
+everything below, so these steps are experimental and untested; please report
+what works.
 
 ## Set up once
 

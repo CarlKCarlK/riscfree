@@ -5,10 +5,13 @@ name: Container image
 # infrastructure/container/acceptance.sh against it. A `v<version>` tag whose
 # version matches `lakefile.toml` also publishes the image to GHCR as
 # `ghcr.io/carlkcarlk/riscfree-starter:<version>`, with a build-provenance
-# attestation. Copies of this template skip it: the image is the maintainer's.
+# attestation. A push to a `release/<version>` branch builds and tests without
+# publishing, so a release is tested before `main` names its image. Copies of
+# this template skip it: the image is the maintainer's.
 on:
   push:
     tags: ["v*"]
+    branches: ["release/**"]
   workflow_dispatch:
 
 permissions:
