@@ -61,7 +61,7 @@ fi
 echo "| Created files owned by the host user (uid $(id -u)) | yes |" >> "$summary"
 
 # 3. A changed Rust function no longer matches the proof.
-sed -i 's|for word in words {|for word in words.iter().rev() {|' "$reader/src/lib.rs"
+sed -i 's|    total as u8|    (total + 1) as u8|' "$reader/src/lib.rs"
 git -C "$reader" diff --quiet -- src && { echo "acceptance: the Rust edit did not apply" >&2; exit 1; }
 expect_failure "bytes differ from the Lean proof" "an edited Rust function" just prove
 git -C "$reader" checkout -q -- src
@@ -69,7 +69,7 @@ echo "| Editing the Rust function invalidates its verification | yes |" >> "$sum
 
 # 4. A changed statement needs a new approval.
 spec="$reader/proof/Routines/Popcount128/Spec.lean"
-sed -i 's|^  image : CodeImage code base machine$|&\n  extra : True := trivial|' "$spec"
+sed -i '/^  entry : CallEntry /a\  extra : True := trivial' "$spec"
 grep -q '^  extra : True := trivial$' "$spec" || { echo "acceptance: the statement edit did not apply" >&2; exit 1; }
 expect_failure "approved statement or digest differs" "an edited statement" just prove
 git -C "$reader" restore -- proof/Routines/Popcount128/Spec.lean
