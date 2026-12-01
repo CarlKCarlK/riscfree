@@ -5,7 +5,7 @@
 #
 # Run from the repository root of a starter checkout, on a host with Docker
 # and Git. It clones the checkout, runs the container as the host user, and
-# checks that the default development user has a private, writable .codex
+# checks that the default development user has a private, writable agent state
 # directory in the image and in a mounted home. It then checks that:
 #   1. `just verify` passes on a fresh clone (timed, including copying the
 #      prebuilt Lean build into the clone; the image is already pulled);
@@ -56,7 +56,7 @@ check_development_home='
 docker run --rm --entrypoint sh "$image" -ec "$check_development_home"
 docker run --rm --tmpfs /home/ubuntu:uid=1000,gid=1000,mode=0700 \
     "$image" sh -ec "$check_development_home"
-echo "| Private .codex directory writable by the development user | yes |" >> "$summary"
+echo "| Private agent state directory writable by the development user | yes |" >> "$summary"
 
 # 1. A fresh clone, then `just verify`.
 start=$(date +%s)

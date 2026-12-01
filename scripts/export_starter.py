@@ -76,6 +76,13 @@ PRIVATE_PATTERNS = [
     (r"[\w.+-]+@[\w-]+\.[\w.-]*[a-z]", "an e-mail address"),
     (r"\.claude\b|\.codex\b|\bdeldir\b|\bhey attach", "a local tool or folder"),
 ]
+# These image files create or test an empty directory for the generic user.
+# Match only complete directory literals so paths to credentials still fail.
+PUBLIC_CODEX_DIRECTORIES = {
+    "infrastructure/container/Dockerfile": r"(?<!\S)/home/ubuntu/\.codex(?=\s|$)",
+    "infrastructure/container/riscfree-prepare": r'(?<!\S)"\$HOME/\.codex"(?=\s|[);]|$)',
+    "infrastructure/container/acceptance.sh": r'(?<!\S)"\$HOME/\.codex"(?=\s|[);]|$)',
+}
 # Module prefixes that come from the pinned toolchain and Lake packages.
 EXTERNAL_MODULES = ("Lean", "Init", "Std", "Mathlib", "PicoFV", "LeanRV32D", "Sail", "LeanChecker")
 
@@ -245,12 +252,14 @@ def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
         except UnicodeDecodeError:
             problems.append(f"{path}: not UTF-8 text")
             continue
+        public_directory = PUBLIC_CODEX_DIRECTORIES.get(path)
         for number, line in enumerate(text.splitlines(), start=1):
             for pattern in SOLUTION_PATTERNS:
                 if re.search(pattern, line):
                     problems.append(f"{path}:{number}: names riscfree's solution ({pattern})")
+            private_text = re.sub(public_directory, " ", line) if public_directory else line
             for pattern, reason in PRIVATE_PATTERNS:
-                if re.search(pattern, line) and not path.startswith("LICENSE-"):
+                if re.search(pattern, private_text) and not path.startswith("LICENSE-"):
                     problems.append(f"{path}:{number}: contains {reason}")
             if path.endswith(".lean"):
                 imported = re.match(r"import\s+([\w.]+)\s*$", line)
