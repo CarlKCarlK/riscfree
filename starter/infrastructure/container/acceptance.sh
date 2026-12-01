@@ -5,7 +5,8 @@
 #
 # Run from the repository root of a starter checkout, on a host with Docker
 # and Git. It clones the checkout, runs the container as the host user, and
-# checks that:
+# checks that the default development user has a private, writable .codex
+# directory in the image and in a mounted home. It then checks that:
 #   1. `just verify` passes on a fresh clone (timed, including copying the
 #      prebuilt Lean build into the clone; the image is already pulled);
 #   2. every file the container created belongs to the host user;
@@ -43,6 +44,19 @@ expect_failure() {
     fi
     echo "acceptance: $what was rejected as expected"
 }
+
+check_development_home='
+    test "$(id -un)" = ubuntu
+    test "$HOME" = /home/ubuntu
+    test -d "$HOME/.codex"
+    test -w "$HOME/.codex"
+    test "$(stat -c "%a %u %g" "$HOME/.codex")" = "700 $(id -u) $(id -g)"
+'
+# Bypass startup for the baked-in directory, then use startup with a fresh mount.
+docker run --rm --entrypoint sh "$image" -ec "$check_development_home"
+docker run --rm --tmpfs /home/ubuntu:uid=1000,gid=1000,mode=0700 \
+    "$image" sh -ec "$check_development_home"
+echo "| Private .codex directory writable by the development user | yes |" >> "$summary"
 
 # 1. A fresh clone, then `just verify`.
 start=$(date +%s)

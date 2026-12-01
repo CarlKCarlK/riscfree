@@ -73,7 +73,8 @@ COPY --chmod=755 infrastructure/container/riscfree-prepare /usr/local/bin/riscfr
 # the WSL Containers guide does) starts out writable.
 COPY infrastructure/container/prompt.sh /etc/riscfree-prompt.sh
 RUN echo '. /etc/riscfree-prompt.sh' >> /etc/bash.bashrc \
-    && mkdir -p /workspace && chown ubuntu:ubuntu /workspace
+    && mkdir -p /workspace && chown ubuntu:ubuntu /workspace \
+    && install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.codex
 # `ubuntu` (uid 1000) is the default user, as on most single-user Linux hosts;
 # `docker run --user "$(id -u):$(id -g)"` runs as the host user instead.
 USER ubuntu

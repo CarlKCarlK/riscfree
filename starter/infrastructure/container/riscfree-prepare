@@ -14,6 +14,13 @@ if [ ! -w "${HOME:-/}" ]; then
     mkdir -p "$HOME"
 fi
 
+# A home volume can hide the private directory created in the image.
+# Create it as the development user and leave existing files and modes alone.
+if [ "${HOME:-}" = /home/ubuntu ] && [ "$(id -un 2>/dev/null)" = ubuntu ] &&
+    [ ! -e "$HOME/.codex" ] && [ ! -L "$HOME/.codex" ]; then
+    (umask 077 && mkdir -p "$HOME/.codex")
+fi
+
 # Copy the image's compiled Lean build into `.lake` unless it is there already.
 # `.lake` may be missing, or exist but be empty (for example a mount point), so
 # copy into it in place. The marker makes an interrupted copy start over: a copy
