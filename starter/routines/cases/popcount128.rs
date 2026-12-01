@@ -15,7 +15,7 @@ const CASES: [([u32; 4], u8); 6] = [
     ([u32::MAX, u32::MAX, u32::MAX, 0x7fff_ffff], 127),
     ([1, 2, 4, 8], 4),
     ([0x8000_0000, 0, 0, 1], 2),
-    ([0xdead_beef, 0x1234_5678, 0x0f0f_0f0f, 0x5555_5555], 69),
+    ([0xdead_beef, 0x1234_5679, 0x0f0f_0f0f, 0x5555_5555], 70),
 ];
 
 /// Call the routine on each case, report each count through `print`, and
