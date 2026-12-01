@@ -89,7 +89,17 @@ It takes about a minute. It succeeded if it ends without an `error:` line
 - **Coding agents:** install your agent (for example Claude Code or Codex,
   following its own instructions) in the integrated terminal, or its VS Code
   extension with **Install in Container**. Thanks to the home volume, it
-  stays installed.
+  stays installed. Tested: the Codex VS Code extension, installed in the
+  container. It sandboxes its commands with `bubblewrap`, which newer images
+  include. If `which bwrap` prints nothing in the container's terminal, your
+  image predates it; install it first, in PowerShell:
+
+  ```powershell
+  wslc exec -u root riscfree-starter apt-get update
+  wslc exec -u root riscfree-starter apt-get install -y bubblewrap
+  ```
+
+  (This lasts until the container is replaced.)
 - **Update** the checkout and the image together (see [updating.md](updating.md)).
   In the integrated terminal: `git pull && rm -rf .lake`. Then in PowerShell:
 

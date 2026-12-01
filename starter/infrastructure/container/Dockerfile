@@ -14,9 +14,11 @@
 # Ubuntu 24.04, pinned by the digest of its multi-architecture index.
 FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b AS tools
 ARG DEBIAN_FRONTEND=noninteractive
+# `bubblewrap` lets coding agents that sandbox their commands with it (such as
+# Codex) run in the container; the image includes no agent itself.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates build-essential \
-        python3 binutils time qemu-system-misc \
+        python3 binutils time qemu-system-misc bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 # The toolchains live under /opt, so the container can run as any user ID
 # (`docker run --user`, or the ID that Dev Containers chooses). elan and rustup
