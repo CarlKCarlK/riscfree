@@ -164,21 +164,17 @@ succeeded if it ends without an `error:` line and returns to the prompt
 
 ## VS Code
 
-Untested. Microsoft says VS Code's Dev Containers can use `wslc` as their
-container engine: in VS Code's settings, set **Dev > Containers: Docker Path**
-to `wslc` (this may need the Dev Containers extension's pre-release version).
-Then run **Dev Containers: Clone Repository in Container Volume**, which keeps
-the checkout in a volume as above, and give it this repository's URL. The
-starter's configuration uses no Dev Container features or Compose files,
-which WSL Containers do not support yet.
+To work in VS Code, with Lean's and Rust's editor support, attach it to a
+container that keeps running in the background; see [vscode.md](vscode.md)
+(tested). It uses the same volumes as above.
 
 ## Coding agents
 
-The image contains no agent. Install yours in the container's terminal. With
-`--rm`, the container's home directory is discarded when you exit, so to keep
-an agent and its sign-in between sessions, add a second volume for your home
-directory to the step 5 command:
-`-v riscfree-starter-home:/home/ubuntu`.
+The image contains no agent. Install yours in the container's terminal (or in
+VS Code; see [vscode.md](vscode.md)). With `--rm`, the container's home
+directory is discarded when you exit, so to keep an agent and its sign-in
+between sessions, add a second volume for your home directory to the step 5
+command: `-v riscfree-starter-home:/home/ubuntu`.
 
 ## Why a volume
 

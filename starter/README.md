@@ -54,10 +54,9 @@ cd riscfree-starter
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:dev
 ```
 
-**VS Code** works with any of these: the repository includes a Dev Container
-configuration, so with Docker or WSL Containers, open the folder and choose
-**Reopen in Container** (each guide explains how). Codespaces uses the same
-configuration.
+**We recommend VS Code** with any of these: it gives you Lean's and Rust's
+editor support and a terminal inside the container, on your checkout. See
+[docs/vscode.md](docs/vscode.md); Codespaces is VS Code already.
 
 **Resources:** with a container, allow about 30 GB of free disk space (a 4 GB
 download that unpacks to 13 GB, an 8 GB copy of the compiled Lean libraries in

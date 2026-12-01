@@ -1,0 +1,96 @@
+# VS Code (recommended)
+
+VS Code gives you the starter with Lean's and Rust's editor support: hover
+information, Lean's InfoView, and a terminal inside the starter's container,
+all working on your checkout. Run `just emulate`, `just disasm popcount128`,
+and `just verify` in its integrated terminal, and use a coding agent there
+too.
+
+- **WSL Containers on Windows:** follow the steps below (tested).
+- **Docker:** open your clone in VS Code with the Dev Containers extension and
+  choose **Reopen in Container**; see [docker.md](docker.md) (untested).
+- **GitHub Codespaces** is VS Code already; see [codespaces.md](codespaces.md).
+
+## WSL Containers
+
+First set up WSL Containers and clone the starter into a volume: steps 1 to 4
+of [wsl-containers.md](wsl-containers.md).
+
+### 1. Start a container that keeps running
+
+PowerShell, once:
+
+```powershell
+wslc run -d --name riscfree-starter -v riscfree-starter:/workspace -v riscfree-starter-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:dev sleep infinity
+```
+
+This starts a container named `riscfree-starter` in the background and
+returns to PowerShell. The first start copies the compiled Lean libraries into
+the checkout (about a minute); wait for it before step 3. The second volume,
+`riscfree-starter-home`, keeps VS Code's server, its extensions, and any coding
+agent you install, from one session to the next.
+
+### 2. Point VS Code's Dev Containers extension at WSL Containers
+
+In VS Code on Windows:
+
+1. Install the **Dev Containers** extension (by Microsoft), and on its page
+   choose **Switch to Pre-Release Version**.
+2. In Settings, set **Dev › Containers: Docker Path** to `wslc`.
+
+### 3. Attach to the container
+
+Use a local VS Code window (if its bottom-left corner says "WSL: Ubuntu",
+choose **File → New Window**):
+
+1. Press Ctrl+Shift+P and run **Dev Containers: Attach to Running
+   Container...**, then pick `riscfree-starter`.
+2. In the new window, choose **File → Open Folder** and enter
+   `/workspace/riscfree-starter`.
+
+The first time, VS Code installs its server in the container, which takes a
+minute or two.
+
+### 4. Install the Lean and Rust extensions in the container
+
+In the Extensions view (Ctrl+Shift+X), search for **Lean 4** (publisher
+`leanprover`) and for **rust-analyzer** (publisher `rust-lang`), and click
+**Install in Container** on each. (A button offering to update the Windows
+copy can be ignored.) Open `proof/Routines/Popcount128/Spec.lean` and hover
+over a name to see Lean's information; open `routines/src/lib.rs` to see
+rust-analyzer's types.
+
+### 5. Verify
+
+In the integrated terminal (**Terminal → New Terminal**), which runs in the
+container:
+
+```bash
+just verify
+```
+
+It takes about a minute. It succeeded if it ends without an `error:` line
+(`echo $?` then prints `0`); its last lines include `popcount128 PASS`.
+
+### Later
+
+- **Resume:** after restarting Windows, start the container again in
+  PowerShell with `wslc start riscfree-starter`, then attach as in step 3
+  (**File → Open Recent** lists the folder).
+- **Stop** it with `wslc stop riscfree-starter`.
+- **A terminal without VS Code:** `wslc exec -it riscfree-starter bash`.
+- **Coding agents:** install your agent (for example Claude Code or Codex,
+  following its own instructions) in the integrated terminal, or its VS Code
+  extension with **Install in Container**. Thanks to the home volume, it
+  stays installed.
+- **Update** the checkout and the image together (see [updating.md](updating.md)).
+  In the integrated terminal: `git pull && rm -rf .lake`. Then in PowerShell:
+
+  ```powershell
+  wslc stop riscfree-starter
+  wslc remove riscfree-starter
+  wslc pull ghcr.io/carlkcarlk/riscfree-starter:dev
+  ```
+
+  and start a new container with step 1. Your files are in the volumes, so
+  removing the container loses nothing.
