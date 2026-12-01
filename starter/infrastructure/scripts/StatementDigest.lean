@@ -179,24 +179,18 @@ def codePredicate (env : Environment) (predicate : Name) : CoreM Unit := do
       result == mkSort levelZero do
     throwError "{predicate} must have type Riscfree.RV32.Code → Prop"
 
-def coverageOf (statement : Name) : Name := statement.getPrefix ++ `Coverage
-
-def compute (symbol : String) (statement coverage : Name) : CoreM String := do
+def compute (symbol : String) (statement : Name) : CoreM String := do
   let env ← getEnv
   codePredicate env statement
-  codePredicate env coverage
   let specModule ← moduleOf env statement
-  unless (← moduleOf env coverage) == specModule do
-    throwError "{coverage} must be defined in {specModule}"
   checkImports env specModule [specModule] {}
-  let encoded ← declarations env specModule [statement, coverage] {} #[]
+  let encoded ← declarations env specModule [statement] {} #[]
   let toolchain ← IO.FS.readFile "lean-toolchain"
   let manifest ← IO.FS.readFile "lake-manifest.json"
   let header := do
-    atom "riscfree-behavioral-approval-v1"
+    atom "riscfree-behavioral-approval-v2"
     atom symbol
     name statement
-    name coverage
     atom toolchain
     atom manifest
     number encoded.size
@@ -207,6 +201,6 @@ def compute (symbol : String) (statement coverage : Name) : CoreM String := do
   return (← sha256 input).trimAscii.toString
 
 def printDigest (symbol : String) (statement : Name) : CoreM Unit := do
-  IO.println s!"{symbol} {statement} {← compute symbol statement (coverageOf statement)}"
+  IO.println s!"{symbol} {statement} {← compute symbol statement}"
 
 end StatementDigest

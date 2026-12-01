@@ -5,16 +5,16 @@
 State on December 1, 2026. Read `AGENTS.md`, [the architecture decisions](../docs/architecture-decisions.md),
 and [the approved plan](behavioral-approval-plan.md) first. The owner has
 approved the plan, including the premise that the input words lie outside the
-callee's stack region. Implementation of the plan has not started.
+callee's stack region. This handoff also records the baseline before implementation.
 
 ## Rules that still hold
 
 - Work on branch `starter-export` in the worktree below; commit and push it.
   Do not merge into riscfree `main`, push tags, or publish an image or the
   public starter without the owner's explicit go-ahead.
-- Approvals are the owner's: never edit `approved-statements.txt` except as a
-  temporary, uncommitted-to-`starter-export` line in a throwaway copy, never run
-  `just approve-statement`, never set `RISCFREE_APPROVE_IN_TEST` outside CI's
+- Approvals are the owner's. Keep `approved-statements.txt` read-only in
+  the experiments, the export, and the prepared container. Only the owner
+  runs `just approve-statement`. The test bypass belongs to CI's existing
   negative tests.
 - Leave the containers `riscfree-starter` and `riscfree-starter-next` running
   and the volumes intact. Delete nothing without asking.
@@ -56,19 +56,19 @@ The starter is generated: edit `starter/` in the worktree, then export with
 Lean, Rust, and script changes never need a new image: the checkout in the
 volume keeps its `.lake`, and Lake rebuilds only the modules that changed.
 
-1. In WSL, refresh the export repository from the worktree:
-   `cd ~/programs/mcu/worktrees/riscfree-starter-export && just export-starter-repository ~/.cache/riscfree-starter/local/export`.
-   It recreates a one-commit repository, so its history is unrelated to the
-   container's checkout.
+1. In WSL, create a one-commit export from the worktree at a fresh path under
+   `~/.cache/riscfree-starter/local/` with `just export-starter-repository <path>`.
+   Use the fresh path for the mount below. The one-commit history is unrelated
+   to the container's checkout.
 2. With a throwaway container on the same volume, check the new commit out in
    the container's checkout (it must have no uncommitted changes), then give the
    files back to `ubuntu`. The export appears root-owned through the mount,
-   hence root and `safe.directory`:
+   hence root and `safe.directory`. Set `export_path` to the fresh path from step 1.
 
    ```bash
    wslc.exe run --rm --user root --entrypoint sh \
      -v riscfree-starter-next:/workspace \
-     -v "$(wslpath -w ~/.cache/riscfree-starter/local/export):/src:ro" \
+     -v "$(wslpath -w "$export_path"):/src:ro" \
      riscfree-starter-local:dev-next -c \
      "cd /workspace/riscfree-starter && git -c safe.directory='*' fetch -q /src main && git -c safe.directory='*' checkout -q -B main FETCH_HEAD && find . -path ./.lake -prune -o -exec chown 1000:1000 {} +"
    ```
@@ -79,22 +79,27 @@ volume keeps its `.lake`, and Lake rebuilds only the modules that changed.
    approves, and approval is the last step.
 3. In the container, `just verify`.
 
-For quick iteration, the WSL dev copy is faster: `just export-starter ~/.cache/riscfree-starter/local/dev`,
-then commit there (the export overwrites the approval file with the committed one).
+For quick iteration, the WSL dev copy is faster. Export into a fresh directory
+and copy the source changes into the dev copy, skipping its approval file.
+Keep the existing `.lake` and the old dev-only approval local to that copy.
 
 ## Test commands
 
 - riscfree proofs: `just prove` in the worktree (about 200 s; 160 Lean files).
 - Starter acceptance experiments in the dev copy:
-  `scripts/starter-behavioral-experiments.sh ~/.cache/riscfree-starter/local/dev ~/programs/mcu/worktrees/riscfree-starter-export/scripts/fixtures/starter-popcount128-seeded.patch`
-  (about 20 minutes, log in `~/deldir/riscfree-starter/logs/`). It records the
-  current digest as a temporary approval commit in the dev copy, then checks
-  the original, the seeded second implementation, a wrong implementation, an
-  edited statement, a decoy table, the approval guard, digest stability, and
-  `just kernel-check`. Last run on `910d215`: all passed. Its edits match
-  today's `Spec.lean` and `Routines.lean` text (for example the
-  `image : CodeImage code base machine` line), so update it with the plan and
-  add the third fixture to it.
+
+  ```bash
+  cd ~/programs/mcu/worktrees/riscfree-starter-export &&
+  scripts/starter-behavioral-experiments.sh ~/.cache/riscfree-starter/local/dev \
+    "$PWD/scripts/fixtures/starter-popcount128-seeded.patch" \
+    "$PWD/scripts/fixtures/starter-popcount128-stack.patch"
+  ```
+
+  The runner checks the original and both variants for Lean correctness,
+  matching linked bytes, axioms, QEMU behavior, and an identical candidate
+  digest. It checks the expected approval rejection, runs the wrong-byte,
+  edited-spec and decoy-table tests, and replays the kernel. Logs are in
+  `~/deldir/riscfree-starter/logs/`.
 - In a container: `just verify`, `just statement Routines.Popcount128.Spec`,
   `just statement-digest popcount128 Routines.Popcount128.Spec`.
 - Image test after approval: `just starter-image-test dev-next`.
@@ -106,8 +111,8 @@ then commit there (the export overwrites the approval file with the committed on
   `approved-statements.txt` still has the previous-format line
   `Routines.Popcount128.Spec e3352af08585b946`. Every exported-starter
   `just verify` fails this way until the owner approves. Do not work around it.
-- The current digest, `aa7ac1ce…bdfa38`, is for the pre-plan statement and
-  will change with the plan; the owner has not approved it.
+- The pre-plan digest was `aa7ac1ce…bdfa38`. The owner reviews and approves
+  the digest of the implemented statement after the experiments.
 
 ## Remaining work
 

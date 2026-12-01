@@ -18,8 +18,7 @@ For every routine in `Routines.registry`, the checks require that
    to the exact named table used for the linked-byte checks;
 2. the behavioral predicate and input coverage, with their semantic
    dependencies, have the digest a reviewer approved for this symbol;
-3. there is a coverage theorem for the exact table and an application of
-   correctness on concrete witnesses;
+3. a nonvacuity theorem for that table applies correctness to witnesses;
 4. the `routines` object exports exactly the registered functions, and the
    registry is not empty, so `just prove` never passes without verifying a
    routine;
@@ -128,24 +127,15 @@ def checkContract (routine : Routine) (table : Name) : CoreM String := do
   let expectedDecode := mkApp (mkConst ``Riscfree.RV32.TableDecodes) (mkConst table)
   unless decodeProof.type == expectedDecode do
     throwError "{decode} must state exactly {expectedDecode}"
-  let coverage := StatementDigest.coverageOf routine.statement
-  let expectedCoverage := mkApp (mkConst coverage) (mkConst table)
-  let mut coversInputs := false
-  let mut invokesCorrectness := false
+  if routine.nonvacuity.isEmpty then
+    throwError "{routine.symbol} must register a witness theorem that uses {routine.correctness}"
   for nonvacuity in routine.nonvacuity do
     let some (.thmInfo info) := env.find? nonvacuity
       | throwError "{nonvacuity} is not a theorem"
-    if info.type == expectedCoverage then
-      coversInputs := true
-    else
-      unless (closure env true [nonvacuity] {}).contains routine.correctness &&
-          (closure env false (info.type.getUsedConstants.toList) {}).contains table do
-        throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {table}"
-      invokesCorrectness := true
-  unless coversInputs && invokesCorrectness do
-    throwError "{routine.symbol} must register a proof of {expectedCoverage} and a witness theorem \
-      that uses {routine.correctness}"
-  StatementDigest.compute routine.symbol routine.statement coverage
+    unless (closure env true [nonvacuity] {}).contains routine.correctness &&
+        (closure env false (info.type.getUsedConstants.toList) {}).contains table do
+      throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {table}"
+  StatementDigest.compute routine.symbol routine.statement
 
 def requireApproval (routine : Routine) (computed : String) (approved : List Approval) : CoreM Unit := do
   let some recorded := approved.find? (fun entry => entry.symbol == routine.symbol)

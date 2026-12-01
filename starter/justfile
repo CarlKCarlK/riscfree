@@ -49,7 +49,13 @@ statement name:
     set -euo pipefail
     statement="{{name}}"
     lake build "$statement"
-    printf 'import %s\nset_option pp.fieldNotation false\n#print %s\n#print %s.Coverage\n' "{{name}}" "{{name}}" "${statement%.*}" | lake env lean --stdin
+    namespace=${statement%.*}
+    {
+        printf 'import %s\nset_option pp.fieldNotation false\n' "$statement"
+        printf '#print %s\n' "$statement" "$namespace.Correct" "$namespace.Coverage" \
+            "$namespace.Premises" "$namespace.ReturnsIn" \
+            Riscfree.RV32.CallEntry Riscfree.RV32.FirstReturn Riscfree.RV32.StepWrites
+    } | lake env lean --stdin
 
 [doc("Compute the approval digest without writing an approval")]
 statement-digest symbol name:

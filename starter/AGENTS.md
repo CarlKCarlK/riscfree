@@ -99,13 +99,15 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
    `set_option maxHeartbeats 16000000 in`. Build with
    `lake build Routines.<Name>.Code`.
 5. **Write the statement** in `Spec.lean` as `Premises`, `ReturnsIn`,
-   `Spec`, and `Coverage`. Start from the person's English specification.
-   State the ABI entry, argument registers, code image, and the values and
-   permissions for memory the routine accesses. Cover every legitimate input.
+   `Correct`, `Coverage`, and `Spec`. Start from the person's English
+   specification. Use `CallEntry` for the ABI entry and code image. State the
+   argument registers and the values and permissions for memory the routine
+   accesses. Cover every legitimate input.
    Use `FirstReturn` to describe execution to the caller. Specify the result,
-   allowed memory effects, and preserved registers. Include a count or bound
-   when the behavior requires one. Parameterize the statement and coverage
-   by `Code`, with no import of the implementation table.
+   allowed memory effects, and preserved registers. Keep implementation counts
+   in separate theorems. Parameterize `Spec` by `Code`, without importing the
+   implementation table. The proof chooses one stack size for correctness and
+   coverage.
 6. **Stop for review.** Show the person `Spec.lean` and the output of
    `just statement Routines.<Name>.Spec`. Explain how each premise and result
    follows from the English specification. Ask them to run
@@ -115,12 +117,12 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
    `proof/Routines/<Name>.lean`. Use a snapshot of the PC and the registers
    the routine writes, one lemma per instruction, and invariants for loops.
    Compose the execution with `CodeTrace.append`.
-8. **Prove nonvacuity.** Prove `Coverage instructions` and exhibit concrete
-   machines that satisfy the premises on each execution path. Apply
-   correctness to the witnesses. Register both the coverage theorem and a
-   theorem invoking correctness. See the guide and the `popcount128` proof.
-9. **Register the routine** in `proof/Routines.lean`: import its proof and
-   nonvacuity modules and add its entry to `registry`.
+8. **Prove nonvacuity.** Prove `Coverage instructions stackBytes` as part of
+   `Spec` and exhibit concrete machines that satisfy the premises on each
+   execution path. Apply correctness to the witnesses. Register the theorem
+   invoking correctness. See the guide and the `popcount128` proof.
+9. **Register the routine** in `proof/Routines.lean`. Import its proof and add
+   its entry to `registry`.
 10. **Run `just verify`**, and `just kernel-check 2` before calling the work
     done.
 

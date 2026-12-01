@@ -11,24 +11,32 @@ statement a person reviewed and approved. `just prove` also checks that:
 
 - the executable holds exactly those words, and every control transfer
   resolves;
-- the behavioral specification and input coverage still have the approved
+- the behavioral specification, which includes input coverage, still has the approved
   digest for this symbol (`proof/Routines/approved-statements.txt`);
 - the correctness and decoding theorems name the exact registered table;
-- the input coverage theorem establishes that the reviewed domain is
-  realizable, and a nonvacuity theorem applies correctness to concrete machines;
+- the proof realizes every input under the same stack bound it uses for
+  correctness, and a nonvacuity theorem applies correctness to witness machines;
 - no source uses `sorry`, new axioms, or tactics that trust compiled code,
   and every declaration uses only Lean's three standard axioms and the Sail
-  model's 69 declared extern stubs.
+  model's reviewed extern stubs. A separate audit follows the execution paths
+  of the verified instruction table and checks a smaller list.
 
-QEMU runs the tests as a cross-check; it is not part of the proof.
+QEMU runs the tests as an independent cross-check.
 
 ## What is trusted
 
-With any installation: the pinned Lean toolchain (its kernel above all), the
-Sail model and its Lean translation, Pico FV, Mathlib's official precompiled
-build, the pinned Rust compiler that produced the bytes, and the reviewer's
-judgment that the approved statement says what is intended. Interrupts and
-hardware counters are outside the model.
+The proof relies on the pinned Lean kernel, the Sail model and its Lean
+translation, the Lean libraries, and the reviewed source of the checker.
+The checker binds the proof to the linked ELF and audits the allowed axioms.
+The Rust compiler and linker produce the bytes that the checker compares.
+The reviewer judges whether the approved Lean statement captures the
+intended behavior.
+
+The result describes uninterrupted execution on the pinned Sail model under
+the call premises. QEMU, hardware, operating systems, interrupts, and
+hardware counters are outside this guarantee. The checker compares the
+QEMU harness ELF. A different deployment artifact needs its own byte and
+placement checks.
 
 ## What the prebuilt container adds
 
@@ -39,9 +47,8 @@ its inputs match, without recompiling or rechecking it. So, compared with a
 native installation, you also trust that the image's compiled modules came
 from their sources and that its toolchain binaries are the official ones.
 
-What does not change: the statement approval, the linked-byte checks, the
-source scan, and the axiom audit run on your machine every time, and any
-module whose sources you change is recompiled.
+The statement approval, linked-byte checks, source scan, and axiom audit run
+on your machine every time. Lake recompiles modules whose sources you change.
 
 ## Checking the container
 
@@ -77,16 +84,18 @@ From strongest convenience to strongest independence:
 
 A reviewer reads `Spec.lean` and its shared definitions, then runs
 `just approve-statement SYMBOL Routines.<Name>.Spec`. The record binds the
-symbol to the specification and coverage predicates. SHA-256 covers a
-versioned structural encoding of their elaborated Lean declarations and
-dependencies, plus the Lean toolchain and Lake dependency pins.
+symbol to the specification. SHA-256 covers a versioned structural encoding
+of the elaborated specification and its transitive dependencies, including
+coverage and the shared call contract, plus the Lean toolchain and Lake
+dependency pins.
 `just statement-digest SYMBOL Routines.<Name>.Spec` computes the same
 digest for review.
 
-The linked table is an argument of the reviewed predicates. Replacing an
-implementation requires a matching table, Sail decoding, correctness proof,
-and coverage proof. The existing approval applies when the reviewed
-predicates and their dependencies have the same digest.
+The linked table is an argument of the reviewed specification. Replacing an
+implementation requires a matching table, Sail decoding, and a proof of
+correctness and coverage for its chosen stack size. The existing approval
+applies when the specification and its dependencies have the same digest.
+Changes to shared definitions or the dependency pins require renewed approval.
 
 `just approve-statement` refuses to run without an interactive terminal and
 asks the reviewer to type the routine's symbol, so an approval cannot be
@@ -99,11 +108,11 @@ build in a trusted checkout. Someone with write access to both the workspace
 and its checks can replace those inputs. Keep the approval record under
 human review and compare it to the trusted Git revision during verification.
 
-`FirstReturn` requires at least one retired instruction and an exterior
-return address. Before return, each instruction fetches and decodes a word
-from its verified image and preserves the bytes of that image. The split
-between code bytes and data bytes allows a future memory-writing spec to
-describe its permitted writes. The current `popcount128` contract uses a
-single image and preserves all data memory. To support a verified call
-in a behavior trace, the caller's contract must identify the approved callee,
-and the checker must bind its table and placement to the linked call target.
+`FirstReturn` requires a positive, finite trace ending at the caller address.
+Each retired instruction fetches and decodes a word from the linked image.
+Only the callee's stack may receive stores. The trace checks each store's
+full byte range, including a store that leaves the byte values the same.
+The input and image lie outside the stack, so the proof preserves both.
+The stack pointer and all registers outside the specified call-clobbered set
+are restored at return. The current contract covers leaf routines with
+stack-only writes.

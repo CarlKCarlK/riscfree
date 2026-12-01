@@ -3,40 +3,20 @@ import Riscfree.RV32.FirstReturn
 /-!
 # Specification of `popcount128`
 
-English specification: `popcount128(words)` returns the number of one bits
-in the four 32-bit words that `words` points to, writes no memory, changes
-only caller-saved registers, and returns to its caller.
+`popcount128(words)` counts the one bits in four 32-bit words and returns
+to its caller. The implementation chooses how many bytes it needs below the
+entry stack pointer. It can write only inside that region, even for a store
+that would leave the byte values unchanged. The input words lie outside
+that region. At return, the stack pointer and every modeled register outside
+the integer ABI's caller-saved registers, PC and nextPC have their entry
+values, as does memory outside the stack.
 
-This file is the statement a reviewer approves. The proof in
-`Routines/Popcount128.lean` must prove `Spec` applied to its linked instruction table.
-`just prove` checks that the approved statement's digest in
-`proof/Routines/approved-statements.txt` still matches, so a proof cannot
-change or weaken it unnoticed.
-
-The premises describe a call through the RISC-V C calling convention on the
-pinned Sail model:
-
-* `PC` holds `base`, the address of the routine's first instruction, and
-  Sail's `nextPC` agrees with it, as it does at every instruction boundary.
-* `a0` (`x10`) holds `input`, the address of the four words. A Rust
-  `&[u32; 4]` is four-byte aligned.
-* `InputWords`: each of the four words at `input`, `input + 4`, `input + 8`,
-  and `input + 12` is word-aligned, in readable memory, and holds the word
-  that `memory` gives for its address, little-endian.
-* `MachineMode`: the hart is in machine mode with `MPRV` clear, landing pads
-  and the host interface disabled, and `ra` holds a four-byte-aligned
-  `returnAddress`.
-* `multiply`: `misa` has the M extension, which the routine's `mul` needs.
-* `registers`: every integer register slot is present, as on an RV32 hart.
-* `CodeImage`: the linked words lie at `base` in memory, word-aligned and
-  fetchable.
-* `returnOutside`: the caller's return address is outside the routine image.
-
-The routine reaches the caller after a positive, finite number of instructions.
-Every retired instruction before then comes from the verified image and
-preserves its code bytes. At return, `a0` holds the bit count and memory is
-unchanged. Every modeled register outside the integer ABI's caller-saved
-registers, `PC`, and `nextPC` keeps its value.
+The caller supplies the linked code, an aligned and writable stack, four
+aligned readable input words, and a machine in the shared RV32 call-entry
+state with the M extension enabled. Every retired instruction comes from the
+linked image, and a first return occurs after finitely many instructions.
+For the same stack size, every 128-bit input must be realizable at one fixed
+placement. The proof certifies this behavior and coverage together.
 -/
 
 namespace Routines.Popcount128
@@ -63,36 +43,37 @@ def InputWords (machine : Machine) (input : BitVec 32) (memory : BitVec 32 → B
       machine.mem[address.toNat + 2]? = some byte2 ∧ machine.mem[address.toNat + 3]? = some byte3 ∧
       memory address = byte3 ++ byte2 ++ byte1 ++ byte0
 
--- A call of the routine at `base` with the four words at `input`.
-structure Premises (code : Code) (base returnAddress input : BitVec 32)
-    (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
-  pc : machine.regs.get? Register.PC = some base
-  nextPC : machine.regs.get? Register.nextPC = some base
+-- A call of the routine at `base` with four words outside the private stack.
+structure Premises (code : Code) (base returnAddress input stackPointer : BitVec 32)
+    (stackBytes : Nat) (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
+  entry : CallEntry code base returnAddress stackPointer stackBytes machine
   argument : machine.regs.get? Register.x10 = some input
   words : InputWords machine input memory
-  mode : MachineMode machine returnAddress
+  inputOutsideStack : ∀ address ∈ inputAddresses input, ∀ offset < 4,
+    ¬ StackContains stackPointer stackBytes (address.toNat + offset) 1
   multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
-  registers : IntegerRegistersPresent machine
-  image : CodeImage code base machine
-  returnOutside : OutsideCode code base returnAddress
 
 -- The result and frame at the first return, with the count available for separate theorems.
-def ReturnsIn (code : Code) (base returnAddress input : BitVec 32)
+def ReturnsIn (code : Code) (base returnAddress input stackPointer : BitVec 32) (stackBytes : Nat)
     (memory : BitVec 32 → BitVec 32) (machine : Machine) (count : Nat) : Prop :=
-  ∃ final, FirstReturn code base returnAddress count machine final ∧
+  ∃ final, FirstReturn code base returnAddress stackPointer stackBytes count machine final ∧
     final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) ∧
-    final.mem = machine.mem ∧
+    StackFrame stackPointer stackBytes machine final ∧
     ∀ register ∉ CallClobbered, final.regs.get? register = machine.regs.get? register
 
-def Spec (code : Code) : Prop :=
-  ∀ (base returnAddress input : BitVec 32) (memory : BitVec 32 → BitVec 32) (machine : Machine),
-    Premises code base returnAddress input memory machine →
-    ∃ count, ReturnsIn code base returnAddress input memory machine count
+def Correct (code : Code) (stackBytes : Nat) : Prop :=
+  ∀ (base returnAddress input stackPointer : BitVec 32)
+    (memory : BitVec 32 → BitVec 32) (machine : Machine),
+    Premises code base returnAddress input stackPointer stackBytes memory machine →
+    ∃ count, ReturnsIn code base returnAddress input stackPointer stackBytes memory machine count
 
 -- Every bit pattern is realizable for the same fixed placement, for this image.
-def Coverage (code : Code) : Prop :=
-  ∃ base returnAddress input, ∀ bits : BitVec 128,
-    ∃ memory machine, Premises code base returnAddress input memory machine ∧
+def Coverage (code : Code) (stackBytes : Nat) : Prop :=
+  ∃ base returnAddress input stackPointer, ∀ bits : BitVec 128,
+    ∃ memory machine, Premises code base returnAddress input stackPointer stackBytes memory machine ∧
       inputBits memory input = bits
+
+def Spec (code : Code) : Prop :=
+  ∃ stackBytes, Correct code stackBytes ∧ Coverage code stackBytes
 
 end Routines.Popcount128

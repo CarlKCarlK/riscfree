@@ -1,0 +1,338 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -14,5 +14,17 @@
+     for word in words {
+         total += word.count_ones();
+     }
+-    total as u8
++    let result = total as u8;
++    #[cfg(target_arch = "riscv32")]
++    // SAFETY: The assembly allocates a 16-byte aligned slot, stores within
++    // that slot, and restores the stack pointer before leaving the block.
++    unsafe {
++        core::arch::asm!(
++            "addi sp, sp, -16", // Allocate the scratch slot.
++            "sw a1, 0(sp)",    // Save the result in the slot.
++            "addi sp, sp, 16", // Release the slot.
++            in("a1") result,
++        );
++    }
++    result
+ }
+--- a/proof/Routines/Popcount128.lean
++++ b/proof/Routines/Popcount128.lean
+@@ -1,6 +1,7 @@
+ import Routines.Popcount128.Nonvacuity
+ import Riscfree.RV32.Entry
+ import Riscfree.RV32.Platform
++import Riscfree.RV32.Store
+
+ /-!
+ # `popcount128` meets its specification
+@@ -11,7 +12,7 @@
+ separately or moves whole nibbles without a carry, and the 16 nibble values
+ are checked exhaustively. The proof of the linked code follows a register
+ snapshot through the 10 setup instructions, four iterations of the 16-
+-instruction loop body, and the 2 return instructions.
++instruction loop body, and five instructions to spill the count and return.
+ -/
+
+ namespace Routines.Popcount128
+@@ -217,10 +218,11 @@
+
+ section State
+
+--- The relative PC and the nine registers the routine writes: `t0` and
++-- The relative PC and the registers the routine writes: `sp`, `t0`, and
+ -- `a0`–`a7`. Byte memory and every other register stay in the Sail frame.
+ structure Snapshot where
+   pc : Word := 0
++  sp : Word
+   a0 : Word
+   a1 : Word := 0
+   a2 : Word := 0
+@@ -232,10 +234,11 @@
+   t0 : Word := 0
+
+ instance : RegisterView Snapshot where
+-  tracked := [5, 10, 11, 12, 13, 14, 15, 16, 17]
++  tracked := [2, 5, 10, 11, 12, 13, 14, 15, 16, 17]
+   pc state := state.pc
+   value state index :=
+     match index.val with
++    | 2 => state.sp
+     | 5 => state.t0
+     | 10 => state.a0
+     | 11 => state.a1
+@@ -481,23 +484,41 @@
+   exact platform.common.bne fetched decoded (syncRead state (by decide)) (syncRead state (by decide))
+     (by rw [viewPc, atPC]; decide) (by advance [viewPc, atPC])
+
++-- `addi sp, sp, -16`
++private theorem allocateSlot (state : Snapshot) (atPC : state.pc = 104#32) :
++    step (sync base frame state) =
++      some (sync base frame { state with pc := 108, sp := state.sp - 16 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
++  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide)
++    (by simp only [BitVec.sub_eq_add_neg]; advance [viewPc, atPC])
++
++-- `addi sp, sp, 16`
++private theorem releaseSlot (state : Snapshot) (atPC : state.pc = 112#32) :
++    step (sync base frame state) =
++      some (sync base frame { state with pc := 116, sp := state.sp + 16 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨28, by decide⟩ atPC
++  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide)
++    (by advance [viewPc, atPC])
++
+ -- `zext.b a0, a1`
+-private theorem returnByte (state : Snapshot) (atPC : state.pc = 104#32) :
+-    step (sync base frame state) =
+-      some (sync base frame { state with pc := 108, a0 := state.a1 &&& 255#32 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
++private theorem returnByte (state : Snapshot) (atPC : state.pc = 116#32) :
++    step (sync base frame state) =
++      some (sync base frame { state with pc := 120, a0 := state.a1 &&& 255#32 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨29, by decide⟩ atPC
+   exact Step.andi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+
+ -- `ret`
+-private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 108#32) :
++private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 120#32) :
+     step (sync base frame state) =
+       some (sync base frame { state with pc := returnAddress - base }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨27, by decide⟩ atPC
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨30, by decide⟩ atPC
+   exact platform.common.ret fetched decoded (by decide) (by advance [viewPc])
+
+ end Steps
+
+ /-! ## Setup, loop body, and exit -/
++
++private def stackBytes : Nat := 16
+
+ section Phases
+
+@@ -578,14 +599,88 @@
+   refine traceStep platform ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
+   exact .done _
+
+-private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
+-    CodeTrace instructions base stackPointer stackBytes 2 (sync base frame state) (sync base frame
+-      { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
+-  refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+-  refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
+-  exact .done _
+-
+ end Phases
++
++set_option maxHeartbeats 1000000 in
++private theorem finish {base input returnAddress stackPointer : Word} {frame : Machine}
++    {memory : Word → Word} (platform : Platform base frame input returnAddress memory)
++    (premises : Premises instructions base returnAddress input stackPointer stackBytes memory frame)
++    (state : Snapshot) (atPC : state.pc = 104#32) (stackRead : state.sp = stackPointer) :
++    CodeTrace instructions base stackPointer stackBytes 5 (sync base frame state)
++      (sync base (setWord frame (stackPointer - 16#32).toNat state.a1)
++        { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
++  let allocated : Snapshot := { state with pc := 108, sp := state.sp - 16 }
++  let spilled : Snapshot := { allocated with pc := 112 }
++  let slot := stackPointer - 16#32
++  let stored := setWord frame slot.toNat state.a1
++  have pointer : allocated.sp = slot := by simp [allocated, slot, stackRead]
++  have enough : 16 ≤ stackPointer.toNat := premises.entry.stackFits
++  have topAligned := premises.entry.stackAligned
++  have slotNat : slot.toNat = stackPointer.toNat - 16 :=
++    BitVec.toNat_sub_of_le (BitVec.le_def.mpr enough)
++  have aligned : slot.toNat % 4 = 0 := by omega
++  have inside : StackContains stackPointer stackBytes slot.toNat 4 := by
++    unfold StackContains stackBytes
++    omega
++  have preserves (byte : Nat) (outside : ¬ StackContains stackPointer stackBytes byte 1) :
++      stored.mem[byte]? = frame.mem[byte]? := by
++    apply storeWordOutside
++    unfold StackContains at inside outside
++    omega
++  have entry := premises.entry
++  have afterMode : MachineMode stored returnAddress := entry.mode.withMemory stored.mem
++  have afterImage : CodeImage instructions base stored :=
++    entry.image.withMemory stored.mem fun byte low high => preserves byte (entry.codeOutsideStack byte low high)
++  have afterWords : InputWords stored input memory := by
++    intro address member
++    obtain ⟨regions, region, byte0, byte1, byte2, byte3, regionsRead, matched, readable,
++      addressAligned, first, second, third, fourth, value⟩ := premises.words address member
++    have regionsStored := readReg_succ.mp regionsRead
++    refine ⟨regions, region, byte0, byte1, byte2, byte3,
++      readReg_succ.mpr regionsStored, matched, readable, addressAligned,
++      ?_, ?_, ?_, ?_, value⟩
++    · simpa only [Nat.add_zero] using
++        (preserves _ (premises.inputOutsideStack address member 0 (by decide))).trans first
++    · exact (preserves _ (premises.inputOutsideStack address member 1 (by decide))).trans second
++    · exact (preserves _ (premises.inputOutsideStack address member 2 (by decide))).trans third
++    · exact (preserves _ (premises.inputOutsideStack address member 3 (by decide))).trans fourth
++  have afterPlatform : Platform base stored input returnAddress memory := by
++    obtain ⟨misa, misaRead, hasMultiply⟩ := premises.multiply
++    have misaStored := readReg_succ.mp misaRead
++    exact ⟨Riscfree.RV32.Platform.ofCodeImage afterMode afterImage afterWords,
++      misa, readReg_succ.mpr misaStored, hasMultiply⟩
++  refine traceStep platform ⟨26, by decide⟩ (allocateSlot platform state atPC) ?_ atPC
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform allocated ⟨27, by decide⟩ rfl
++  have spRead : read_xreg 2 (sync base frame allocated) = .ok slot (sync base frame allocated) := by
++    rw [← pointer]
++    exact syncRead allocated (by decide)
++  obtain ⟨regions, region, regionsRead, matched, writable⟩ :=
++    entry.stackWritable slot 4 (by decide) aligned inside
++  have nextPC := entry.mode.toMachineState.storeWord (base := base) allocated
++    (base + RegisterView.pc allocated + 4#32) slot state.a1 regions region regionsRead matched
++      writable aligned
++  have retired : step (sync base frame allocated) = some (sync base stored spilled) := by
++    have stepped := Step.sw (base := base) (frame := frame) (state := allocated) (next := spilled)
++      (word := 0x00b12023) (address := reg 2) (source := reg 11) (imm := 0) (pointer := slot)
++      (value := state.a1) fetched decoded spRead (syncRead allocated (index := 11) (by decide))
++      (by simpa using nextPC) (by advance [viewPc, allocated, spilled])
++    simpa [stored] using stepped
++  have storePC := readReg_succ.mp (syncReadPC (base := base) (frame := frame) allocated)
++  refine .next ⟨27, by decide⟩ storePC (entry.mode.toMachineState.atSync base allocated) fetched decoded retired ?_ ?_
++  · refine StepWrites.store (address := reg 2) (source := reg 11) (imm := 0) (width := 4)
++      (state := sync base frame allocated) (nextState := sync base stored spilled)
++      (pointer := slot) (by decide) spRead ?_ ?_
++    · simpa using inside
++    · intro byte outside
++      rw [syncMem, syncMem]
++      exact storeWordOutside _ _ _ _ (by simpa using outside)
++  · have release : step (sync base stored spilled) =
++        some (sync base stored { state with pc := 116 }) := by
++      simpa only [spilled, allocated, BitVec.sub_add_cancel] using releaseSlot afterPlatform spilled rfl
++    refine traceStep afterPlatform ⟨28, by decide⟩ release ?_
++    refine traceStep afterPlatform ⟨29, by decide⟩ (returnByte afterPlatform _ rfl) ?_
++    refine traceStep afterPlatform ⟨30, by decide⟩ (returnToCaller afterPlatform _ rfl) ?_
++    exact .done _
+
+ /-! ## The approved statement -/
+
+@@ -617,12 +712,10 @@
+   obtain ⟨value, stored⟩ := registers index nonzero
+   exact ⟨value, readReg_succ.mpr stored⟩
+
+-private def stackBytes : Nat := 0
+-
+ -- This exact instruction count applies to this linked implementation.
+ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
+     (premises : Premises instructions base returnAddress input stackPointer stackBytes memory machine) :
+-    ReturnsIn instructions base returnAddress input stackPointer stackBytes memory machine 76 := by
++    ReturnsIn instructions base returnAddress input stackPointer stackBytes memory machine 79 := by
+   have platform : Platform base machine input returnAddress memory :=
+     ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
+       premises.multiply⟩
+@@ -634,15 +727,17 @@
+   obtain ⟨a5, a5Read⟩ := integerRead premises.entry.registers 15
+   obtain ⟨a6, a6Read⟩ := integerRead premises.entry.registers 16
+   obtain ⟨a7, a7Read⟩ := integerRead premises.entry.registers 17
+-  let initial : Snapshot := { a0 := input, a1, a2, a3, a4, a5, a6, a7, t0 }
++  let initial : Snapshot := { sp := stackPointer, a0 := input, a1, a2, a3, a4, a5, a6, a7, t0 }
+   have entry : sync base machine initial = machine :=
+     syncSelf base machine initial
+       (by
+         intro index member
+-        change index ∈ ([5, 10, 11, 12, 13, 14, 15, 16, 17] : List (Fin 32)) at member
++        change index ∈ ([2, 5, 10, 11, 12, 13, 14, 15, 16, 17] : List (Fin 32)) at member
+         simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+         -- `read_xreg n` unfolds to Sail's read of register `xn`.
+-        rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
++        rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
++        · exact (readReg_succ.mpr premises.entry.sp :
++            Sail.readReg Register.x2 machine = .ok stackPointer machine)
+         · exact (t0Read : Sail.readReg Register.x5 machine = .ok t0 machine)
+         · exact (readReg_succ.mpr premises.argument :
+             Sail.readReg Register.x10 machine = .ok input machine)
+@@ -673,26 +768,26 @@
+     (by simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
+     (by simp [third, second, first, seed, setupResult, wordResult, initial, inputAddresses,
+       BitVec.add_assoc])
+-  have returned := finish (stackPointer := stackPointer) (stackBytes := stackBytes) platform fourth
++  let stored := setWord machine (stackPointer - 16#32).toNat fourth.a1
++  have returned := finish platform premises fourth
+     (by simp [fourth, third, second, first, seed, setupResult, wordResult, initial,
+-      BitVec.add_assoc])
++      BitVec.add_assoc]) rfl
+   have trace := setupStep.append (firstStep.append
+     (secondStep.append (thirdStep.append (fourthStep.append returned))))
+   have target : base + RegisterView.pc last = returnAddress := by
+     change base + (returnAddress - base) = returnAddress
+     rw [BitVec.add_comm, BitVec.sub_add_cancel]
+-  have pcRead := syncReadPC (base := base) (frame := machine) last
++  have pcRead := syncReadPC (base := base) (frame := stored) last
+   rw [target] at pcRead
+-  refine ⟨sync base machine last, ⟨by decide, ?_, premises.entry.image.fits, premises.entry.returnOutside,
+-    readReg_succ.mp pcRead, ?_⟩, ?_, ?_, ?_⟩
+-  · have trace : CodeTrace instructions base stackPointer stackBytes 76 (sync base machine initial)
+-        (sync base machine last) := trace
+-    exact Eq.mp (congrArg (fun start => CodeTrace instructions base stackPointer stackBytes 76 start
+-      (sync base machine last)) entry) trace
++  have entryTrace : CodeTrace instructions base stackPointer stackBytes 79 machine
++      (sync base stored last) := entry ▸ trace
++  refine ⟨sync base stored last,
++    ⟨by decide, entryTrace, premises.entry.image.fits, premises.entry.returnOutside,
++      readReg_succ.mp pcRead, ?_⟩, ?_, entryTrace.frame, ?_⟩
+   · unfold sync
+     rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
+-  · have read : Sail.readReg Register.x10 (sync base machine last) =
+-        .ok last.a0 (sync base machine last) := syncRead last (index := 10) (by decide)
++  · have read : Sail.readReg Register.x10 (sync base stored last) =
++        .ok last.a0 (sync base stored last) := syncRead last (index := 10) (by decide)
+     rw [readReg_succ.mp read]
+     have firstAddress : seed.a0 = input := rfl
+     have secondAddress : first.a0 = input + 4 := rfl
+@@ -722,28 +817,32 @@
+     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt total]
+     simp only [inputBits, BitVec.toNat_cpop_append]
+     omega
+-  · intro address _
+-    rw [syncMem]
+   · intro register outside
++    by_cases stackRegister : register = .x2
++    · subst register
++      have restored : Sail.readReg Register.x2 (sync base stored last) =
++          .ok stackPointer (sync base stored last) := syncRead last (index := 2) (by decide)
++      exact (readReg_succ.mp restored).trans premises.entry.sp.symm
+     have pc : register ≠ .PC := fun same => outside (same ▸ (by decide : Register.PC ∈ CallClobbered))
+     have next : register ≠ .nextPC := fun same =>
+       outside (same ▸ (by decide : Register.nextPC ∈ CallClobbered))
+     refine syncFrame last register pc next ?_
+     intro index member
+-    change index ∈ ([5, 10, 11, 12, 13, 14, 15, 16, 17] : List (Fin 32)) at member
++    change index ∈ ([2, 5, 10, 11, 12, 13, 14, 15, 16, 17] : List (Fin 32)) at member
+     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+-    rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
++    rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
++    · exact Ne.symm stackRegister
+     all_goals exact fun same => outside (same ▸ (by decide))
+
+ theorem popcount128SailCorrect : Spec instructions := by
+   refine ⟨stackBytes, ?_, Nonvacuity.coversEveryInput stackBytes (by decide)⟩
+   intro base returnAddress input stackPointer memory machine premises
+-  exact ⟨76, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
++  exact ⟨79, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
+
+ -- The exact-count theorem applies to a concrete call for every four words.
+ theorem nonvacuousSteps (w0 w1 w2 w3 : Word) :
+     ReturnsIn instructions Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop
+-      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 76 :=
++      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 79 :=
+   popcount128Steps _ _ _ _ _ _ (Nonvacuity.satisfiable stackBytes (by decide) w0 w1 w2 w3)
+
+ -- The approved theorem supplies both premises and a successful return for every input.
+--- a/proof/Routines/Popcount128/Code.lean
++++ b/proof/Routines/Popcount128/Code.lean
+@@ -46,8 +46,11 @@
+   , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  92: srli a7, a7, 0x18
+   , (0x00b885b3, .RTYPE (reg 11, reg 17, reg 11, .ADD))  --  96: add a1, a7, a1
+   , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 100: bne a0, a2, 40
+-  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 104: zext.b a0, a1
+-  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 108: ret
++  , (0xff010113, .ITYPE (0xff0, reg 2, reg 2, .ADDI))  -- 104: addi sp, sp, -16
++  , (0x00b12023, .STORE (0, reg 11, reg 2, 4))  -- 108: sw a1, 0(sp)
++  , (0x01010113, .ITYPE (16, reg 2, reg 2, .ADDI))  -- 112: addi sp, sp, 16
++  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 116: zext.b a0, a1
++  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 120: ret
+   ]
+
+ -- Sail decodes `mul` only when `misa.M` is set.

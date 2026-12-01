@@ -1,5 +1,4 @@
-import Routines.Popcount128.Spec
-import Routines.Popcount128.Code
+import Routines.Popcount128.Nonvacuity
 import Riscfree.RV32.Entry
 import Riscfree.RV32.Platform
 
@@ -502,7 +501,8 @@ end Steps
 
 section Phases
 
-variable {base input returnAddress : Word} {frame : Machine} {memory : Word → Word}
+variable {base input returnAddress stackPointer : Word} {stackBytes : Nat}
+  {frame : Machine} {memory : Word → Word}
 
 -- The setup loads the masks and the end pointer and clears the total. Each
 -- mask is written as its `lui` and `addi` parts; `setupMasks` evaluates them.
@@ -530,22 +530,25 @@ def wordResult (memory : Word → Word) (state : Snapshot) : Snapshot :=
 variable (platform : Platform base frame input returnAddress memory)
 include platform
 
--- Each step retires the table word at the snapshot PC and preserves the bytes.
+-- This phase uses only instructions that cannot write memory.
 private theorem traceStep {first second : Snapshot} {count : Nat} {final : Machine}
     (index : Fin instructions.length)
     (retired : step (sync base frame first) = some (sync base frame second))
-    (rest : CodeTrace instructions base count (sync base frame second) final)
-    (atPC : first.pc = BitVec.ofNat 32 (index.val * 4) := by rfl) :
-    CodeTrace instructions base (count + 1) (sync base frame first) final := by
+    (rest : CodeTrace instructions base stackPointer stackBytes count (sync base frame second) final)
+    (atPC : first.pc = BitVec.ofNat 32 (index.val * 4) := by rfl)
+    (noWrite : NoMemoryWrite instructions[index.val].2 = true := by decide) :
+    CodeTrace instructions base stackPointer stackBytes (count + 1) (sync base frame first) final := by
   have pc := readReg_succ.mp (syncReadPC (base := base) (frame := frame) first)
   rw [viewPc, atPC] at pc
   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform first index atPC
-  refine .next index pc fetched decoded retired ?_ rest
-  intro address _ _
-  rw [syncMem, syncMem]
+  have mode : MachineState frame :=
+    ⟨platform.common.privilege, platform.common.misa, platform.common.mseccfg,
+      platform.common.landingPad, platform.common.status, platform.common.htif⟩
+  exact .next index pc (mode.atSync base first) fetched decoded retired
+    (.none noWrite (by rw [syncMem, syncMem])) rest
 
 private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
-    CodeTrace instructions base 10 (sync base frame state) (sync base frame (setupResult state)) := by
+    CodeTrace instructions base stackPointer stackBytes 10 (sync base frame state) (sync base frame (setupResult state)) := by
   refine traceStep platform ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
   refine traceStep platform ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
   refine traceStep platform ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
@@ -560,7 +563,7 @@ private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
 
 private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
     (inRam : state.a0 ∈ inputAddresses input) :
-    CodeTrace instructions base 16 (sync base frame state) (sync base frame (wordResult memory state)) := by
+    CodeTrace instructions base stackPointer stackBytes 16 (sync base frame state) (sync base frame (wordResult memory state)) := by
   refine traceStep platform ⟨10, by decide⟩ (loadWord platform state atPC inRam) ?_ atPC
   refine traceStep platform ⟨11, by decide⟩ (advancePointer platform _ rfl) ?_
   refine traceStep platform ⟨12, by decide⟩ (alignPairs platform _ rfl) ?_
@@ -580,7 +583,7 @@ private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
   exact .done _
 
 private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
-    CodeTrace instructions base 2 (sync base frame state) (sync base frame
+    CodeTrace instructions base stackPointer stackBytes 2 (sync base frame state) (sync base frame
       { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
   refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
   refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
@@ -618,21 +621,23 @@ private theorem integerRead {machine : Machine} (registers : IntegerRegistersPre
   obtain ⟨value, stored⟩ := registers index nonzero
   exact ⟨value, readReg_succ.mpr stored⟩
 
+private def stackBytes : Nat := 0
+
 -- This exact instruction count applies to this linked implementation.
-theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Word) (machine : Machine)
-    (premises : Premises instructions base returnAddress input memory machine) :
-    ReturnsIn instructions base returnAddress input memory machine 76 := by
+theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
+    (premises : Premises instructions base returnAddress input stackPointer stackBytes memory machine) :
+    ReturnsIn instructions base returnAddress input stackPointer stackBytes memory machine 76 := by
   have platform : Platform base machine input returnAddress memory :=
-    ⟨Riscfree.RV32.Platform.ofCodeImage premises.mode premises.image premises.words,
+    ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
       premises.multiply⟩
-  obtain ⟨t0, t0Read⟩ := integerRead premises.registers 5
-  obtain ⟨a1, a1Read⟩ := integerRead premises.registers 11
-  obtain ⟨a2, a2Read⟩ := integerRead premises.registers 12
-  obtain ⟨a3, a3Read⟩ := integerRead premises.registers 13
-  obtain ⟨a4, a4Read⟩ := integerRead premises.registers 14
-  obtain ⟨a5, a5Read⟩ := integerRead premises.registers 15
-  obtain ⟨a6, a6Read⟩ := integerRead premises.registers 16
-  obtain ⟨a7, a7Read⟩ := integerRead premises.registers 17
+  obtain ⟨t0, t0Read⟩ := integerRead premises.entry.registers 5
+  obtain ⟨a1, a1Read⟩ := integerRead premises.entry.registers 11
+  obtain ⟨a2, a2Read⟩ := integerRead premises.entry.registers 12
+  obtain ⟨a3, a3Read⟩ := integerRead premises.entry.registers 13
+  obtain ⟨a4, a4Read⟩ := integerRead premises.entry.registers 14
+  obtain ⟨a5, a5Read⟩ := integerRead premises.entry.registers 15
+  obtain ⟨a6, a6Read⟩ := integerRead premises.entry.registers 16
+  obtain ⟨a7, a7Read⟩ := integerRead premises.entry.registers 17
   let initial : Snapshot := { a0 := input, a1, a2, a3, a4, a5, a6, a7, t0 }
   have entry : sync base machine initial = machine :=
     syncSelf base machine initial
@@ -652,27 +657,27 @@ theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Wo
         · exact (a5Read : Sail.readReg Register.x15 machine = .ok a5 machine)
         · exact (a6Read : Sail.readReg Register.x16 machine = .ok a6 machine)
         · exact (a7Read : Sail.readReg Register.x17 machine = .ok a7 machine))
-      (by simpa [initial] using premises.pc) (by simpa [initial] using premises.nextPC)
+      (by simpa [initial] using premises.entry.pc) (by simpa [initial] using premises.entry.nextPC)
   let seed := setupResult initial
   let first := wordResult memory seed
   let second := wordResult memory first
   let third := wordResult memory second
   let fourth := wordResult memory third
   let last : Snapshot := { fourth with pc := returnAddress - base, a0 := fourth.a1 &&& 255#32 }
-  have setupStep := setup platform initial rfl
-  have firstStep := oneWord platform seed rfl (by simp [seed, setupResult, initial, inputAddresses])
-  have secondStep := oneWord platform first
+  have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform initial rfl
+  have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform seed rfl (by simp [seed, setupResult, initial, inputAddresses])
+  have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform first
     (by simp [first, seed, setupResult, wordResult, initial])
     (by simp [first, seed, setupResult, wordResult, initial, inputAddresses])
-  have thirdStep := oneWord platform second
+  have thirdStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform second
     (by simp [second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
     (by simp [second, first, seed, setupResult, wordResult, initial, inputAddresses,
       BitVec.add_assoc])
-  have fourthStep := oneWord platform third
+  have fourthStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform third
     (by simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
     (by simp [third, second, first, seed, setupResult, wordResult, initial, inputAddresses,
       BitVec.add_assoc])
-  have returned := finish platform fourth
+  have returned := finish (stackPointer := stackPointer) (stackBytes := stackBytes) platform fourth
     (by simp [fourth, third, second, first, seed, setupResult, wordResult, initial,
       BitVec.add_assoc])
   have trace := setupStep.append (firstStep.append
@@ -682,11 +687,11 @@ theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Wo
     rw [BitVec.add_comm, BitVec.sub_add_cancel]
   have pcRead := syncReadPC (base := base) (frame := machine) last
   rw [target] at pcRead
-  refine ⟨sync base machine last, ⟨by decide, ?_, premises.image.fits, premises.returnOutside,
-    readReg_succ.mp pcRead, ?_⟩, ?_, syncMem _, ?_⟩
-  · have trace : CodeTrace instructions base 76 (sync base machine initial)
+  refine ⟨sync base machine last, ⟨by decide, ?_, premises.entry.image.fits, premises.entry.returnOutside,
+    readReg_succ.mp pcRead, ?_⟩, ?_, ?_, ?_⟩
+  · have trace : CodeTrace instructions base stackPointer stackBytes 76 (sync base machine initial)
         (sync base machine last) := trace
-    exact Eq.mp (congrArg (fun start => CodeTrace instructions base 76 start
+    exact Eq.mp (congrArg (fun start => CodeTrace instructions base stackPointer stackBytes 76 start
       (sync base machine last)) entry) trace
   · unfold sync
     rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
@@ -721,6 +726,8 @@ theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Wo
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt total]
     simp only [inputBits, BitVec.toNat_cpop_append]
     omega
+  · intro address _
+    rw [syncMem]
   · intro register outside
     have pc : register ≠ .PC := fun same => outside (same ▸ (by decide : Register.PC ∈ CallClobbered))
     have next : register ≠ .nextPC := fun same =>
@@ -733,8 +740,28 @@ theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Wo
     all_goals exact fun same => outside (same ▸ (by decide))
 
 theorem popcount128SailCorrect : Spec instructions := by
-  intro base returnAddress input memory machine premises
-  exact ⟨76, popcount128Steps base returnAddress input memory machine premises⟩
+  refine ⟨stackBytes, ?_, Nonvacuity.coversEveryInput stackBytes (by decide)⟩
+  intro base returnAddress input stackPointer memory machine premises
+  exact ⟨76, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
+
+-- The exact-count theorem applies to a concrete call for every four words.
+theorem nonvacuousSteps (w0 w1 w2 w3 : Word) :
+    ReturnsIn instructions Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop
+      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 76 :=
+  popcount128Steps _ _ _ _ _ _ (Nonvacuity.satisfiable stackBytes (by decide) w0 w1 w2 w3)
+
+-- The approved theorem supplies both premises and a successful return for every input.
+theorem nonvacuous (bits : BitVec 128) :
+    ∃ stackBytes base returnAddress input stackPointer memory machine count,
+      Premises instructions base returnAddress input stackPointer stackBytes memory machine ∧
+      inputBits memory input = bits ∧
+      ReturnsIn instructions base returnAddress input stackPointer stackBytes memory machine count := by
+  obtain ⟨stackBytes, correct, base, returnAddress, input, stackPointer, covers⟩ :=
+    popcount128SailCorrect
+  obtain ⟨memory, machine, premises, inputEq⟩ := covers bits
+  obtain ⟨count, returned⟩ := correct base returnAddress input stackPointer memory machine premises
+  exact ⟨stackBytes, base, returnAddress, input, stackPointer, memory, machine, count,
+    premises, inputEq, returned⟩
 
 end Correctness
 

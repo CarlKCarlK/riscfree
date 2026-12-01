@@ -1,59 +1,165 @@
 #!/usr/bin/env bash
-# Acceptance experiments for behavioral approval, run in a dev copy of the starter.
-# Usage: scripts/starter-behavioral-experiments.sh <dev copy> <absolute path of the seeded patch>
-# It commits a temporary test-only approval in the dev copy; never copy that commit anywhere.
-set -uo pipefail
-dev=${1:?dev copy}; patch=${2:?seeded patch}
+# Usage: scripts/starter-behavioral-experiments.sh DEV_COPY SEEDED_PATCH STACK_PATCH
+# Use absolute paths. The dev copy must contain the current starter export.
+# The approval gate is expected to reject an export awaiting owner approval.
+# Check the proof and linked bytes separately so the experiments can run then.
+set -euo pipefail
+
+dev=${1:?dev copy}
+seeded=${2:?seeded patch}
+stack=${3:?stack patch}
 cd "$dev" || exit 1
-log() { echo "[$(date +%H:%M:%S)] $*"; }
-pass() { log "PASS $*"; }
-fail() { log "FAIL $*"; }
+exec {lock}>"$(git rev-parse --git-path riscfree-behavioral-experiments.lock)"
+flock -n "$lock" || { echo "A behavioral experiment is already running in this dev copy." >&2; exit 1; }
+
+log_root="$HOME/deldir/riscfree-starter/logs"
+mkdir -p "$log_root"
+logs=$(mktemp -d "$log_root/behavioral.XXXXXXXX")
 approvals=proof/Routines/approved-statements.txt
-expect_reject() {  # reason, what
-    if just prove > /tmp/exp.log 2>&1; then fail "$2 was accepted"; tail -5 /tmp/exp.log; return; fi
-    if grep -qF "$1" /tmp/exp.log; then pass "$2 rejected ($1)"; else fail "$2 rejected for another reason"; grep -E "error" /tmp/exp.log | head -3; fi
+spec=proof/Routines/Popcount128/Spec.lean
+registry=proof/Routines.lean
+source=src/lib.rs
+active_patch=
+original_file=
+
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+
+restore_source() {
+    if [[ -n "$active_patch" ]]; then
+        git apply --reverse "$active_patch" || return
+        active_patch=
+    fi
+    if [[ -n "$original_file" ]]; then
+        cp "$logs/original" "$original_file" || return
+        original_file=
+    fi
 }
-record=$(just statement-digest popcount128 Routines.Popcount128.Spec 2>/dev/null | tail -1)
-log "digest record: $record"
-grep -v '^\(popcount128\|Routines.Popcount128.Spec\) ' "$approvals" > /tmp/approvals && echo "$record" >> /tmp/approvals && cp /tmp/approvals "$approvals"
-git add -A && git -c user.name=dev -c user.email=dev@localhost commit -q -m "temporary test approval (dev copy only)"
-cp "$approvals" /tmp/approvals.orig
 
-log "1. original implementation"
-s=$(date +%s); if just verify > /tmp/v1.log 2>&1; then pass "original verifies ($(( $(date +%s) - s )) s)"; else fail "original"; tail -15 /tmp/v1.log; fi
+backup_source() {
+    cp "$1" "$logs/original"
+    original_file=$1
+}
 
-log "2. second implementation against the same approval"
-git apply "$patch" || fail "patch did not apply"
-just disasm popcount128 2>/dev/null | grep -cE "^[0-9a-f]+: [0-9a-f]{8} " | sed 's/^/   variant instructions: /'
-s=$(date +%s); if just verify > /tmp/v2.log 2>&1; then pass "variant verifies ($(( $(date +%s) - s )) s)"; else fail "variant"; grep -E "error" /tmp/v2.log | head -8; fi
-cmp -s "$approvals" /tmp/approvals.orig && pass "approval file unchanged" || fail "approval file changed"
-[ "$(just statement-digest popcount128 Routines.Popcount128.Spec 2>/dev/null | tail -1)" = "$record" ] && pass "digest unchanged for the variant" || fail "digest changed"
-grep -h "popcount128Steps\|ReturnsIn instructions" proof/Routines/Popcount128.lean | head -3
-git checkout -q -- . && git clean -qfd proof src
+expect_reject() {
+    local reason=$1 name=$2
+    shift 2
+    if "$@" > "$logs/$name.log" 2>&1; then
+        log "FAIL $name was accepted"
+        return 1
+    fi
+    if ! grep -Eq "$reason" "$logs/$name.log"; then
+        log "FAIL $name was rejected for another reason"
+        tail -15 "$logs/$name.log"
+        return 1
+    fi
+    log "PASS $name rejected"
+}
 
-log "3. wrong implementation"
-sed -i 's|    total as u8|    (total + 1) as u8|' src/lib.rs
-expect_reject "bytes differ from the Lean proof" "a wrong implementation with the old proof"
-git checkout -q -- src
+run_checker() {
+    local mode=$1 output
+    local -a paths
+    local object= executable=
+    if [[ "$mode" == candidate || "$mode" == linked ]]; then
+        output=$(python3 infrastructure/scripts/build_harness.py infrastructure/emulator) || return
+        mapfile -t paths <<< "$output"
+        executable=${paths[0]}
+        object=${paths[1]}
+    fi
+    {
+        printf 'import Routines\n'
+        cat infrastructure/scripts/{StatementDigest,RoutineChecks}.lean
+        cat <<'LEAN'
+#eval do
+  let env ← Lean.getEnv
+  let some (.defnInfo registryValue) := env.find? ``Routines.registry
+    | throwError "Routines.registry must be a definition"
+  let [routine] := Routines.registry | throwError "expected only popcount128"
+  let [table] ← RoutineChecks.registryTables registryValue.value
+    | throwError "expected one table"
+LEAN
+        case "$mode" in
+            candidate)
+                printf '  let computed ← RoutineChecks.checkContract routine table\n'
+                printf '  unless computed == "%s" do throwError "statement digest changed"\n' "$digest"
+                printf '  RoutineChecks.checkObject "%s"\n' "$object"
+                printf '  Riscfree.verifyRoutine "%s" routine\n' "$executable"
+                printf '  RoutineChecks.checkUncompressed "%s" "%s"\n' "$executable" "$logs"
+                printf '  IO.FS.writeFile "%s/axiom-path-arguments" ("\\n".intercalate (← RoutineChecks.axiomPathArguments))\n' "$logs"
+                ;;
+            linked)
+                printf '  Riscfree.verifyRoutine "%s" routine\n' "$executable"
+                ;;
+            edited)
+                printf '  let computed ← RoutineChecks.checkContract routine table\n'
+                printf '  RoutineChecks.requireApproval routine computed [{ symbol := routine.symbol, statement := routine.statement, digest := "%s" }]\n' "$digest"
+                ;;
+            decoy)
+                printf '  discard <| RoutineChecks.checkContract routine table\n'
+                ;;
+        esac
+    } | lake env lean -DwarningAsError=true --stdin
+}
 
-log "4. changed statement"
-sed -i 's|^  image : CodeImage code base machine$|&\n  extra : True := trivial|' proof/Routines/Popcount128/Spec.lean
-expect_reject "approved statement or digest differs" "an edited statement"
-git checkout -q -- proof
+check_candidate() {
+    local name=$1
+    log "Checking $name"
+    local -a arguments
+    {
+        just audit-proofs &&
+        run_checker candidate &&
+        mapfile -t arguments < "$logs/axiom-path-arguments" &&
+        lake env lean --run infrastructure/scripts/AxiomPaths.lean "${arguments[@]}" &&
+        just emulate &&
+        [[ "$(sha256sum "$approvals")" == "$approval_fingerprint" ]]
+    } > "$logs/$name.log" 2>&1 || { tail -25 "$logs/$name.log"; return 1; }
+    log "PASS $name proof, linked bytes, axioms, QEMU, and identical digest"
+}
 
-log "5. decoy table in the registry"
-sed -i 's|      instructions := Popcount128.instructions|      instructions := Popcount128.decoy|' proof/Routines.lean
-printf '\nnamespace Routines.Popcount128\ndef decoy : Riscfree.RV32.Code := instructions.take 27\nend Routines.Popcount128\n' >> proof/Routines/Popcount128/Code.lean
-expect_reject "must state exactly" "a registry entry naming a decoy table"
-git checkout -q -- proof
+trap restore_source EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+approval_fingerprint=$(sha256sum "$approvals")
+record=$(just statement-digest popcount128 Routines.Popcount128.Spec | tail -1)
+[[ "$record" =~ ^popcount128\ Routines\.Popcount128\.Spec\ ([a-f0-9]{64})$ ]]
+digest=${BASH_REMATCH[1]}
+log "Logs in $logs"
+log "Candidate digest record $record"
 
-log "6. approval guard without a terminal"
-if just approve-statement popcount128 Routines.Popcount128.Spec < /dev/null > /tmp/a.log 2>&1; then fail "approved without a terminal"; else grep -qF "approvals are for people" /tmp/a.log && pass "approve-statement refuses without a terminal" || { fail "unexpected approve output"; cat /tmp/a.log | tail -3; }; fi
-cmp -s "$approvals" /tmp/approvals.orig && pass "approval file still unchanged" || fail "approval file changed"
+check_candidate original
+expect_reject 'expected a symbol, statement and SHA-256 digest|approved statement or digest differs|has no approved digest' \
+    unapproved-export just verify
 
-log "7. digest stability"
-[ "$(just statement-digest popcount128 Routines.Popcount128.Spec 2>/dev/null | tail -1)" = "$record" ] && pass "digest stable" || fail "digest unstable"
+for fixture in "$seeded" "$stack"; do
+    git apply "$fixture"
+    active_patch=$fixture
+    name=${fixture##*/}
+    check_candidate "${name%.patch}"
+    restore_source
+done
 
-log "8. kernel replay"
-s=$(date +%s); if just kernel-check > /tmp/k.log 2>&1; then pass "kernel-check ($(( $(date +%s) - s )) s, $(grep -c '^replayed' /tmp/k.log) replays)"; else fail "kernel-check"; tail -5 /tmp/k.log; fi
-log "done"
+backup_source "$source"
+sed -i 's|    total as u8|    (total + 1) as u8|' "$source"
+expect_reject 'bytes differ from the Lean proof' wrong-implementation run_checker linked
+restore_source
+
+backup_source "$spec"
+sed -i '/^  entry : CallEntry /a\  extra : True := trivial' "$spec"
+lake build Routines > "$logs/edited-build.log" 2>&1 || { tail -25 "$logs/edited-build.log"; exit 1; }
+expect_reject 'approved statement or digest differs' edited-statement run_checker edited
+restore_source
+
+# Name a different table constant without changing the theorem.
+backup_source "$registry"
+sed -i 's|      instructions := Popcount128.instructions|      instructions := Popcount128Alias.instructions|' "$registry"
+sed -i '/^namespace Routines$/a\namespace Popcount128Alias\ndef instructions : Riscfree.RV32.Code := Popcount128.instructions.take 27\nend Popcount128Alias' "$registry"
+lake build Routines > "$logs/decoy-build.log" 2>&1 || { tail -25 "$logs/decoy-build.log"; exit 1; }
+expect_reject 'must state exactly' decoy-table run_checker decoy
+restore_source
+
+[[ "$(just statement-digest popcount128 Routines.Popcount128.Spec | tail -1)" == "$record" ]]
+[[ "$(sha256sum "$approvals")" == "$approval_fingerprint" ]]
+log "PASS digest stable and approval file untouched"
+
+log "Replaying proofs through the kernel"
+just kernel-check > "$logs/kernel.log" 2>&1 || { tail -25 "$logs/kernel.log"; exit 1; }
+log "PASS kernel-check ($(grep -c '^replayed' "$logs/kernel.log") replays)"

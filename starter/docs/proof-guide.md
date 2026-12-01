@@ -59,22 +59,28 @@ Read [the popcount128 specification](../proof/Routines/Popcount128/Spec.lean)
 for a working example. This module imports the shared machine definitions.
 It takes a `Code` parameter in place of importing the implementation table.
 
-- `Premises code` describes the ABI entry state, the logical inputs, their
-  memory requirements, the platform, and the loaded code image.
-- `Spec code` says what a valid call guarantees. For a leaf routine,
-  `FirstReturn` describes a positive, finite trace through the code that
-  ends at the caller address. Specify the result, memory effects, and
-  preserved registers.
-- `Coverage code` states which logical inputs must have witnesses for the
-  premises with this image. For `popcount128`, one placement must admit
-  every 128-bit pattern.
+- `CallEntry` fixes the routine's entry `PC` and `nextPC`, machine mode,
+  aligned return address, integer registers, and fetchable `CodeImage`.
+  It gives the callee writable bytes in the interval immediately below the
+  16-byte-aligned entry stack pointer. The interval fits without wrapping
+  and is disjoint from the code.
+- `Premises` adds the argument register, input alignment, permissions and
+  values, the M extension, and disjointness of the input words and the stack.
+- `Correct code stackBytes` specifies a first return, the result, the memory
+  frame outside the stack, and preserved registers, including the stack
+  pointer. Every retired step has an allowed write footprint. For a store,
+  `StepWrites` uses the effective address in the pre-step state and checks
+  every byte in the store. Each step supplies the machine-mode facts that
+  identify that address with the physical write address.
+- `Coverage code stackBytes` uses the same stack size as correctness. For
+  `popcount128`, one placement must admit every 128-bit input.
+- `Spec code` requires some stack size that satisfies both `Correct` and
+  `Coverage`. The proof chooses that size. A leaf routine can choose zero.
 
-`MachineMode` includes the aligned return address in `ra`, with Sail's
-privilege and configuration requirements. `CodeImage` describes aligned,
-fetchable code words. The `ram` field of `Platform` gives a form for
-readable data words, including the PMA permissions, alignment, and contents.
 For stores, see `Step.sw` and `MachineState.storeWord` for writable memory
-requirements, and `WordAt` for the stored bytes.
+requirements, and `WordAt` for the stored bytes. `CodeTrace.frame` derives
+preservation outside the stack. An unchanged memory value alone cannot
+establish that the instruction had no write.
 
 `just statement Routines.<Name>.Spec` prints the elaborated predicates for
 review. The reviewer runs `just approve-statement <symbol> Routines.<Name>.Spec`
@@ -100,16 +106,18 @@ to record the digest described in [Assurance](assurance.md#the-statement-approva
 5. **The final theorem**, `theorem <name>SailCorrect : Spec instructions`, turns the
    statement's entry state into a snapshot with `syncSelf` (in `Entry.lean`),
    chains the steps, and reads the result registers with `syncRead` and
-   `syncReadPC`. The frame conclusion uses `syncFrame`.
+   `syncReadPC`. Use `syncFrame` for preserved registers. Provide the stack
+   size along with correctness and coverage.
 
 ## `Nonvacuity.lean`
 
 Supply concrete premises for each execution path and invoke correctness
-on those witnesses. Prove the reviewed coverage predicate for the linked
-table as well. In [the popcount128 witness proof](../proof/Routines/Popcount128/Nonvacuity.lean),
+on those witnesses. Prove coverage for the linked table and the stack size
+chosen by the correctness proof. In [the popcount128 witness proof](../proof/Routines/Popcount128/Nonvacuity.lean),
 `coversEveryInput` splits an arbitrary 128-bit input into four words and
-installs them in the witness machine. `nonvacuous` applies the correctness
-theorem to these machines.
+installs them in the witness machine. In the routine proof, `nonvacuousSteps`
+applies the exact-count theorem to those machines and `nonvacuous` uses
+the approved theorem to get witnesses and apply correctness.
 
 `Witness.machine code data arguments` builds a machine with the code at
 `Witness.codeBase`, the return address `Witness.returnTo`, the given data
@@ -120,8 +128,7 @@ execution path.
 
 ## The registry
 
-`proof/Routines.lean` imports each routine's proof and nonvacuity modules and
-lists the routine:
+`proof/Routines.lean` imports each routine's proof and lists the routine.
 
 ```lean
 def registry : List Routine :=
@@ -129,14 +136,13 @@ def registry : List Routine :=
       instructions := <Name>.instructions
       correctness := ``<Name>.<name>SailCorrect
       statement := ``<Name>.Spec
-      nonvacuity := [``<Name>.Nonvacuity.coversInputs,
-        ``<Name>.Nonvacuity.nonvacuous] } ]
+      nonvacuity := [``<Name>.nonvacuous] } ]
 ```
 
-`just prove` checks that correctness, decoding, and coverage name the
-registered table. It also checks that a nonvacuity theorem for that table
-uses correctness, and that the compiled library exports the registered
-symbols.
+`just prove` checks that the correctness and decoding theorems name the
+registered table. It also checks that a registered nonvacuity theorem for
+that table uses correctness, and that the compiled library exports the
+registered symbols.
 
 ## Pitfalls
 
