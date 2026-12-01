@@ -6,6 +6,10 @@ This plan implements [the architecture decisions](../docs/architecture-decisions
 for the article's demonstration: one approved `popcount128` statement and
 three implementations proved against it without new approval.
 
+The owner approved this plan on December 1, 2026, including the premise that
+the input words lie outside the callee's stack region. Approving the plan is
+not approving a statement digest.
+
 ## Steps
 
 1. **Call contract** in `proof/Riscfree/RV32/FirstReturn.lean`, renamed
@@ -14,8 +18,17 @@ three implementations proved against it without new approval.
      `MachineMode` (aligned `ra` outside the code), all integer registers
      present, `CodeImage`, and `sp` 16-byte aligned with `stackBytes`
      writable bytes below it, disjoint from the code.
-   - `CodeTrace` replaces its per-step "code bytes unchanged" clause with
-     "memory outside the stack region unchanged", which implies it.
+   - `CodeTrace` gets a per-step write rule: every retired instruction
+     either writes no memory, or is a store (`sb`, `sh`, `sw`, the only
+     RV32IM memory writes) whose whole byte range, computed from the
+     instruction and the registers before the step, lies inside the stack
+     region. The rule must **prevent writes** outside the region, not merely
+     observe that bytes outside it keep their values: a store that writes a
+     byte's existing value, or a write later restored, is still a write (to a
+     device register, it would be an effect). Comparing memory before and
+     after a step cannot express this. The rule implies the current "code
+     bytes unchanged" clause, because the region is disjoint from the code,
+     and it implies that memory outside the region is unchanged at return.
    - `FirstReturn` keeps its current meaning. The register frame stays
      `CallClobbered`, plus `sp` restored at return.
 2. **Statement** in `starter/proof/Routines/Popcount128/Spec.lean`:

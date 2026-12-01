@@ -11,8 +11,12 @@ later growth while implementing only what the demonstration needs.
 1. **Memory-access and ABI contracts.** Shared Lean definitions describe a
    call under the RV32 ILP32 calling convention: the entry state, the stack
    region below `sp`, the first return, and the registers a routine may
-   change. Memory outside the stack region stays unchanged at every step, so
-   a read-only routine needs nothing more. Routines that write output buffers
+   change. Every instruction the routine executes may write only inside the
+   stack region: the rule restricts the addresses of the writes themselves,
+   so a write outside the region is excluded even if it stores the value
+   already there. A read-only routine needs nothing more. The input words lie
+   outside the callee's stack region, which the calling convention gives to
+   the callee. Routines that write output buffers
    are a later extension.
 2. **Stack use belongs to the implementation.** An approved statement says
    that some stack size suffices; each proof chooses its own size. A
