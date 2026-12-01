@@ -62,6 +62,11 @@ structure Routine where
   /-- Each routine this one calls or tail-calls, with the byte offset from this
   routine's first instruction to the callee's that the proof assumes. -/
   callees : List (String × Int) := []
+  /-- A theorem `<statement namespace>.Correct <table> n` for a literal `n`:
+  the proven stack requirement in bytes, a bound on every stack byte the
+  routine reads or writes, including in nested calls. The checks report it
+  beside the reviewed budget. -/
+  stack : Option Lean.Name := none
 
 /-- A resolved transfer out of the routine: the instruction index and the
 target's byte offset from the routine's first instruction. -/

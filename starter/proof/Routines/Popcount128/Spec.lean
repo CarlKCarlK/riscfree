@@ -1,15 +1,18 @@
-import Riscfree.RV32.FirstReturn
+import Riscfree.RV32.StackBudget
 
 /-!
 # Specification of `popcount128`
 
 `popcount128(words)` counts the one bits in four 32-bit words and returns
-to its caller. The implementation chooses how many bytes it needs below the
-entry stack pointer. It can write only inside that region, even for a store
-that would leave the byte values unchanged. The input words lie outside
-that region. At return, the stack pointer and every modeled register outside
-the integer ABI's caller-saved registers, PC and nextPC have their entry
-values, as does memory outside the stack.
+to its caller. The implementation needs at most `stackBudget` bytes of stack
+below the entry stack pointer, a number a reviewer approves, and the statement
+covers every caller that supplies at least that much. Every store lies inside the stack the implementation needs, even a store that
+would leave the byte values unchanged or that a later store undoes. Every data
+load reads only that stack or the four input words, which lie outside it;
+instructions are fetched only from the linked code. At return, the stack
+pointer and every modeled register outside the integer ABI's caller-saved
+registers, PC and nextPC have their entry values, as does memory outside the
+stack.
 
 The caller supplies the linked code, an aligned and writable stack, four
 aligned readable input words, and a machine in the shared RV32 call-entry
@@ -43,6 +46,11 @@ def InputWords (machine : Machine) (input : BitVec 32) (memory : BitVec 32 → B
       machine.mem[address.toNat + 2]? = some byte2 ∧ machine.mem[address.toNat + 3]? = some byte3 ∧
       memory address = byte3 ++ byte2 ++ byte1 ++ byte0
 
+-- The bytes of the four input words: the only data, besides its stack, that
+-- the routine may read.
+def InputBytes (input : BitVec 32) : Readable :=
+  fun byte => ∃ address ∈ inputAddresses input, address.toNat ≤ byte ∧ byte < address.toNat + 4
+
 -- A call of the routine at `base` with four words outside the private stack.
 structure Premises (code : Code) (base returnAddress input stackPointer : BitVec 32)
     (stackBytes : Nat) (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
@@ -56,7 +64,8 @@ structure Premises (code : Code) (base returnAddress input stackPointer : BitVec
 -- The result and frame at the first return, with the count available for separate theorems.
 def ReturnsIn (code : Code) (base returnAddress input stackPointer : BitVec 32) (stackBytes : Nat)
     (memory : BitVec 32 → BitVec 32) (machine : Machine) (count : Nat) : Prop :=
-  ∃ final, FirstReturn code base returnAddress stackPointer stackBytes count machine final ∧
+  ∃ final, FirstReturn code base returnAddress stackPointer stackBytes (InputBytes input) count
+      machine final ∧
     final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) ∧
     StackFrame stackPointer stackBytes machine final ∧
     ∀ register ∉ CallClobbered, final.regs.get? register = machine.regs.get? register
@@ -73,7 +82,11 @@ def Coverage (code : Code) (stackBytes : Nat) : Prop :=
     ∃ memory machine, Premises code base returnAddress input stackPointer stackBytes memory machine ∧
       inputBits memory input = bits
 
+-- Reviewed: the most stack, in bytes below the entry stack pointer, that any
+-- caller must supply. Implementations may need less; none may need more.
+def stackBudget : Nat := 64
+
 def Spec (code : Code) : Prop :=
-  ∃ stackBytes, Correct code stackBytes ∧ Coverage code stackBytes
+  WithinStackBudget stackBudget (Correct code) (Coverage code)
 
 end Routines.Popcount128

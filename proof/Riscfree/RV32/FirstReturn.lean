@@ -4,8 +4,10 @@ import Riscfree.RV32.Fetch
 # Execution up to the first return
 
 Every retired instruction starts at a listed instruction address, fetches its
-listed word, and confines writes to the callee's stack. Machine mode with
-MPRV clear at each step makes the footprint a physical byte range. The
+listed word, confines writes to the callee's stack, and reads data only from
+that stack or from bytes the routine's specification declares readable.
+Instruction fetches are governed separately, by the listed addresses. Machine
+mode with MPRV clear at each step makes each footprint a physical byte range. The
 return address lies outside the image, so the trace cannot retire an
 instruction at the caller and then return there a second time.
 -/
@@ -63,20 +65,43 @@ structure CallEntry (code : Code) (base returnAddress stackPointer : BitVec 32)
   codeOutsideStack : ∀ address, base.toNat ≤ address → address < base.toNat + 4 * code.length →
     ¬ StackContains stackPointer stackBytes address 1
 
-/-- The modeled RV32IM instructions that can retire without a memory write.
-Other Sail constructors are excluded unless explicitly handled as stores. -/
-def NoMemoryWrite : instruction → Bool
+/-- The bytes, besides its stack, that a routine may read as data. Each
+routine's specification names them; for `popcount128`, the four input words.
+Reading the code image as data needs it listed here too. -/
+abbrev Readable := Nat → Prop
+
+/-- The modeled RV32IM instructions that can retire without a data access.
+Loads and stores are handled by their own rules; every other Sail constructor
+is excluded. -/
+def NoMemoryAccess : instruction → Bool
   | .UTYPE _ | .ITYPE _ | .RTYPE _ | .SHIFTIOP _ | .MUL _ | .DIV _ | .REM _
-  | .LOAD _ | .BTYPE _ | .JAL _ | .JALR _ => true
+  | .BTYPE _ | .JAL _ | .JALR _ => true
   | _ => false
 
-/-- A retired instruction has no write, or its entire store footprint is in
-the stack. The footprint is checked even when its bytes already hold the
-values being stored. The accompanying memory equality records the Sail effect. -/
-inductive StepWrites (stackPointer : BitVec 32) (stackBytes : Nat) :
+/-- Every byte of a load footprint is on the stack or declared readable. -/
+def ReadAllowed (stackPointer : BitVec 32) (stackBytes : Nat) (readable : Readable)
+    (address width : Nat) : Prop :=
+  ∀ byte, address ≤ byte → byte < address + width →
+    StackContains stackPointer stackBytes byte 1 ∨ readable byte
+
+/-- The data access of one retired instruction. An instruction with no access
+leaves memory unchanged. A load's whole footprint is on the stack or declared
+readable, and it leaves memory unchanged. A store's whole footprint is on the
+stack, checked even when its bytes already hold the values being stored or a
+later store restores them. The memory facts record the Sail effect. -/
+inductive StepAccess (stackPointer : BitVec 32) (stackBytes : Nat) (readable : Readable) :
     instruction → Machine → Machine → Prop where
-  | none {operation state nextState} (known : NoMemoryWrite operation = true)
-      (unchanged : nextState.mem = state.mem) : StepWrites stackPointer stackBytes operation state nextState
+  | none {operation state nextState} (known : NoMemoryAccess operation = true)
+      (unchanged : nextState.mem = state.mem) :
+      StepAccess stackPointer stackBytes readable operation state nextState
+  | load {imm address destination isUnsigned width state nextState pointer}
+      (size : width ∈ [1, 2, 4])
+      (read : read_xreg (regidx_to_fin address) state = .ok pointer state)
+      (allowed : ReadAllowed stackPointer stackBytes readable
+        (pointer + imm.signExtend 32).toNat width)
+      (unchanged : nextState.mem = state.mem) :
+      StepAccess stackPointer stackBytes readable
+        (.LOAD (imm, address, destination, isUnsigned, width)) state nextState
   | store {imm source address width state nextState pointer}
       (size : width ∈ [1, 2, 4])
       (read : read_xreg (regidx_to_fin address) state = .ok pointer state)
@@ -84,62 +109,74 @@ inductive StepWrites (stackPointer : BitVec 32) (stackBytes : Nat) :
       (unchanged : ∀ byte, byte < (pointer + imm.signExtend 32).toNat ∨
         (pointer + imm.signExtend 32).toNat + width ≤ byte →
           nextState.mem[byte]? = state.mem[byte]?) :
-      StepWrites stackPointer stackBytes (.STORE (imm, source, address, width)) state nextState
+      StepAccess stackPointer stackBytes readable (.STORE (imm, source, address, width)) state nextState
 
-theorem StepWrites.frame {stackPointer stackBytes operation state nextState}
-    (writes : StepWrites stackPointer stackBytes operation state nextState) :
+theorem StepAccess.frame {stackPointer stackBytes readable operation state nextState}
+    (access : StepAccess stackPointer stackBytes readable operation state nextState) :
     StackFrame stackPointer stackBytes state nextState := by
   intro byte outside
-  cases writes with
+  cases access with
   | none _ unchanged => rw [unchanged]
+  | load _ _ _ unchanged => rw [unchanged]
   | store _ _ inside unchanged =>
     unfold StackContains at inside outside
     exact unchanged byte (by omega)
 
 /-- A finite execution entirely within one verified code image. -/
-inductive CodeTrace (code : Code) (base stackPointer : BitVec 32) (stackBytes : Nat) :
-    Nat → Machine → Machine → Prop where
-  | done (state : Machine) : CodeTrace code base stackPointer stackBytes 0 state state
+inductive CodeTrace (code : Code) (base stackPointer : BitVec 32) (stackBytes : Nat)
+    (readable : Readable) : Nat → Machine → Machine → Prop where
+  | done (state : Machine) : CodeTrace code base stackPointer stackBytes readable 0 state state
   | next {count : Nat} {state nextState final : Machine} (index : Fin code.length)
       (pc : state.regs.get? Register.PC = some (base + BitVec.ofNat 32 (index.val * 4)))
       (mode : MachineState state)
       (fetched : fetch () state = .ok (.F_Base code[index.val].1) state)
       (decoded : ext_decode code[index.val].1 state = .ok code[index.val].2 state)
       (retired : step state = some nextState)
-      (writes : StepWrites stackPointer stackBytes code[index.val].2 state nextState)
-      (rest : CodeTrace code base stackPointer stackBytes count nextState final) :
-      CodeTrace code base stackPointer stackBytes (count + 1) state final
+      (access : StepAccess stackPointer stackBytes readable code[index.val].2 state nextState)
+      (rest : CodeTrace code base stackPointer stackBytes readable count nextState final) :
+      CodeTrace code base stackPointer stackBytes readable (count + 1) state final
 
 theorem CodeTrace.append {code : Code} {base stackPointer : BitVec 32}
-    {stackBytes firstCount secondCount : Nat} {start middle final : Machine}
-    (first : CodeTrace code base stackPointer stackBytes firstCount start middle)
-    (second : CodeTrace code base stackPointer stackBytes secondCount middle final) :
-    CodeTrace code base stackPointer stackBytes (firstCount + secondCount) start final := by
+    {stackBytes firstCount secondCount : Nat} {readable : Readable} {start middle final : Machine}
+    (first : CodeTrace code base stackPointer stackBytes readable firstCount start middle)
+    (second : CodeTrace code base stackPointer stackBytes readable secondCount middle final) :
+    CodeTrace code base stackPointer stackBytes readable (firstCount + secondCount) start final := by
   induction first with
   | done => simpa using second
-  | next index pc mode fetched decoded retired writes _ previous =>
+  | next index pc mode fetched decoded retired access _ previous =>
     rw [Nat.succ_add]
-    exact .next index pc mode fetched decoded retired writes (previous second)
+    exact .next index pc mode fetched decoded retired access (previous second)
 
 theorem CodeTrace.runs {code : Code} {base stackPointer : BitVec 32} {stackBytes count : Nat}
-    {start final : Machine} (trace : CodeTrace code base stackPointer stackBytes count start final) :
+    {readable : Readable} {start final : Machine}
+    (trace : CodeTrace code base stackPointer stackBytes readable count start final) :
     run count start = some final := by
   induction trace with
   | done => rfl
   | next _ _ _ _ _ retired _ _ previous => simp [run, retired, previous]
 
-theorem CodeTrace.frame {code base stackPointer stackBytes count start final}
-    (trace : CodeTrace code base stackPointer stackBytes count start final) :
+theorem CodeTrace.frame {code base stackPointer stackBytes readable count start final}
+    (trace : CodeTrace code base stackPointer stackBytes readable count start final) :
     StackFrame stackPointer stackBytes start final := by
   intro address outside
   induction trace with
   | done => rfl
-  | next _ _ _ _ _ _ writes _ previous => exact previous.trans (writes.frame address outside)
+  | next _ _ _ _ _ _ access _ previous => exact previous.trans (access.frame address outside)
+
+/-- The first retired instruction of a nonempty trace: the one listed at the
+starting PC, with its data access. -/
+theorem CodeTrace.first {code base stackPointer stackBytes readable count start final}
+    (trace : CodeTrace code base stackPointer stackBytes readable (count + 1) start final) :
+    ∃ (index : Fin code.length) (nextState : Machine),
+      start.regs.get? Register.PC = some (base + BitVec.ofNat 32 (index.val * 4)) ∧
+      StepAccess stackPointer stackBytes readable code[index.val].2 start nextState := by
+  cases trace with
+  | next index pc _ _ _ _ access _ => exact ⟨index, _, pc, access⟩
 
 /-- A nonempty trace ending at the caller, with the PC committed. -/
-def FirstReturn (code : Code) (base returnAddress stackPointer : BitVec 32) (stackBytes count : Nat)
-    (start final : Machine) : Prop :=
-  0 < count ∧ CodeTrace code base stackPointer stackBytes count start final ∧
+def FirstReturn (code : Code) (base returnAddress stackPointer : BitVec 32) (stackBytes : Nat)
+    (readable : Readable) (count : Nat) (start final : Machine) : Prop :=
+  0 < count ∧ CodeTrace code base stackPointer stackBytes readable count start final ∧
     base.toNat + 4 * code.length ≤ 2 ^ 32 ∧ OutsideCode code base returnAddress ∧
     final.regs.get? Register.PC = some returnAddress ∧
     final.regs.get? Register.nextPC = some returnAddress

@@ -68,16 +68,26 @@ It takes a `Code` parameter in place of importing the implementation table.
   values, the M extension, and disjointness of the input words and the stack.
 - `Correct code stackBytes` specifies a first return, the result, the memory
   frame outside the stack, and preserved registers, including the stack
-  pointer. Every retired step has an allowed write footprint. For a store,
-  `StepWrites` uses the effective address in the pre-step state and checks
-  every byte in the store. Each step supplies the machine-mode facts that
-  identify that address with the physical write address.
+  pointer. Every retired step has an allowed data access (`StepAccess`). A
+  store's every byte, at the effective address in the pre-step state, lies on
+  the stack, even if the bytes already hold the stored value or a later store
+  restores them. A load's every byte lies on the stack or in the statement's
+  `Readable` bytes (for `popcount128`, `InputBytes`, the four input words).
+  Instruction fetches are separate: only listed instructions retire. Each
+  step supplies the machine-mode facts that identify the effective address
+  with the physical address.
 - `Coverage code stackBytes` uses the same stack size as correctness. For
   `popcount128`, one placement must admit every 128-bit input.
-- `Spec code` requires some stack size that satisfies both `Correct` and
-  `Coverage`. The proof chooses that size. A leaf routine can choose zero.
+- `Spec code` is `WithinStackBudget stackBudget (Correct code) (Coverage code)`:
+  the reviewed `stackBudget` (64 bytes for `popcount128`) is at most
+  `maxStackBudget`, and the proof chooses a stack size within it that
+  satisfies `Correct` and `Coverage`. A leaf routine can choose zero. Every
+  existential that feeds a premise of `Correct` must be bounded by a reviewed
+  constant like this one; see `Riscfree/RV32/StackBudget.lean` for why.
 
-For stores, see `Step.sw` and `MachineState.storeWord` for writable memory
+For loads, `StepAccess.load` needs the base register's value and the bytes'
+permission; `traceLoad` in the `popcount128` proof shows the pattern. For
+stores, see `Step.sw` and `MachineState.storeWord` for writable memory
 requirements, and `WordAt` for the stored bytes. `CodeTrace.frame` derives
 preservation outside the stack. An unchanged memory value alone cannot
 establish that the instruction had no write.

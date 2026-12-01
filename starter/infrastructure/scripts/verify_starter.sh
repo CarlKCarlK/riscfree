@@ -32,6 +32,10 @@ report_stage() {
     fi
     if (( status == 0 )); then
         printf 'PASS %s%s\n' "$label" "$detail"
+        if [[ "$log" == routine-checks ]]; then
+            sed -n -e 's/^\(.*: proven stack requirement .*\)$/     \1/p' \
+                -e 's/^\(.*: stack requirement not registered .*\)$/     \1/p' "$logs/$log.log"
+        fi
         if [[ "$mode" == verbose ]]; then cat "$logs/$log.log"; fi
     else
         printf 'FAIL %s%s (exit %s). Log: %s/%s.log\n' "$label" "$detail" "$status" "$logs" "$log" >&2

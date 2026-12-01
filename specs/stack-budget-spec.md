@@ -222,3 +222,130 @@ All are kernel-checked, and each test fails before the change and passes after:
 4. Update the docs and the starter's `AGENTS.md` rule about existentials.
 5. Compute the new digest and hand it to the owner for review and approval.
    Rerun the behavioral experiments, then CI and acceptance.
+
+## 8. Status of sections 3–6 (implemented on `starter-export`)
+
+- Shared: `proof/Riscfree/RV32/StackBudget.lean` (`maxStackBudget`,
+  `WithinStackBudget`, `noCommonStackAddress`, `largeStackContainsAddress`,
+  and the monotonicity lemmas). `FirstReturn.lean` replaces `StepWrites` with
+  `StepAccess`: stores stay on the stack; loads read only the stack or bytes
+  the statement declares `Readable`. Instruction fetches are governed
+  separately, by the listed instruction addresses.
+- `popcount128`: `stackBudget := 64`, `InputBytes` as the readable bytes, and
+  the `forStackBudget` corollary with its nonvacuity. Candidate digest
+  `f706d8c8…c7ee` (superseded once section 9 lands; not for approval).
+- Regression tests: `proof/Riscfree/RV32/AccessTests.lean` (a store to a
+  global, a volatile store of the value already there, a store later undone, a
+  load from memory that is neither stack nor readable, a load of the routine's
+  own code, and positive frame-slot and declared-byte cases). The experiments
+  script applies `starter-popcount128-canary-ported.patch`, the CANARY
+  implementation with its proof ported to the new contract, and requires two
+  rejections: over budget (`stackBytes ≤ stackBudget` is false), and, with a
+  64-byte stack, at the store (no `sp` puts `0x80001f58` inside the stack).
+  Both alternative implementations, including the 16-byte stack one, prove
+  the new statement.
+
+## 9. Execution across helper images (proposed, not implemented)
+
+At `opt-level = 0`, `popcount128` calls two ordinary Rust iterator helpers,
+`into_iter` and `Iterator::next`, linked as separate functions just below it.
+It uses 48 bytes of stack. Its tests pass under QEMU, but `CodeTrace` only
+fetches from the routine's own table, so no proof can follow the calls; the
+container's agent proved that obstruction in Lean. The other five levels (s,
+z, 1, 2, 3; three distinct implementations) proved the earlier statement.
+
+### Design
+
+Separate what may execute from what may be read or written:
+
+- **Execution:** a `Program` is the routine's image plus helper images, each
+  a table at a byte offset from the routine's entry:
+
+  ```lean
+  structure Image where
+    offset : Int          -- byte offset of its first instruction from the entry
+    code : Code
+
+  structure Program where
+    routine : Code        -- entered at its first instruction
+    helpers : List Image
+  ```
+
+  `CodeTrace` retires only listed instructions of these images, fetched at
+  `base + offset + 4 * index`. `CallEntry` requires each image in memory as
+  now (`CodeImage` at its address), the images to be pairwise disjoint, within
+  the address space, and outside the stack, and the return address to be
+  outside every image. So the first return is still the first time execution
+  reaches the caller.
+- **Data:** unchanged from section 3. Stores stay on the stack; loads read
+  the stack or the declared readable bytes. Code images are not readable as
+  data unless declared, and are never writable.
+- **The reviewed statement** becomes `Spec : Program → Prop`. The helper
+  tables, like the routine's table, are parameters, not reviewed text. One
+  approved statement therefore covers every optimization level: each level
+  supplies its own program, and the 48-byte level-0 stack fits the 64-byte
+  budget.
+
+### Checks outside the proof (not weakened)
+
+- The registry gains each helper's linked symbol and table. The linked-byte
+  check compares every image with its symbol's bytes, and checks that each
+  helper's address minus the routine's address equals the offset the proof
+  uses.
+- The control-flow check (`transfers`) runs on every image. Branches stay
+  within their image. Every call or `auipc`/`jalr` pair must land on the first
+  instruction of a declared image. Every image must end with `ret`, a jump, or
+  a tail call. The only remaining indirect jump, `ret`, returns either into a
+  calling image (which the trace proves) or to the caller.
+- The digest check accepts `Program → Prop` statements. The import rules
+  (a specification may not import an implementation) are unchanged.
+- `just draft-table` drafts the tables of the routine and of every helper it
+  calls, transitively.
+
+### Assumptions this adds
+
+- Helpers are not separately specified. Their behavior is covered only as
+  part of the routine's trace, under the same access rules and register frame.
+- Each helper image is the exact linked code of a text symbol, checked
+  byte for byte. Overlapping or self-modifying images are excluded by the
+  premises and by the store rule.
+
+### Order of work
+
+1. Shared `Image`/`Program`, the multi-image `CodeImage`, `CodeTrace`, and
+   `FirstReturn`. Witness machines that place several images.
+2. Registry, `transfers`, `verifyRoutine`, the digest's statement-type
+   check, and `draft-table`.
+3. Port the default proof and the fixtures (single image, no helpers).
+   Recover the container's three proved implementations and add level 0 as
+   a fixture with helper images.
+4. One candidate digest covering sections 3–9, for owner review and
+   approval.
+
+## 10. Three stack quantities
+
+| Quantity | Source | Trusted? |
+| --- | --- | --- |
+| Local frame | The routine's prologue `addi sp, sp, -n` in the linked table, summed | No; reported for comparison |
+| Proven requirement | A registered theorem `Correct <table> n` for a literal `n` | Yes; kernel-checked |
+| Reviewed budget | `stackBudget` in the approved statement | Yes; approved by a person |
+
+`Correct table n` bounds every stack byte the call reads or writes, across
+the whole trace, including nested calls (once section 9 lands, also helper
+frames). The registry entry's `stack` field names the theorem. `RoutineChecks`
+requires its exact form, `n ≤ stackBudget`, and a registered nonvacuity
+theorem that uses it, and `just verify` prints under the routine-checks stage:
+
+```text
+     popcount128: proven stack requirement 0 bytes, within the reviewed budget of 64 bytes (prologue frame 0 bytes, not proved)
+```
+
+A proven requirement of 0 means that no call touches the stack. Expected
+values for the compiler experiments are 0 for "s", "z", 1, 2, and 3, and 48
+for level 0. The local frame can differ from the requirement: it omits helper
+frames and can include slots the routine never touches.
+
+Rust's unstable `-Z emit-stack-sizes` with `llvm-readobj --stack-sizes`
+needs a nightly compiler (or `RUSTC_BOOTSTRAP`), so the pinned stable
+toolchain does not use it. An agent may use such output to choose a
+candidate `n`, but only the theorem about the linked bytes counts.

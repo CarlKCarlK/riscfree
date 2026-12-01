@@ -122,7 +122,10 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
    execution path. Apply correctness to the witnesses. Register the theorem
    invoking correctness. See the guide and the `popcount128` proof.
 9. **Register the routine** in `proof/Routines.lean`. Import its proof and add
-   its entry to `registry`.
+   its entry to `registry`. Prove its stack requirement as a separate theorem
+   `Correct instructions n` for a literal `n` (the least bound you can prove;
+   0 when the routine touches no stack), build `Spec` from it, and register
+   it as `stack`. `just verify` reports it beside the reviewed budget.
 10. **Run `just verify`**, and `just kernel-check 2` before calling the work
     done.
 
@@ -168,6 +171,10 @@ All of the following, with no change to the preserved files:
   inside a task; they are for the person, at their own terminal. Do not move
   or delete the `experiment-baseline` tag or `refs/experiments/*` archives, and
 never push them.
+- Do not choose a stack size larger than the statement's reviewed
+  `stackBudget`, and do not add an unreviewed existential that feeds a
+  premise of `Correct`: it can exclude real callers or let a write to fixed
+  memory count as stack.
 - Do not add axioms, `sorry`, or trust-the-compiler tactics, even
   temporarily, and do not edit the checks to accept them.
 - Do not hand-edit instruction words, copy assembly into the project, or

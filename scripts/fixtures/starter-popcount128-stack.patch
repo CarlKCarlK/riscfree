@@ -1,30 +1,5 @@
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -10,9 +10,21 @@
- /// Count the one bits in four 32-bit words.
- #[unsafe(no_mangle)]
- pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
--    let mut total = 0u8;
-+    let mut total = 0u32;
-     for word in words {
--        total += word.count_ones() as u8;
-+        total += word.count_ones();
-     }
--    total
-+    let result = total as u8;
-+    #[cfg(target_arch = "riscv32")]
-+    // SAFETY: The assembly allocates a 16-byte aligned slot, stores within
-+    // that slot, and restores the stack pointer before leaving the block.
-+    unsafe {
-+        core::arch::asm!(
-+            "addi sp, sp, -16", // Allocate the scratch slot.
-+            "sw a1, 0(sp)",    // Save the result in the slot.
-+            "addi sp, sp, 16", // Release the slot.
-+            in("a1") result,
-+        );
-+    }
-+    result
- }
+diff --git a/proof/Routines/Popcount128.lean b/proof/Routines/Popcount128.lean
+index da3730c..1287bd3 100644
 --- a/proof/Routines/Popcount128.lean
 +++ b/proof/Routines/Popcount128.lean
 @@ -1,6 +1,7 @@
@@ -32,22 +7,22 @@
  import Riscfree.RV32.Entry
  import Riscfree.RV32.Platform
 +import Riscfree.RV32.Store
-
+ 
  /-!
  # `popcount128` meets its specification
-@@ -11,7 +12,7 @@
+@@ -11,7 +12,7 @@ by splitting the word into nibbles: every step either acts on each nibble
  separately or moves whole nibbles without a carry, and the 16 nibble values
  are checked exhaustively. The proof of the linked code follows a register
  snapshot through the 10 setup instructions, four iterations of the 16-
 -instruction loop body, and the 2 return instructions.
 +instruction loop body, and five instructions to spill the count and return.
  -/
-
+ 
  namespace Routines.Popcount128
-@@ -217,10 +218,11 @@
-
+@@ -217,10 +218,11 @@ end Identity
+ 
  section State
-
+ 
 --- The relative PC and the nine registers the routine writes: `t0` and
 +-- The relative PC and the registers the routine writes: `sp`, `t0`, and
  -- `a0`–`a7`. Byte memory and every other register stay in the Sail frame.
@@ -57,9 +32,9 @@
    a0 : Word
    a1 : Word := 0
    a2 : Word := 0
-@@ -232,10 +234,11 @@
+@@ -232,10 +234,11 @@ structure Snapshot where
    t0 : Word := 0
-
+ 
  instance : RegisterView Snapshot where
 -  tracked := [5, 10, 11, 12, 13, 14, 15, 16, 17]
 +  tracked := [2, 5, 10, 11, 12, 13, 14, 15, 16, 17]
@@ -70,10 +45,10 @@
      | 5 => state.t0
      | 10 => state.a0
      | 11 => state.a1
-@@ -465,12 +468,11 @@
+@@ -465,12 +468,11 @@ private theorem extractCount (state : Snapshot) (atPC : state.pc = 92#32) :
    obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
    exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
-
+ 
 --- `add a1, a1, a7`
 +-- `add a1, a7, a1`
  private theorem addCount (state : Snapshot) (atPC : state.pc = 96#32) :
@@ -83,16 +58,19 @@
 -  rw [BitVec.add_comm state.a7 state.a1]
    exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
      (by advance [viewPc, atPC])
-
-@@ -482,23 +484,41 @@
+ 
+@@ -482,24 +484,42 @@ private theorem branchOnEnd (state : Snapshot) (atPC : state.pc = 100#32) :
    exact platform.common.bne fetched decoded (syncRead state (by decide)) (syncRead state (by decide))
      (by rw [viewPc, atPC]; decide) (by advance [viewPc, atPC])
-
+ 
+--- `zext.b a0, a1`
+-private theorem returnByte (state : Snapshot) (atPC : state.pc = 104#32) :
 +-- `addi sp, sp, -16`
 +private theorem allocateSlot (state : Snapshot) (atPC : state.pc = 104#32) :
-+    step (sync base frame state) =
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 108, a0 := state.a1 &&& 255#32 }) := by
 +      some (sync base frame { state with pc := 108, sp := state.sp - 16 }) := by
-+  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
 +  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide)
 +    (by simp only [BitVec.sub_eq_add_neg]; advance [viewPc, atPC])
 +
@@ -104,17 +82,13 @@
 +  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide)
 +    (by advance [viewPc, atPC])
 +
- -- `zext.b a0, a1`
--private theorem returnByte (state : Snapshot) (atPC : state.pc = 104#32) :
--    step (sync base frame state) =
--      some (sync base frame { state with pc := 108, a0 := state.a1 &&& 255#32 }) := by
--  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
++-- `zext.b a0, a1`
 +private theorem returnByte (state : Snapshot) (atPC : state.pc = 116#32) :
 +    step (sync base frame state) =
 +      some (sync base frame { state with pc := 120, a0 := state.a1 &&& 255#32 }) := by
 +  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨29, by decide⟩ atPC
    exact Step.andi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
-
+ 
  -- `ret`
 -private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 108#32) :
 +private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 120#32) :
@@ -123,34 +97,35 @@
 -  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨27, by decide⟩ atPC
 +  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨30, by decide⟩ atPC
    exact platform.common.ret fetched decoded (by decide) (by advance [viewPc])
-
+ 
  end Steps
-
+ 
  /-! ## Setup, loop body, and exit -/
-+
+ 
 +private def stackBytes : Nat := 16
-
++
  section Phases
-
-@@ -583,14 +603,88 @@
+ 
+ variable {base input returnAddress stackPointer : Word} {stackBytes : Nat}
+@@ -608,15 +628,89 @@ private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
    refine traceStep platform ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
    exact .done _
-
+ 
 -private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
--    CodeTrace instructions base stackPointer stackBytes 2 (sync base frame state) (sync base frame
+-    CodeTrace instructions base stackPointer stackBytes (InputBytes input) 2 (sync base frame state) (sync base frame
 -      { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
 -  refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
 -  refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
 -  exact .done _
 -
  end Phases
-+
+ 
 +set_option maxHeartbeats 1000000 in
 +private theorem finish {base input returnAddress stackPointer : Word} {frame : Machine}
 +    {memory : Word → Word} (platform : Platform base frame input returnAddress memory)
 +    (premises : Premises instructions base returnAddress input stackPointer stackBytes memory frame)
 +    (state : Snapshot) (atPC : state.pc = 104#32) (stackRead : state.sp = stackPointer) :
-+    CodeTrace instructions base stackPointer stackBytes 5 (sync base frame state)
++    CodeTrace instructions base stackPointer stackBytes (InputBytes input) 5 (sync base frame state)
 +      (sync base (setWord frame (stackPointer - 16#32).toNat state.a1)
 +        { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
 +  let allocated : Snapshot := { state with pc := 108, sp := state.sp - 16 }
@@ -211,7 +186,7 @@
 +    simpa [stored] using stepped
 +  have storePC := readReg_succ.mp (syncReadPC (base := base) (frame := frame) allocated)
 +  refine .next ⟨27, by decide⟩ storePC (entry.mode.toMachineState.atSync base allocated) fetched decoded retired ?_ ?_
-+  · refine StepWrites.store (address := reg 2) (source := reg 11) (imm := 0) (width := 4)
++  · refine StepAccess.store (address := reg 2) (source := reg 11) (imm := 0) (width := 4)
 +      (state := sync base frame allocated) (nextState := sync base stored spilled)
 +      (pointer := slot) (by decide) spRead ?_ ?_
 +    · simpa using inside
@@ -225,13 +200,14 @@
 +    refine traceStep afterPlatform ⟨29, by decide⟩ (returnByte afterPlatform _ rfl) ?_
 +    refine traceStep afterPlatform ⟨30, by decide⟩ (returnToCaller afterPlatform _ rfl) ?_
 +    exact .done _
-
++
  /-! ## The approved statement -/
-
-@@ -622,12 +716,10 @@
+ 
+ section Correctness
+@@ -647,12 +741,10 @@ private theorem integerRead {machine : Machine} (registers : IntegerRegistersPre
    obtain ⟨value, stored⟩ := registers index nonzero
    exact ⟨value, readReg_succ.mpr stored⟩
-
+ 
 -private def stackBytes : Nat := 0
 -
  -- This exact instruction count applies to this linked implementation.
@@ -242,7 +218,7 @@
    have platform : Platform base machine input returnAddress memory :=
      ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
        premises.multiply⟩
-@@ -639,15 +731,17 @@
+@@ -664,15 +756,17 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
    obtain ⟨a5, a5Read⟩ := integerRead premises.entry.registers 15
    obtain ⟨a6, a6Read⟩ := integerRead premises.entry.registers 16
    obtain ⟨a7, a7Read⟩ := integerRead premises.entry.registers 17
@@ -263,7 +239,7 @@
          · exact (t0Read : Sail.readReg Register.x5 machine = .ok t0 machine)
          · exact (readReg_succ.mpr premises.argument :
              Sail.readReg Register.x10 machine = .ok input machine)
-@@ -678,26 +772,26 @@
+@@ -703,26 +797,26 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
      (by simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
      (by simp [third, second, first, seed, setupResult, wordResult, initial, inputAddresses,
        BitVec.add_assoc])
@@ -283,11 +259,11 @@
    rw [target] at pcRead
 -  refine ⟨sync base machine last, ⟨by decide, ?_, premises.entry.image.fits, premises.entry.returnOutside,
 -    readReg_succ.mp pcRead, ?_⟩, ?_, ?_, ?_⟩
--  · have trace : CodeTrace instructions base stackPointer stackBytes 76 (sync base machine initial)
+-  · have trace : CodeTrace instructions base stackPointer stackBytes (InputBytes input) 76 (sync base machine initial)
 -        (sync base machine last) := trace
--    exact Eq.mp (congrArg (fun start => CodeTrace instructions base stackPointer stackBytes 76 start
+-    exact Eq.mp (congrArg (fun start => CodeTrace instructions base stackPointer stackBytes (InputBytes input) 76 start
 -      (sync base machine last)) entry) trace
-+  have entryTrace : CodeTrace instructions base stackPointer stackBytes 79 machine
++  have entryTrace : CodeTrace instructions base stackPointer stackBytes (InputBytes input) 79 machine
 +      (sync base stored last) := entry ▸ trace
 +  refine ⟨sync base stored last,
 +    ⟨by decide, entryTrace, premises.entry.image.fits, premises.entry.returnOutside,
@@ -301,7 +277,7 @@
      rw [readReg_succ.mp read]
      have firstAddress : seed.a0 = input := rfl
      have secondAddress : first.a0 = input + 4 := rfl
-@@ -727,28 +821,32 @@
+@@ -752,32 +846,36 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt total]
      simp only [inputBits, BitVec.toNat_cpop_append]
      omega
@@ -325,24 +301,32 @@
 +    rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
 +    · exact Ne.symm stackRegister
      all_goals exact fun same => outside (same ▸ (by decide))
-
- theorem popcount128SailCorrect : Spec instructions := by
-   refine ⟨stackBytes, ?_, Nonvacuity.coversEveryInput stackBytes (by decide)⟩
+ 
+ /-- The proven stack requirement, in bytes: a bound on every stack byte this
+ implementation reads or writes. The checks report it beside the reviewed budget. -/
+-theorem popcount128Stack : Correct instructions 0 := by
++theorem popcount128Stack : Correct instructions 16 := by
    intro base returnAddress input stackPointer memory machine premises
 -  exact ⟨76, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
 +  exact ⟨79, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
-
+ 
+ theorem popcount128SailCorrect : Spec instructions :=
+-  ⟨by decide, 0, by decide, popcount128Stack, Nonvacuity.coversEveryInput 0 (by decide)⟩
++  ⟨by decide, 16, by decide, popcount128Stack, Nonvacuity.coversEveryInput 16 (by decide)⟩
+ 
  -- The exact-count theorem applies to a concrete call for every four words.
  theorem nonvacuousSteps (w0 w1 w2 w3 : Word) :
      ReturnsIn instructions Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop
 -      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 76 :=
 +      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 79 :=
    popcount128Steps _ _ _ _ _ _ (Nonvacuity.satisfiable stackBytes (by decide) w0 w1 w2 w3)
-
+ 
  -- The approved theorem supplies both premises and a successful return for every input.
+diff --git a/proof/Routines/Popcount128/Code.lean b/proof/Routines/Popcount128/Code.lean
+index 7b0613f..031ae95 100644
 --- a/proof/Routines/Popcount128/Code.lean
 +++ b/proof/Routines/Popcount128/Code.lean
-@@ -44,10 +44,13 @@
+@@ -44,10 +44,13 @@ def instructions : List (BitVec 32 × instruction) :=
    , (0x030888b3, .MUL (reg 16, reg 17, reg 17,
        { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  88: mul a7, a7, a6
    , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  92: srli a7, a7, 0x18
@@ -357,5 +341,34 @@
 +  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 116: zext.b a0, a1
 +  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 120: ret
    ]
-
+ 
  -- Sail decodes `mul` only when `misa.M` is set.
+diff --git a/src/lib.rs b/src/lib.rs
+index f88bf7e..47400be 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,9 +10,21 @@
+ /// Count the one bits in four 32-bit words.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
+-    let mut total = 0u8;
++    let mut total = 0u32;
+     for word in words {
+-        total += word.count_ones() as u8;
++        total += word.count_ones();
+     }
+-    total
++    let result = total as u8;
++    #[cfg(target_arch = "riscv32")]
++    // SAFETY: The assembly allocates a 16-byte aligned slot, stores within
++    // that slot, and restores the stack pointer before leaving the block.
++    unsafe {
++        core::arch::asm!(
++            "addi sp, sp, -16", // Allocate the scratch slot.
++            "sw a1, 0(sp)",    // Save the result in the slot.
++            "addi sp, sp, 16", // Release the slot.
++            in("a1") result,
++        );
++    }
++    result
+ }

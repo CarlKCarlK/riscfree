@@ -71,8 +71,12 @@ first time, needs 16 GB.
 ## What `just verify` checks
 
 - The Lean proof shows that the 28 linked instructions of `popcount128`,
-  run on the Sail RISC-V model, return the number of one bits, write no
-  memory, and return to the caller.
+  run on the Sail RISC-V model, return the number of one bits and return to
+  the caller. The statement allows the routine to read only the four input
+  words and its stack, and to write only within a reviewed stack budget of
+  64 bytes below the stack pointer. A separate theorem proves this
+  implementation's own stack requirement, 0 bytes, which `just verify`
+  reports beside the budget. The caller must leave the budget free.
 - The statement of that theorem is the one a person reviewed and approved;
   any change to it needs a new approval.
 - The executable holds exactly the proved bytes.

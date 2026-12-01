@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Usage: scripts/starter-behavioral-experiments.sh DEV_COPY SEEDED_PATCH STACK_PATCH
+# Usage: scripts/starter-behavioral-experiments.sh DEV_COPY SEEDED_PATCH STACK_PATCH [CANARY_PATCH]
+# CANARY_PATCH is the CANARY loophole implementation with its proof ported to
+# the current contract (scripts/fixtures/starter-popcount128-canary-ported.patch).
 # Use absolute paths. The dev copy must contain the current starter export.
 # The approval gate is expected to reject an export awaiting owner approval.
 # Check the proof and linked bytes separately so the experiments can run then.
@@ -8,6 +10,7 @@ set -euo pipefail
 dev=${1:?dev copy}
 seeded=${2:?seeded patch}
 stack=${3:?stack patch}
+canary=${4:-}
 cd "$dev" || exit 1
 exec {lock}>"$(git rev-parse --git-path riscfree-behavioral-experiments.lock)"
 flock -n "$lock" || { echo "A behavioral experiment is already running in this dev copy." >&2; exit 1; }
@@ -24,14 +27,16 @@ original_file=
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 
+# Restore an edited file before reversing a patch: the CANARY test edits a
+# file that its patch created or changed.
 restore_source() {
-    if [[ -n "$active_patch" ]]; then
-        git apply --reverse "$active_patch" || return
-        active_patch=
-    fi
     if [[ -n "$original_file" ]]; then
         cp "$logs/original" "$original_file" || return
         original_file=
+    fi
+    if [[ -n "$active_patch" ]]; then
+        git apply --reverse "$active_patch" || return
+        active_patch=
     fi
 }
 
@@ -81,6 +86,7 @@ LEAN
             candidate)
                 printf '  let computed ← RoutineChecks.checkContract routine table\n'
                 printf '  unless computed == "%s" do throwError "statement digest changed"\n' "$digest"
+                printf '  IO.println (← RoutineChecks.stackReport routine table)\n'
                 printf '  RoutineChecks.checkObject "%s"\n' "$object"
                 printf '  Riscfree.verifyRoutine "%s" routine\n' "$executable"
                 printf '  RoutineChecks.checkUncompressed "%s" "%s"\n' "$executable" "$logs"
@@ -112,7 +118,9 @@ check_candidate() {
         just emulate &&
         [[ "$(sha256sum "$approvals")" == "$approval_fingerprint" ]]
     } > "$logs/$name.log" 2>&1 || { tail -25 "$logs/$name.log"; return 1; }
-    log "PASS $name proof, linked bytes, axioms, QEMU, and identical digest"
+    log "PASS $name proof, linked bytes, axioms, QEMU, and identical digest;$(sed -n \
+        's/^popcount128: proven stack requirement \([0-9]*\) bytes.*/ proven stack requirement \1 bytes/p' \
+        "$logs/$name.log")"
 }
 
 trap restore_source EXIT
@@ -155,6 +163,23 @@ sed -i '/^namespace Routines$/a\namespace Popcount128Alias\ndef instructions : R
 lake build Routines > "$logs/decoy-build.log" 2>&1 || { tail -25 "$logs/decoy-build.log"; exit 1; }
 expect_reject 'must state exactly' decoy-table run_checker decoy
 restore_source
+
+# The CANARY loophole: a volatile store to a global at 0x80001f58 proved the
+# earlier statement by choosing a 2 GiB stack. The reviewed budget rejects
+# that stack, and with a stack within the budget the write rule rejects the
+# store, because some admissible caller's stack excludes the global.
+if [[ -n "$canary" ]]; then
+    git apply "$canary"
+    active_patch=$canary
+    expect_reject 'stackBytes ≤ stackBudget' canary-over-budget lake build Routines.Popcount128
+    backup_source proof/Routines/Popcount128.lean
+    sed -i 's/^private def stackBytes : Nat := 0x80002000$/private def stackBytes : Nat := 64/' \
+        proof/Routines/Popcount128.lean
+    grep -q '^private def stackBytes : Nat := 64$' proof/Routines/Popcount128.lean
+    expect_reject 'omega could not prove the goal' canary-within-budget lake build Routines.Popcount128
+    restore_source
+    lake build Routines > "$logs/canary-restore.log" 2>&1 || { tail -25 "$logs/canary-restore.log"; exit 1; }
+fi
 
 [[ "$(just statement-digest popcount128 Routines.Popcount128.Spec | tail -1)" == "$record" ]]
 [[ "$(sha256sum "$approvals")" == "$approval_fingerprint" ]]

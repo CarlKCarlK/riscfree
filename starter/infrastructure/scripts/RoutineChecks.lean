@@ -27,7 +27,11 @@ For every routine in `Routines.registry`, the checks require that
    no compressed instructions, so every call leaves the word-aligned return
    address that the statements assume;
 6. a copy of the executable with one bit of the routine flipped, and a copy
-   with the compressed-instruction flag set, are rejected for that reason.
+   with the compressed-instruction flag set, are rejected for that reason;
+7. a registered stack theorem states exactly `Correct <table> n` for a literal
+   `n` within the reviewed `stackBudget`, and a nonvacuity theorem uses it.
+   The checks report `n`, the proven stack requirement, beside the budget and
+   the frame the compiler's prologue reserves (which is not proved).
 
 It also runs self-tests showing that unsupported control transfers fail
 closed, and writes the arguments of the axiom-path check.
@@ -146,6 +150,50 @@ def requireApproval (routine : Routine) (computed : String) (approved : List App
     throwError "{routine.symbol}: the approved statement or digest differs (approved \
       {recorded.statement} {recorded.digest}, now {routine.statement} {computed})."
 
+-- A natural-number literal, as elaborated (`OfNat.ofNat Nat n _` or a raw literal).
+def natLiteral? (value : Expr) : Option Nat :=
+  value.consumeMData.nat? <|> value.consumeMData.rawNatLit?
+
+-- The bytes the routine's own prologue subtracts from `sp`, read from the
+-- table (`addi sp, sp, -n`). Informational: the proof does not rely on it.
+def prologueFrame (instructions : List (BitVec 32 × instruction)) : Nat :=
+  instructions.foldl (fun total (_, operation) => match operation with
+    | .ITYPE (immediate, source, destination, .ADDI) =>
+      if source == RV32.reg 2 && destination == RV32.reg 2 && immediate.toInt < 0 then
+        total + immediate.toInt.natAbs
+      else total
+    | _ => total) 0
+
+-- The proven stack requirement: the registered theorem must state exactly
+-- `Correct table n` for a literal `n` within the reviewed budget, and a
+-- registered nonvacuity theorem must use it.
+def stackReport (routine : Routine) (table : Name) : CoreM String := do
+  let env ← getEnv
+  let budgetName := routine.statement.getPrefix ++ `stackBudget
+  let some (.defnInfo budgetInfo) := env.find? budgetName
+    | throwError "{routine.symbol}: the statement module has no `stackBudget` definition"
+  let some budget := natLiteral? budgetInfo.value
+    | throwError "{budgetName} must be a natural-number literal"
+  let frame := prologueFrame routine.instructions
+  let some theoremName := routine.stack
+    | return s!"{routine.symbol}: stack requirement not registered (reviewed budget {budget} \
+        bytes; prologue frame {frame} bytes, not proved)"
+  let some (.thmInfo info) := env.find? theoremName
+    | throwError "{theoremName} is not a theorem"
+  let correct := routine.statement.getPrefix ++ `Correct
+  let (function, arguments) := info.type.consumeMData.getAppFnArgs
+  let some bytes := (if function == correct && arguments.size == 2 &&
+      arguments[0]!.consumeMData == mkConst table then natLiteral? arguments[1]! else none)
+    | throwError "{theoremName} must state exactly {correct} {table} n for a literal n, but \
+        states {info.type}"
+  unless bytes ≤ budget do
+    throwError "{routine.symbol}: the proven stack requirement {bytes} exceeds the reviewed \
+      budget {budget}"
+  unless routine.nonvacuity.any (fun witness => (closure env true [witness] {}).contains theoremName) do
+    throwError "{routine.symbol}: no registered nonvacuity theorem uses {theoremName}"
+  return s!"{routine.symbol}: proven stack requirement {bytes} bytes, within the reviewed budget \
+    of {budget} bytes (prologue frame {frame} bytes, not proved)"
+
 def checkStatements : CoreM Unit := do
   let env ← getEnv
   let text ← IO.FS.readFile approvedPath
@@ -165,6 +213,7 @@ def checkStatements : CoreM Unit := do
     requireApproval routine computed approved
     IO.println s!"{routine.symbol}: {routine.correctness} proves the approved statement \
       {routine.statement}; nonvacuity and input coverage checked"
+    IO.println (← stackReport routine table)
   for entry in approved do
     unless symbols.contains entry.symbol do
       throwError "{approvedPath} approves {entry.symbol}, which no registered routine uses"

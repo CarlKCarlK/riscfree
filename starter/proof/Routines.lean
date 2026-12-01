@@ -31,6 +31,7 @@ def registry : List Routine :=
       instructions := Popcount128.instructions
       correctness := ``Popcount128.popcount128SailCorrect
       statement := ``Popcount128.Spec
-      nonvacuity := [``Popcount128.nonvacuous] } ]
+      nonvacuity := [``Popcount128.nonvacuous]
+      stack := some ``Popcount128.popcount128Stack } ]
 
 end Routines
