@@ -82,7 +82,7 @@ fi
 echo "| Created files owned by the host user (uid $(id -u)) | yes |" >> "$summary"
 
 # 3. A changed Rust function no longer matches the proof.
-sed -i 's|    total as u8|    (total + 1) as u8|' "$reader/src/lib.rs"
+sed -i 's/^    total$/    total + 1/' "$reader/src/lib.rs"
 git -C "$reader" diff --quiet -- src && { echo "acceptance: the Rust edit did not apply" >&2; exit 1; }
 expect_failure "bytes differ from the Lean proof" "an edited Rust function" just prove
 git -C "$reader" checkout -q -- src

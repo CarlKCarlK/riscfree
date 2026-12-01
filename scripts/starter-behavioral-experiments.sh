@@ -138,7 +138,7 @@ for fixture in "$seeded" "$stack"; do
 done
 
 backup_source "$source"
-sed -i 's|    total as u8|    (total + 1) as u8|' "$source"
+sed -i 's/^    total$/    total + 1/' "$source"
 expect_reject 'bytes differ from the Lean proof' wrong-implementation run_checker linked
 restore_source
 

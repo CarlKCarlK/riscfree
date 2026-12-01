@@ -10,9 +10,9 @@
 /// Count the one bits in four 32-bit words.
 #[unsafe(no_mangle)]
 pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
-    let mut total = 0u32;
+    let mut total = 0u8;
     for word in words {
-        total += word.count_ones();
+        total += word.count_ones() as u8;
     }
-    total as u8
+    total
 }

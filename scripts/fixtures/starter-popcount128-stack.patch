@@ -1,10 +1,16 @@
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -14,5 +14,17 @@
+@@ -10,9 +10,21 @@
+ /// Count the one bits in four 32-bit words.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
+-    let mut total = 0u8;
++    let mut total = 0u32;
      for word in words {
-         total += word.count_ones();
+-        total += word.count_ones() as u8;
++        total += word.count_ones();
      }
--    total as u8
+-    total
 +    let result = total as u8;
 +    #[cfg(target_arch = "riscv32")]
 +    // SAFETY: The assembly allocates a 16-byte aligned slot, stores within
@@ -64,7 +70,21 @@
      | 5 => state.t0
      | 10 => state.a0
      | 11 => state.a1
-@@ -481,23 +484,41 @@
+@@ -465,12 +468,11 @@
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
+   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+
+--- `add a1, a1, a7`
++-- `add a1, a7, a1`
+ private theorem addCount (state : Snapshot) (atPC : state.pc = 96#32) :
+     step (sync base frame state) =
+       some (sync base frame { state with pc := 100, a1 := state.a7 + state.a1 }) := by
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨24, by decide⟩ atPC
+-  rw [BitVec.add_comm state.a7 state.a1]
+   exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+
+@@ -482,23 +484,41 @@
    exact platform.common.bne fetched decoded (syncRead state (by decide)) (syncRead state (by decide))
      (by rw [viewPc, atPC]; decide) (by advance [viewPc, atPC])
 
@@ -112,7 +132,7 @@
 
  section Phases
 
-@@ -578,14 +599,88 @@
+@@ -583,14 +603,88 @@
    refine traceStep platform ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
    exact .done _
 
@@ -208,7 +228,7 @@
 
  /-! ## The approved statement -/
 
-@@ -617,12 +712,10 @@
+@@ -622,12 +716,10 @@
    obtain ⟨value, stored⟩ := registers index nonzero
    exact ⟨value, readReg_succ.mpr stored⟩
 
@@ -222,7 +242,7 @@
    have platform : Platform base machine input returnAddress memory :=
      ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
        premises.multiply⟩
-@@ -634,15 +727,17 @@
+@@ -639,15 +731,17 @@
    obtain ⟨a5, a5Read⟩ := integerRead premises.entry.registers 15
    obtain ⟨a6, a6Read⟩ := integerRead premises.entry.registers 16
    obtain ⟨a7, a7Read⟩ := integerRead premises.entry.registers 17
@@ -243,7 +263,7 @@
          · exact (t0Read : Sail.readReg Register.x5 machine = .ok t0 machine)
          · exact (readReg_succ.mpr premises.argument :
              Sail.readReg Register.x10 machine = .ok input machine)
-@@ -673,26 +768,26 @@
+@@ -678,26 +772,26 @@
      (by simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
      (by simp [third, second, first, seed, setupResult, wordResult, initial, inputAddresses,
        BitVec.add_assoc])
@@ -281,7 +301,7 @@
      rw [readReg_succ.mp read]
      have firstAddress : seed.a0 = input := rfl
      have secondAddress : first.a0 = input + 4 := rfl
-@@ -722,28 +817,32 @@
+@@ -727,28 +821,32 @@
      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt total]
      simp only [inputBits, BitVec.toNat_cpop_append]
      omega
@@ -322,9 +342,12 @@
  -- The approved theorem supplies both premises and a successful return for every input.
 --- a/proof/Routines/Popcount128/Code.lean
 +++ b/proof/Routines/Popcount128/Code.lean
-@@ -46,8 +46,11 @@
+@@ -44,10 +44,13 @@
+   , (0x030888b3, .MUL (reg 16, reg 17, reg 17,
+       { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  88: mul a7, a7, a6
    , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  92: srli a7, a7, 0x18
-   , (0x00b885b3, .RTYPE (reg 11, reg 17, reg 11, .ADD))  --  96: add a1, a7, a1
+-  , (0x011585b3, .RTYPE (reg 17, reg 11, reg 11, .ADD))  --  96: add a1, a1, a7
++  , (0x00b885b3, .RTYPE (reg 11, reg 17, reg 11, .ADD))  --  96: add a1, a7, a1
    , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 100: bne a0, a2, 40
 -  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 104: zext.b a0, a1
 -  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 108: ret

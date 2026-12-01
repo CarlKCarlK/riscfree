@@ -4,12 +4,13 @@
  /// Count the one bits in four 32-bit words.
  #[unsafe(no_mangle)]
  pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
--    let mut total = 0u32;
+-    let mut total = 0u8;
 +    let mut total = 1u32;
      for word in words {
-         total += word.count_ones();
+-        total += word.count_ones() as u8;
++        total += word.count_ones();
      }
--    total as u8
+-    total
 +    (total - 1) as u8
  }
 --- a/proof/Routines/Popcount128.lean
@@ -36,7 +37,21 @@
    obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨0, by decide⟩ atPC
    exact Step.addi fetched decoded rfl (by decide) (by advance [viewPc, atPC])
 
-@@ -481,18 +481,26 @@
+@@ -465,12 +465,11 @@
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
+   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+
+--- `add a1, a1, a7`
++-- `add a1, a7, a1`
+ private theorem addCount (state : Snapshot) (atPC : state.pc = 96#32) :
+     step (sync base frame state) =
+       some (sync base frame { state with pc := 100, a1 := state.a7 + state.a1 }) := by
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨24, by decide⟩ atPC
+-  rw [BitVec.add_comm state.a7 state.a1]
+   exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+
+@@ -482,18 +481,26 @@
    exact platform.common.bne fetched decoded (syncRead state (by decide)) (syncRead state (by decide))
      (by rw [viewPc, atPC]; decide) (by advance [viewPc, atPC])
 
@@ -69,7 +84,7 @@
    exact platform.common.ret fetched decoded (by decide) (by advance [viewPc])
 
  end Steps
-@@ -504,10 +512,10 @@
+@@ -505,10 +512,10 @@
  variable {base input returnAddress stackPointer : Word} {stackBytes : Nat}
    {frame : Machine} {memory : Word → Word}
 
@@ -82,7 +97,7 @@
                 a4 := 0x33333000 + 0x333, a5 := 0x0f0f1000 + 0xffffff0f,
                 a6 := 0x01010000 + 0x101 }
 
-@@ -545,7 +553,7 @@
+@@ -550,7 +557,7 @@
 
  private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
      CodeTrace instructions base stackPointer stackBytes 10 (sync base frame state) (sync base frame (setupResult state)) := by
@@ -91,7 +106,7 @@
    refine traceStep platform ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
    refine traceStep platform ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
    refine traceStep platform ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
-@@ -579,10 +587,11 @@
+@@ -584,10 +591,11 @@
    exact .done _
 
  private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
@@ -107,7 +122,7 @@
    exact .done _
 
  end Phases
-@@ -622,7 +632,7 @@
+@@ -627,7 +635,7 @@
  -- This exact instruction count applies to this linked implementation.
  theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
      (premises : Premises instructions base returnAddress input stackPointer stackBytes memory machine) :
@@ -116,7 +131,7 @@
    have platform : Platform base machine input returnAddress memory :=
      ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
        premises.multiply⟩
-@@ -659,7 +669,8 @@
+@@ -664,7 +672,8 @@
    let second := wordResult memory first
    let third := wordResult memory second
    let fourth := wordResult memory third
@@ -126,7 +141,7 @@
    have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform initial rfl
    have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform seed rfl (by simp [seed, setupResult, initial, inputAddresses])
    have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform first
-@@ -685,9 +696,9 @@
+@@ -690,9 +699,9 @@
    rw [target] at pcRead
    refine ⟨sync base machine last, ⟨by decide, ?_, premises.entry.image.fits, premises.entry.returnOutside,
      readReg_succ.mp pcRead, ?_⟩, ?_, ?_, ?_⟩
@@ -138,7 +153,7 @@
        (sync base machine last)) entry) trace
    · unfold sync
      rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
-@@ -700,20 +711,21 @@
+@@ -705,20 +714,21 @@
        simp [second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc]
      have fourthAddress : third.a0 = input + 12 := by
        simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc]
@@ -163,7 +178,7 @@
      rw [counts, byteTotal _ _ _ _ (bound _) (bound _) (bound _) (bound _),
        swarCpop, swarCpop, swarCpop, swarCpop]
      have total : (inputBits memory input).cpop.toNat < 2 ^ 32 := by
-@@ -738,12 +750,12 @@
+@@ -743,12 +753,12 @@
  theorem popcount128SailCorrect : Spec instructions := by
    refine ⟨stackBytes, ?_, Nonvacuity.coversEveryInput stackBytes (by decide)⟩
    intro base returnAddress input stackPointer memory machine premises
@@ -189,9 +204,12 @@
    , (0x555556b7, .UTYPE (0x55555, reg 13, .LUI))  --   4: lui a3, 0x55555
    , (0x01050613, .ITYPE (16, reg 10, reg 12, .ADDI))  --   8: addi a2, a0, 0x10
    , (0x33333737, .UTYPE (0x33333, reg 14, .LUI))  --  12: lui a4, 0x33333
-@@ -46,8 +46,9 @@
+@@ -44,10 +44,11 @@
+   , (0x030888b3, .MUL (reg 16, reg 17, reg 17,
+       { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  88: mul a7, a7, a6
    , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  92: srli a7, a7, 0x18
-   , (0x00b885b3, .RTYPE (reg 11, reg 17, reg 11, .ADD))  --  96: add a1, a7, a1
+-  , (0x011585b3, .RTYPE (reg 17, reg 11, reg 11, .ADD))  --  96: add a1, a1, a7
++  , (0x00b885b3, .RTYPE (reg 11, reg 17, reg 11, .ADD))  --  96: add a1, a7, a1
    , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 100: bne a0, a2, 40
 -  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 104: zext.b a0, a1
 -  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 108: ret

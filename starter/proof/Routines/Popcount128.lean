@@ -465,11 +465,12 @@ private theorem extractCount (state : Snapshot) (atPC : state.pc = 92#32) :
   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
 
--- `add a1, a7, a1`
+-- `add a1, a1, a7`
 private theorem addCount (state : Snapshot) (atPC : state.pc = 96#32) :
     step (sync base frame state) =
       some (sync base frame { state with pc := 100, a1 := state.a7 + state.a1 }) := by
   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨24, by decide⟩ atPC
+  rw [BitVec.add_comm state.a7 state.a1]
   exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
     (by advance [viewPc, atPC])
 
