@@ -173,4 +173,56 @@ theorem declaredBytesReadable (stackPointer : BitVec 32) (stackBytes address : N
     ReadAllowed stackPointer stackBytes readable address 4 :=
   fun byte low high => .inr (declared byte low high)
 
+/-! ## Stack-pointer depth
+
+`CodeTrace` requires every state after a step to satisfy `StackDepth`, so the
+requirement bounds how far `sp` moves, not only the bytes touched. -/
+
+/-- Lowering `sp` 32 bytes below entry breaks a 16-byte requirement, even if
+no byte below `sp` is ever touched: an interrupt handler sharing the stack
+would start below the requirement. -/
+theorem deepStackPointerRejected (stackPointer : BitVec 32) (machine : Machine)
+    (fits : 32 ≤ stackPointer.toNat)
+    (sp : machine.regs.get? Register.x2 = some (stackPointer - 32#32)) :
+    ¬ StackDepth stackPointer 16 machine := by
+  rintro ⟨current, read, low, _⟩
+  rw [sp] at read
+  cases read
+  have value : (stackPointer - 32#32).toNat = stackPointer.toNat - 32 := by
+    have := stackPointer.isLt
+    simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
+  omega
+
+/-- Raising `sp` above its entry value is rejected too. -/
+theorem raisedStackPointerRejected (stackPointer : BitVec 32) (machine : Machine)
+    (room : stackPointer.toNat + 16 < 2 ^ 32)
+    (sp : machine.regs.get? Register.x2 = some (stackPointer + 16#32)) :
+    ¬ StackDepth stackPointer 64 machine := by
+  rintro ⟨current, read, _, high⟩
+  rw [sp] at read
+  cases read
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simpa using room)] at high
+  simp at high
+
+/-- The bound is inclusive: `sp` may reach exactly the bottom of the requirement. -/
+theorem bottomStackPointerAllowed (stackPointer : BitVec 32) (machine : Machine)
+    (fits : 16 ≤ stackPointer.toNat)
+    (sp : machine.regs.get? Register.x2 = some (stackPointer - 16#32)) :
+    StackDepth stackPointer 16 machine := by
+  have value : (stackPointer - 16#32).toNat = stackPointer.toNat - 16 := by
+    have := stackPointer.isLt
+    simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
+  exact ⟨_, sp, by omega, by omega⟩
+
+/-- Every state a trace reaches stays within the bound: here, the final state
+of any trace that starts at the entry stack pointer. -/
+theorem finalStateWithinDepth {code : Code} {base stackPointer : BitVec 32}
+    {stackBytes count : Nat} {readable : Readable} {start final : Machine}
+    (trace : CodeTrace code base stackPointer stackBytes readable count start final)
+    (entry : start.regs.get? Register.x2 = some stackPointer) :
+    StackDepth stackPointer stackBytes final :=
+  trace.finalDepth (StackDepth.atEntry entry)
+
 end Riscfree.RV32.AccessTests

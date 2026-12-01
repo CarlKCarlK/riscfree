@@ -5,7 +5,10 @@ import Riscfree.RV32.Fetch
 
 Every retired instruction starts at a listed instruction address, fetches its
 listed word, confines writes to the callee's stack, and reads data only from
-that stack or from bytes the routine's specification declares readable.
+that stack or from bytes the routine's specification declares readable. After
+every step, the stack pointer lies between the entry stack pointer minus the
+stack requirement and the entry stack pointer, inclusive, so the requirement
+also bounds how deep the stack pointer goes, not only the bytes accessed.
 Instruction fetches are governed separately, by the listed addresses. Machine
 mode with MPRV clear at each step makes each footprint a physical byte range. The
 return address lies outside the image, so the trace cannot retire an
@@ -64,6 +67,19 @@ structure CallEntry (code : Code) (base returnAddress stackPointer : BitVec 32)
   stackWritable : WritableStack stackPointer stackBytes machine
   codeOutsideStack : ∀ address, base.toNat ≤ address → address < base.toNat + 4 * code.length →
     ¬ StackContains stackPointer stackBytes address 1
+
+/-- The stack pointer lies within the stack requirement below its entry value,
+inclusive at both ends. With the requirement at most the entry value
+(`CallEntry.stackFits`), the range does not wrap. -/
+def StackDepth (stackPointer : BitVec 32) (stackBytes : Nat) (machine : Machine) : Prop :=
+  ∃ current : BitVec 32, machine.regs.get? Register.x2 = some current ∧
+    stackPointer.toNat - stackBytes ≤ current.toNat ∧ current.toNat ≤ stackPointer.toNat
+
+/-- The stack pointer at its entry value satisfies every depth bound. -/
+theorem StackDepth.atEntry {stackPointer : BitVec 32} {stackBytes : Nat} {machine : Machine}
+    (sp : machine.regs.get? Register.x2 = some stackPointer) :
+    StackDepth stackPointer stackBytes machine :=
+  ⟨stackPointer, sp, Nat.sub_le _ _, Nat.le_refl _⟩
 
 /-- The bytes, besides its stack, that a routine may read as data. Each
 routine's specification names them; for `popcount128`, the four input words.
@@ -133,6 +149,7 @@ inductive CodeTrace (code : Code) (base stackPointer : BitVec 32) (stackBytes : 
       (decoded : ext_decode code[index.val].1 state = .ok code[index.val].2 state)
       (retired : step state = some nextState)
       (access : StepAccess stackPointer stackBytes readable code[index.val].2 state nextState)
+      (depth : StackDepth stackPointer stackBytes nextState)
       (rest : CodeTrace code base stackPointer stackBytes readable count nextState final) :
       CodeTrace code base stackPointer stackBytes readable (count + 1) state final
 
@@ -143,9 +160,9 @@ theorem CodeTrace.append {code : Code} {base stackPointer : BitVec 32}
     CodeTrace code base stackPointer stackBytes readable (firstCount + secondCount) start final := by
   induction first with
   | done => simpa using second
-  | next index pc mode fetched decoded retired access _ previous =>
+  | next index pc mode fetched decoded retired access depth _ previous =>
     rw [Nat.succ_add]
-    exact .next index pc mode fetched decoded retired access (previous second)
+    exact .next index pc mode fetched decoded retired access depth (previous second)
 
 theorem CodeTrace.runs {code : Code} {base stackPointer : BitVec 32} {stackBytes count : Nat}
     {readable : Readable} {start final : Machine}
@@ -153,7 +170,7 @@ theorem CodeTrace.runs {code : Code} {base stackPointer : BitVec 32} {stackBytes
     run count start = some final := by
   induction trace with
   | done => rfl
-  | next _ _ _ _ _ retired _ _ previous => simp [run, retired, previous]
+  | next _ _ _ _ _ retired _ _ _ previous => simp [run, retired, previous]
 
 theorem CodeTrace.frame {code base stackPointer stackBytes readable count start final}
     (trace : CodeTrace code base stackPointer stackBytes readable count start final) :
@@ -161,7 +178,7 @@ theorem CodeTrace.frame {code base stackPointer stackBytes readable count start 
   intro address outside
   induction trace with
   | done => rfl
-  | next _ _ _ _ _ _ access _ previous => exact previous.trans (access.frame address outside)
+  | next _ _ _ _ _ _ access _ _ previous => exact previous.trans (access.frame address outside)
 
 /-- The first retired instruction of a nonempty trace: the one listed at the
 starting PC, with its data access. -/
@@ -171,7 +188,17 @@ theorem CodeTrace.first {code base stackPointer stackBytes readable count start 
       start.regs.get? Register.PC = some (base + BitVec.ofNat 32 (index.val * 4)) ∧
       StepAccess stackPointer stackBytes readable code[index.val].2 start nextState := by
   cases trace with
-  | next index pc _ _ _ _ access _ => exact ⟨index, _, pc, access⟩
+  | next index pc _ _ _ _ access _ _ => exact ⟨index, _, pc, access⟩
+
+/-- Every state a trace reaches, including its final state, satisfies the
+depth bound, given that its starting state does. -/
+theorem CodeTrace.finalDepth {code base stackPointer stackBytes readable count start final}
+    (trace : CodeTrace code base stackPointer stackBytes readable count start final)
+    (initial : StackDepth stackPointer stackBytes start) :
+    StackDepth stackPointer stackBytes final := by
+  induction trace with
+  | done => exact initial
+  | next _ _ _ _ _ _ _ depth _ previous => exact previous depth
 
 /-- A nonempty trace ending at the caller, with the PC committed. -/
 def FirstReturn (code : Code) (base returnAddress stackPointer : BitVec 32) (stackBytes : Nat)

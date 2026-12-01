@@ -529,7 +529,14 @@ def wordResult (memory : Word → Word) (state : Snapshot) : Snapshot :=
                a0 := state.a0 + 4, a1 := count + state.a1, a7 := count, t0 := shifted }
 
 variable (platform : Platform base frame input returnAddress memory)
-include platform
+  (stack : frame.regs.get? Register.x2 = some stackPointer)
+include platform stack
+
+-- The snapshot leaves `sp` in the frame, at its entry value.
+omit platform in
+private theorem syncDepth (state : Snapshot) :
+    StackDepth stackPointer stackBytes (sync base frame state) :=
+  StackDepth.atEntry ((syncFrame state Register.x2 (by decide) (by decide) (by decide)).trans stack)
 
 -- This phase uses only instructions that cannot write memory.
 private theorem traceStep {first second : Snapshot} {count : Nat} {final : Machine}
@@ -546,7 +553,7 @@ private theorem traceStep {first second : Snapshot} {count : Nat} {final : Machi
     ⟨platform.common.privilege, platform.common.misa, platform.common.mseccfg,
       platform.common.landingPad, platform.common.status, platform.common.htif⟩
   exact .next index pc (mode.atSync base first) fetched decoded retired
-    (.none noAccess (by rw [syncMem, syncMem])) rest
+    (.none noAccess (by rw [syncMem, syncMem])) (syncDepth stack second) rest
 
 -- `lw a7, 0(a0)` reads one of the four input words, which the statement
 -- declares readable.
@@ -563,7 +570,7 @@ private theorem traceLoad {state : Snapshot} {count : Nat} {final : Machine}
     ⟨platform.common.privilege, platform.common.misa, platform.common.mseccfg,
       platform.common.landingPad, platform.common.status, platform.common.htif⟩
   refine .next ⟨10, by decide⟩ pc (mode.atSync base state) fetched decoded
-    (loadWord platform state atPC inRam) ?_ rest
+    (loadWord platform state atPC inRam) ?_ (syncDepth stack _) rest
   show StepAccess stackPointer stackBytes (InputBytes input) (.LOAD (0, reg 10, reg 17, false, 4)) _ _
   refine .load (pointer := state.a0) (by decide) (syncRead state (by decide)) ?_
     (by rw [syncMem, syncMem])
@@ -575,44 +582,44 @@ private theorem traceLoad {state : Snapshot} {count : Nat} {final : Machine}
 
 private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
     CodeTrace instructions base stackPointer stackBytes (InputBytes input) 10 (sync base frame state) (sync base frame (setupResult state)) := by
-  refine traceStep platform ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
-  refine traceStep platform ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
-  refine traceStep platform ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
-  refine traceStep platform ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
-  refine traceStep platform ⟨4, by decide⟩ (completePairsMask platform _ rfl) ?_
-  refine traceStep platform ⟨5, by decide⟩ (completeNibblesMask platform _ rfl) ?_
-  refine traceStep platform ⟨6, by decide⟩ (loadBytesHigh platform _ rfl) ?_
-  refine traceStep platform ⟨7, by decide⟩ (loadMultiplierHigh platform _ rfl) ?_
-  refine traceStep platform ⟨8, by decide⟩ (completeBytesMask platform _ rfl) ?_
-  refine traceStep platform ⟨9, by decide⟩ (completeMultiplier platform _ rfl) ?_
+  refine traceStep platform stack ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
+  refine traceStep platform stack ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
+  refine traceStep platform stack ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
+  refine traceStep platform stack ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
+  refine traceStep platform stack ⟨4, by decide⟩ (completePairsMask platform _ rfl) ?_
+  refine traceStep platform stack ⟨5, by decide⟩ (completeNibblesMask platform _ rfl) ?_
+  refine traceStep platform stack ⟨6, by decide⟩ (loadBytesHigh platform _ rfl) ?_
+  refine traceStep platform stack ⟨7, by decide⟩ (loadMultiplierHigh platform _ rfl) ?_
+  refine traceStep platform stack ⟨8, by decide⟩ (completeBytesMask platform _ rfl) ?_
+  refine traceStep platform stack ⟨9, by decide⟩ (completeMultiplier platform _ rfl) ?_
   exact .done _
 
 private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
     (inRam : state.a0 ∈ inputAddresses input) :
     CodeTrace instructions base stackPointer stackBytes (InputBytes input) 16 (sync base frame state) (sync base frame (wordResult memory state)) := by
-  refine traceLoad platform atPC inRam ?_
-  refine traceStep platform ⟨11, by decide⟩ (advancePointer platform _ rfl) ?_
-  refine traceStep platform ⟨12, by decide⟩ (alignPairs platform _ rfl) ?_
-  refine traceStep platform ⟨13, by decide⟩ (isolatePairHighs platform _ rfl) ?_
-  refine traceStep platform ⟨14, by decide⟩ (countPairs platform _ rfl) ?_
-  refine traceStep platform ⟨15, by decide⟩ (alignNibbles platform _ rfl) ?_
-  refine traceStep platform ⟨16, by decide⟩ (keepLowerPairs platform _ rfl) ?_
-  refine traceStep platform ⟨17, by decide⟩ (keepUpperPairs platform _ rfl) ?_
-  refine traceStep platform ⟨18, by decide⟩ (countNibbles platform _ rfl) ?_
-  refine traceStep platform ⟨19, by decide⟩ (alignBytes platform _ rfl) ?_
-  refine traceStep platform ⟨20, by decide⟩ (sumNibbles platform _ rfl) ?_
-  refine traceStep platform ⟨21, by decide⟩ (keepByteCounts platform _ rfl) ?_
-  refine traceStep platform ⟨22, by decide⟩ (sumBytes platform _ rfl) ?_
-  refine traceStep platform ⟨23, by decide⟩ (extractCount platform _ rfl) ?_
-  refine traceStep platform ⟨24, by decide⟩ (addCount platform _ rfl) ?_
-  refine traceStep platform ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
+  refine traceLoad platform stack atPC inRam ?_
+  refine traceStep platform stack ⟨11, by decide⟩ (advancePointer platform _ rfl) ?_
+  refine traceStep platform stack ⟨12, by decide⟩ (alignPairs platform _ rfl) ?_
+  refine traceStep platform stack ⟨13, by decide⟩ (isolatePairHighs platform _ rfl) ?_
+  refine traceStep platform stack ⟨14, by decide⟩ (countPairs platform _ rfl) ?_
+  refine traceStep platform stack ⟨15, by decide⟩ (alignNibbles platform _ rfl) ?_
+  refine traceStep platform stack ⟨16, by decide⟩ (keepLowerPairs platform _ rfl) ?_
+  refine traceStep platform stack ⟨17, by decide⟩ (keepUpperPairs platform _ rfl) ?_
+  refine traceStep platform stack ⟨18, by decide⟩ (countNibbles platform _ rfl) ?_
+  refine traceStep platform stack ⟨19, by decide⟩ (alignBytes platform _ rfl) ?_
+  refine traceStep platform stack ⟨20, by decide⟩ (sumNibbles platform _ rfl) ?_
+  refine traceStep platform stack ⟨21, by decide⟩ (keepByteCounts platform _ rfl) ?_
+  refine traceStep platform stack ⟨22, by decide⟩ (sumBytes platform _ rfl) ?_
+  refine traceStep platform stack ⟨23, by decide⟩ (extractCount platform _ rfl) ?_
+  refine traceStep platform stack ⟨24, by decide⟩ (addCount platform _ rfl) ?_
+  refine traceStep platform stack ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
   exact .done _
 
 private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
     CodeTrace instructions base stackPointer stackBytes (InputBytes input) 2 (sync base frame state) (sync base frame
       { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
-  refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
-  refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
+  refine traceStep platform stack ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+  refine traceStep platform stack ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
   exact .done _
 
 end Phases
@@ -690,20 +697,20 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory 
   let third := wordResult memory second
   let fourth := wordResult memory third
   let last : Snapshot := { fourth with pc := returnAddress - base, a0 := fourth.a1 &&& 255#32 }
-  have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform initial rfl
-  have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform seed rfl (by simp [seed, setupResult, initial, inputAddresses])
-  have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform first
+  have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp initial rfl
+  have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp seed rfl (by simp [seed, setupResult, initial, inputAddresses])
+  have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp first
     (by simp [first, seed, setupResult, wordResult, initial])
     (by simp [first, seed, setupResult, wordResult, initial, inputAddresses])
-  have thirdStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform second
+  have thirdStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp second
     (by simp [second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
     (by simp [second, first, seed, setupResult, wordResult, initial, inputAddresses,
       BitVec.add_assoc])
-  have fourthStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform third
+  have fourthStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp third
     (by simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc])
     (by simp [third, second, first, seed, setupResult, wordResult, initial, inputAddresses,
       BitVec.add_assoc])
-  have returned := finish (stackPointer := stackPointer) (stackBytes := stackBytes) platform fourth
+  have returned := finish (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp fourth
     (by simp [fourth, third, second, first, seed, setupResult, wordResult, initial,
       BitVec.add_assoc])
   have trace := setupStep.append (firstStep.append

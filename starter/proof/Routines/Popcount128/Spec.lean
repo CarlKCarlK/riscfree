@@ -9,7 +9,9 @@ below the entry stack pointer, a number a reviewer approves, and the statement
 covers every caller that supplies at least that much. Every store lies inside the stack the implementation needs, even a store that
 would leave the byte values unchanged or that a later store undoes. Every data
 load reads only that stack or the four input words, which lie outside it;
-instructions are fetched only from the linked code. At return, the stack
+instructions are fetched only from the linked code. Throughout execution the
+stack pointer stays between its entry value minus the implementation's stack
+requirement and its entry value, inclusive. At return, the stack
 pointer and every modeled register outside the integer ABI's caller-saved
 registers, PC and nextPC have their entry values, as does memory outside the
 stack.

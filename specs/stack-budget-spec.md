@@ -349,3 +349,27 @@ Rust's unstable `-Z emit-stack-sizes` with `llvm-readobj --stack-sizes`
 needs a nightly compiler (or `RUSTC_BOOTSTRAP`), so the pinned stable
 toolchain does not use it. An agent may use such output to choose a
 candidate `n`, but only the theorem about the linked bytes counts.
+
+## 11. Stack-pointer depth (implemented on `starter-export`)
+
+The owner asked for the requirement to bound the stack pointer as well as
+the bytes accessed, so that interrupt handlers sharing the stack and
+embedded developers can rely on it. `CodeTrace.next` now requires
+`StackDepth stackPointer stackBytes nextState`: after every step, `sp` lies
+in `[sp_entry - stackBytes, sp_entry]`, inclusive. The entry state satisfies it
+by `CallEntry.sp` (`StackDepth.atEntry`), and `CodeTrace.finalDepth` carries
+it to every state a trace reaches. A proven requirement of 0 therefore means
+that `sp` never moves and no stack byte is touched.
+
+- Proofs whose snapshot leaves `sp` in the frame use `syncDepth`, from
+  `syncFrame` and the entry premise. The stack-using fixture tracks `sp` and
+  proves the bound at `addi sp, sp, -16` (exactly the bottom) and at the store.
+- `AccessTests` adds `deepStackPointerRejected` (`sp` 32 bytes down against a
+  16-byte requirement, with no memory touched), `raisedStackPointerRejected`,
+  `bottomStackPointerAllowed` (the bound is inclusive), and
+  `finalStateWithinDepth`.
+- The CANARY fixture still fails only at the budget, and at the store with a
+  64-byte stack, not at the depth evidence.
+
+Minimality is not proved: the requirement is a sufficient bound (owner's
+decision).

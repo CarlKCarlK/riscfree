@@ -1,5 +1,5 @@
 diff --git a/proof/Routines/Popcount128.lean b/proof/Routines/Popcount128.lean
-index da3730c..a4be79e 100644
+index d15e6c3..fc24a83 100644
 --- a/proof/Routines/Popcount128.lean
 +++ b/proof/Routines/Popcount128.lean
 @@ -11,7 +11,7 @@ by splitting the word into nibbles: every step either acts on each nibble
@@ -83,32 +83,32 @@ index da3730c..a4be79e 100644
                 a4 := 0x33333000 + 0x333, a5 := 0x0f0f1000 + 0xffffff0f,
                 a6 := 0x01010000 + 0x101 }
  
-@@ -575,7 +582,7 @@ private theorem traceLoad {state : Snapshot} {count : Nat} {final : Machine}
+@@ -582,7 +589,7 @@ private theorem traceLoad {state : Snapshot} {count : Nat} {final : Machine}
  
  private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
      CodeTrace instructions base stackPointer stackBytes (InputBytes input) 10 (sync base frame state) (sync base frame (setupResult state)) := by
--  refine traceStep platform ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
-+  refine traceStep platform ⟨0, by decide⟩ (seedTotal platform state atPC) ?_ atPC
-   refine traceStep platform ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
-   refine traceStep platform ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
-   refine traceStep platform ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
-@@ -609,10 +616,11 @@ private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
+-  refine traceStep platform stack ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
++  refine traceStep platform stack ⟨0, by decide⟩ (seedTotal platform state atPC) ?_ atPC
+   refine traceStep platform stack ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
+   refine traceStep platform stack ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
+   refine traceStep platform stack ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
+@@ -616,10 +623,11 @@ private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
    exact .done _
  
  private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
 -    CodeTrace instructions base stackPointer stackBytes (InputBytes input) 2 (sync base frame state) (sync base frame
 -      { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
--  refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
--  refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
+-  refine traceStep platform stack ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+-  refine traceStep platform stack ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
 +    CodeTrace instructions base stackPointer stackBytes (InputBytes input) 3 (sync base frame state) (sync base frame
 +      { state with pc := returnAddress - base, a1 := state.a1 - 1, a0 := (state.a1 - 1) &&& 255#32 }) := by
-+  refine traceStep platform ⟨26, by decide⟩ (removeSeed platform state atPC) ?_ atPC
-+  refine traceStep platform ⟨27, by decide⟩ (returnByte platform _ rfl) ?_
-+  refine traceStep platform ⟨28, by decide⟩ (returnToCaller platform _ rfl) ?_
++  refine traceStep platform stack ⟨26, by decide⟩ (removeSeed platform state atPC) ?_ atPC
++  refine traceStep platform stack ⟨27, by decide⟩ (returnByte platform _ rfl) ?_
++  refine traceStep platform stack ⟨28, by decide⟩ (returnToCaller platform _ rfl) ?_
    exact .done _
  
  end Phases
-@@ -652,7 +660,7 @@ private def stackBytes : Nat := 0
+@@ -659,7 +667,7 @@ private def stackBytes : Nat := 0
  -- This exact instruction count applies to this linked implementation.
  theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
      (premises : Premises instructions base returnAddress input stackPointer stackBytes memory machine) :
@@ -117,17 +117,17 @@ index da3730c..a4be79e 100644
    have platform : Platform base machine input returnAddress memory :=
      ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
        premises.multiply⟩
-@@ -689,7 +697,8 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+@@ -696,7 +704,8 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
    let second := wordResult memory first
    let third := wordResult memory second
    let fourth := wordResult memory third
 -  let last : Snapshot := { fourth with pc := returnAddress - base, a0 := fourth.a1 &&& 255#32 }
 +  let last : Snapshot :=
 +    { fourth with pc := returnAddress - base, a1 := fourth.a1 - 1, a0 := (fourth.a1 - 1) &&& 255#32 }
-   have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform initial rfl
-   have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform seed rfl (by simp [seed, setupResult, initial, inputAddresses])
-   have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform first
-@@ -715,9 +724,9 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+   have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp initial rfl
+   have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp seed rfl (by simp [seed, setupResult, initial, inputAddresses])
+   have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp first
+@@ -722,9 +731,9 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
    rw [target] at pcRead
    refine ⟨sync base machine last, ⟨by decide, ?_, premises.entry.image.fits, premises.entry.returnOutside,
      readReg_succ.mp pcRead, ?_⟩, ?_, ?_, ?_⟩
@@ -139,7 +139,7 @@ index da3730c..a4be79e 100644
        (sync base machine last)) entry) trace
    · unfold sync
      rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
-@@ -730,20 +739,21 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+@@ -737,20 +746,21 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
        simp [second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc]
      have fourthAddress : third.a0 = input + 12 := by
        simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc]
@@ -164,7 +164,7 @@ index da3730c..a4be79e 100644
      rw [counts, byteTotal _ _ _ _ (bound _) (bound _) (bound _) (bound _),
        swarCpop, swarCpop, swarCpop, swarCpop]
      have total : (inputBits memory input).cpop.toNat < 2 ^ 32 := by
-@@ -769,7 +779,7 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+@@ -776,7 +786,7 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
  implementation reads or writes. The checks report it beside the reviewed budget. -/
  theorem popcount128Stack : Correct instructions 0 := by
    intro base returnAddress input stackPointer memory machine premises
@@ -173,7 +173,7 @@ index da3730c..a4be79e 100644
  
  theorem popcount128SailCorrect : Spec instructions :=
    ⟨by decide, 0, by decide, popcount128Stack, Nonvacuity.coversEveryInput 0 (by decide)⟩
-@@ -777,7 +787,7 @@ theorem popcount128SailCorrect : Spec instructions :=
+@@ -784,7 +794,7 @@ theorem popcount128SailCorrect : Spec instructions :=
  -- The exact-count theorem applies to a concrete call for every four words.
  theorem nonvacuousSteps (w0 w1 w2 w3 : Word) :
      ReturnsIn instructions Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop

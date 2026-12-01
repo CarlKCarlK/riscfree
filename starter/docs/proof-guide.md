@@ -73,7 +73,10 @@ It takes a `Code` parameter in place of importing the implementation table.
   the stack, even if the bytes already hold the stored value or a later store
   restores them. A load's every byte lies on the stack or in the statement's
   `Readable` bytes (for `popcount128`, `InputBytes`, the four input words).
-  Instruction fetches are separate: only listed instructions retire. Each
+  Instruction fetches are separate: only listed instructions retire. After
+  every step, `sp` lies within the stack requirement below its entry value,
+  inclusive (`StackDepth`), so the requirement also bounds how deep `sp`
+  goes; a step that leaves `sp` in the frame uses `StackDepth.atEntry`. Each
   step supplies the machine-mode facts that identify the effective address
   with the physical address.
 - `Coverage code stackBytes` uses the same stack size as correctness. For
