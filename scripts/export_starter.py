@@ -71,7 +71,8 @@ SOLUTION_FILES = [
     "src/popcount.S", "src/popcount_swar.S", "src/cases/popcount.rs",
 ]
 PRIVATE_PATTERNS = [
-    (r"/home/|/mnt/[a-z]/|/Users/", "an absolute local path"),
+    # `/home/ubuntu` is the container image's generic user, not a person's.
+    (r"/home/(?!ubuntu\b)|/mnt/[a-z]/|/Users/", "an absolute local path"),
     (r"[\w.+-]+@[\w-]+\.[\w.-]*[a-z]", "an e-mail address"),
     (r"\.claude\b|\.codex\b|\bdeldir\b|\bhey attach", "a local tool or folder"),
 ]
