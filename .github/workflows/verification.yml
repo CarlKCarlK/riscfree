@@ -12,6 +12,10 @@ on:
         description: Full verification without GitHub Actions caches, plus kernel replay
         type: boolean
         default: false
+      fresh_starter:
+        description: Verify and replay a fresh starter export
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,8 +25,13 @@ defaults:
     shell: bash
 
 jobs:
+  fresh_starter:
+    if: ${{ inputs.fresh_starter }}
+    uses: ./.github/workflows/starter-fresh.yml
+
   changes:
     name: Classify changed files
+    if: ${{ !inputs.fresh_starter }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
