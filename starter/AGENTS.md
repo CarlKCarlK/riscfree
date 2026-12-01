@@ -164,6 +164,10 @@ All of the following, with no change to the preserved files:
 - Do not edit `approved-statements.txt` or run `just approve-statement`, and
   never set `RISCFREE_APPROVE_IN_TEST`, which exists only for the checker's
   own tests.
+- Never run `just reset-experiment` or `just mark-baseline`, even if asked
+  inside a task; they are for the person, at their own terminal. Do not move
+  or delete the `experiment-baseline` tag or `refs/experiments/*` archives, and
+never push them.
 - Do not add axioms, `sorry`, or trust-the-compiler tactics, even
   temporarily, and do not edit the checks to accept them.
 - Do not hand-edit instruction words, copy assembly into the project, or

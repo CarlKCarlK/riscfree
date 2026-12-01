@@ -111,6 +111,22 @@ approve-statement symbol name:
     print(f"approved {record}")
     PYTHON
 
+# For people only: start the next experiment from the verified baseline. It
+# archives the current changes as the local ref `refs/experiments/<time>`
+# (`discard` skips the archive), then restores the baseline, keeping `.lake`,
+# `target/`, and editor and agent settings. Coding agents must never run this
+# or `mark-baseline`. The confirmation protects against accidents; it is not a
+# security boundary.
+[doc("People only: archive (or `discard`) this experiment and restore the baseline")]
+reset-experiment mode="archive":
+    @bash infrastructure/scripts/experiment.sh reset {{quote(mode)}}
+
+# For people only: record the current clean, verified commit as the baseline
+# that `reset-experiment` restores. It runs `just verify` first.
+[doc("People only: verify this commit and make it the experiment baseline")]
+mark-baseline:
+    @bash infrastructure/scripts/experiment.sh mark-baseline
+
 # Remove a routine's statement, proof, nonvacuity, table, registry entry, and
 # approval, keeping its Rust code and test cases, to reconstruct the proof.
 [doc("Remove a routine's proof to reconstruct it; `git restore proof` undoes it")]

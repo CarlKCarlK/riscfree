@@ -94,6 +94,50 @@ of the specification and stops for you to review and approve it with
 An implementation change can reuse the same approval.
 `git restore proof` brings back the original.
 
+## Start each experiment from the same baseline
+
+Once, in a clean checkout where `just verify` passes, record it as the
+baseline:
+
+```bash
+just mark-baseline   # runs just verify, then tags this commit experiment-baseline
+```
+
+(A checkout of a release tag `v<version>` matching `lakefile.toml` uses that
+tag when there is no `experiment-baseline`.) After each experiment, return to
+it:
+
+```bash
+just reset-experiment           # archive this experiment locally, then reset
+just reset-experiment discard   # reset without an archive, for throwaway runs
+```
+
+It shows what changed, asks you to type `reset` (or `discard`), archives the
+experiment as the local Git ref `refs/experiments/<date-time>` (unless you
+discard it), and restores the baseline's Rust code,
+proofs, instruction tables, statements, approvals, and infrastructure. Files
+the experiment added are removed; Git-ignored build output (`.lake`,
+`target/`) stays, so only what differs is rebuilt, and `just verify` passes
+without a new approval. It works offline. It neither archives nor removes
+hidden files and directories at the top of the checkout that Git does not
+track, such as `.vscode/`, `.env`, and coding agents' project settings, which
+can hold credentials; it keeps your working copy of
+`.devcontainer/`; and it leaves everything outside the checkout alone,
+including your extensions, agent sign-ins, and conversation history.
+
+An archive is not a branch, so `git push` (even `--all` or `--tags`) never
+sends it. List archives with `git for-each-ref refs/experiments`, inspect one
+with `git log -p refs/experiments/<date-time>`, keep one as a branch with
+`git branch <name> refs/experiments/<date-time>`, and delete one with
+`git update-ref -d refs/experiments/<date-time>`.
+
+Both commands are for you to run at your own terminal; coding agents are told
+never to run them. The typed confirmation protects against accidents; it is
+not a security boundary.
+
+Start a new AI conversation for each independent experiment, so that what the
+agent learned earlier does not carry over.
+
 ## Commands
 
 | Command | What it does |
@@ -109,6 +153,8 @@ An implementation change can reuse the same approval.
 | `just statement NAME` | Print a statement for review |
 | `just approve-statement SYMBOL NAME` | Reviewers only: approve behavior and input coverage |
 | `just reset-proof popcount128` | Remove a routine's proof, to rebuild it |
+| `just reset-experiment [discard]` | You only: archive (or discard) this experiment and restore the baseline |
+| `just mark-baseline` | You only: verify this clean commit and make it the baseline |
 | `just kernel-check` | Replay every proof through Lean's kernel |
 
 ## Learn more

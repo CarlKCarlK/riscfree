@@ -9,6 +9,7 @@
 # directory in the image and in a mounted home. It then checks that:
 #   1. `just verify` passes on a fresh clone (timed, including copying the
 #      prebuilt Lean build into the clone; the image is already pulled);
+#   1a. rustfmt and Clippy of the pinned toolchain work offline;
 #   2. every file the container created belongs to the host user;
 #   3. editing the Rust function makes `just prove` reject the linked bytes;
 #   4. editing an approved premise makes `just prove` demand a new approval;
@@ -71,6 +72,25 @@ if grep -q ': rejected as expected$' "$verify_output"; then
 fi
 verify_seconds=$(( $(date +%s) - start ))
 echo "| Fresh clone to \`just verify\` passing (image already pulled) | $verify_seconds s |" >> "$summary"
+
+# rustfmt and Clippy are installed for the pinned toolchain. Without a
+# network, rustup cannot download them on demand, so this checks the image.
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$reader:/workspace" "$image" sh -ec '
+    channel=$(sed -n "s/^channel = \"\(.*\)\"$/\1/p" rust-toolchain.toml)
+    for component in rustfmt clippy; do
+        rustup component list --installed | grep -qx "$component-.*"
+    done
+    for tool in rustfmt clippy-driver; do
+        case "$(rustup which "$tool")" in
+            */toolchains/"$channel"-*/bin/"$tool") ;;
+            *) echo "acceptance: $tool is not from the pinned toolchain $channel" >&2; exit 1 ;;
+        esac
+    done
+    rustfmt --version
+    cargo fmt --version
+    cargo clippy --version
+'
+echo "| rustfmt and Clippy for the pinned toolchain, offline | yes |" >> "$summary"
 
 # 2. Ownership: the container ran as the host user.
 foreign=$(find "$reader" ! -user "$(id -u)" | head -n 5)
