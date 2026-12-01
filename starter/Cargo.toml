@@ -1,10 +1,11 @@
-# The Rust functions whose compiled machine code the Lean proofs verify.
-# The QEMU harness builds this package into one object (see
+# The Rust functions whose compiled machine code the Lean proofs verify
+# (`src/lib.rs`), and their test cases (`tests/integration.rs`). The QEMU
+# harness builds the library into one object (see
 # `infrastructure/build-support/rust_object.rs`) and links it, so it runs the
 # bytes that `just prove` checks. Changing this file, `Cargo.lock`, the Rust
-# toolchain, or any source changes the machine code: rerun `just prove`.
+# toolchain, or `src/` changes the machine code: rerun `just prove`.
 [package]
-name = "routines"
+name = "riscfree-starter"
 version = "0.1.0"
 edition = "2024"
 publish = false

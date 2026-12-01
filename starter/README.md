@@ -116,8 +116,9 @@ of the specification and stops for you to review and approve it with
   and how to change it.
 - [AGENTS.md](AGENTS.md): instructions for coding agents.
 
-You work in `routines/` (Rust and tests) and `proof/Routines/` (Lean);
-`infrastructure/` holds the build, the checks, and the container.
+You work in `src/lib.rs` (Rust), `tests/integration.rs` (its tests), and
+`proof/Routines/` (Lean); `infrastructure/` holds the build, the checks, and
+the container.
 
 ## Credits
 

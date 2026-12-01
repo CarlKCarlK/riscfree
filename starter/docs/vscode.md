@@ -64,7 +64,7 @@ In the Extensions view (Ctrl+Shift+X), search for **Lean 4** (publisher
 `leanprover`) and for **rust-analyzer** (publisher `rust-lang`), and click
 **Install in Container** on each. (A button offering to update the Windows
 copy can be ignored.) Open `proof/Routines/Popcount128/Spec.lean` and hover
-over a name to see Lean's information; open `routines/src/lib.rs` to see
+over a name to see Lean's information; open `src/lib.rs` to see
 rust-analyzer's types.
 
 ### 5. Verify

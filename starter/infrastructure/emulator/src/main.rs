@@ -3,8 +3,8 @@
 #![no_std]
 #![no_main]
 
-// The test cases, which live next to the routines.
-#[path = "../../../routines/cases.rs"]
+// The test cases that `cargo test` also runs.
+#[path = "../../../tests/integration.rs"]
 mod cases;
 mod runtime;
 

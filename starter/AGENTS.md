@@ -4,7 +4,7 @@ This repository proves, in Lean, that the machine code the Rust compiler
 produces for a function meets a specification. The proof is about the exact
 linked bytes, executed on the Sail RISC-V model, not about the Rust source.
 
-The starter holds one function, `popcount128` in `routines/src/lib.rs`, with
+The starter holds one function, `popcount128` in `src/lib.rs`, with
 test cases and a complete, approved proof in `proof/Routines/Popcount128/`
 and `proof/Routines/Popcount128.lean`. A person may run
 `just reset-proof popcount128`, which removes the statement, proof, table,
@@ -37,7 +37,7 @@ Keep them apart, in what you run and in what you report:
   with `cargo test` and on the linked RISC-V code under QEMU. Tests are not a
   proof.
 - `just prove` passing means every routine is verified. It fails while any
-  function that `routines/` exports lacks an approved statement and a proof.
+  function that `src/lib.rs` exports lacks an approved statement and a proof.
 
 ## What you add for a routine
 
@@ -49,9 +49,10 @@ Keep them apart, in what you run and in what you report:
 | Nonvacuity | `proof/Routines/<Name>/Nonvacuity.lean` |
 | The registry entry | `proof/Routines.lean` |
 
-A new Rust function also needs test cases: a file under `routines/cases/`,
-declared and called in `routines/cases.rs`, following
-`routines/cases/popcount128.rs`.
+A new Rust function also needs test cases in `tests/integration.rs`: declare
+it in the `extern "C"` block, add a function with its cases (following
+`popcount128_cases`), and call that function from `run`. `cargo test` and the
+QEMU harness both run them.
 
 You may add general lemmas under `proof/Riscfree/` when a routine needs one,
 for example a step lemma for an instruction that no existing lemma covers.
@@ -67,8 +68,8 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
   shared recipes in `infrastructure/verify.just`, and
   `infrastructure/RISCFREE_EXPORT.toml`.
 - The toolchain and dependency pins: `rust-toolchain.toml`, `lean-toolchain`,
-  `lakefile.toml`, `lake-manifest.json`, `routines/Cargo.lock`, and the
-  release profile in `routines/Cargo.toml`.
+  `lakefile.toml`, `lake-manifest.json`, `Cargo.lock`, and the release
+  profile in `Cargo.toml`.
 - The recipes in `justfile` and the workflow in `.github/`.
 - The Rust function under verification. Changing it changes the machine
   code, and the task is to verify the function as given.
@@ -149,7 +150,7 @@ All of the following, with no change to the preserved files:
     statement (with every definition of this project it uses) has the
     approved digest;
   - each nonvacuity theorem uses the correctness theorem;
-  - the `routines` object exports exactly the registered functions, and at
+  - the compiled library exports exactly the registered functions, and at
     least one;
   - the QEMU executable holds each routine's exact bytes, every control
     transfer resolves, the executable has no compressed instructions, and

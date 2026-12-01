@@ -62,10 +62,10 @@ fi
 echo "| Created files owned by the host user (uid $(id -u)) | yes |" >> "$summary"
 
 # 3. A changed Rust function no longer matches the proof.
-sed -i 's|for word in words {|for word in words.iter().rev() {|' "$reader/routines/src/lib.rs"
-git -C "$reader" diff --quiet -- routines && { echo "acceptance: the Rust edit did not apply" >&2; exit 1; }
+sed -i 's|for word in words {|for word in words.iter().rev() {|' "$reader/src/lib.rs"
+git -C "$reader" diff --quiet -- src && { echo "acceptance: the Rust edit did not apply" >&2; exit 1; }
 expect_failure "bytes differ from the Lean proof" "an edited Rust function" just prove
-git -C "$reader" checkout -q -- routines
+git -C "$reader" checkout -q -- src
 echo "| Editing the Rust function invalidates its verification | yes |" >> "$summary"
 
 # 4. A changed statement needs a new approval; approving it restores success.

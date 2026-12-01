@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "routines"
+name = "riscfree-starter"
 version = "0.1.0"

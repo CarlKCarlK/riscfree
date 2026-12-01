@@ -4,7 +4,7 @@ name: Verify
 # manual run with `full` selected builds everything without GitHub Actions
 # caches and replays every proof through Lean's kernel.
 #
-# `just prove` fails while any routine in `routines/` is unproved (for
+# `just prove` fails while any routine in `src/lib.rs` is unproved (for
 # example after `just reset-proof`), so the caches are saved after
 # `just setup`, which builds the infrastructure, rather than at the end of
 # the job.

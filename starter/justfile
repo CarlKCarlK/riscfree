@@ -21,7 +21,7 @@ setup:
 # Run the test cases natively with `cargo test`, using the same routines and
 # cases as `just emulate`. Passing tests are not a proof.
 test:
-    cd routines && cargo test --locked -- --show-output
+    cargo test --locked -- --show-output
 
 # Run the test cases under QEMU. Passing tests are not a proof.
 emulate:
@@ -73,7 +73,7 @@ reset-proof symbol:
     python3 infrastructure/scripts/reset_proof.py "{{symbol}}"
 
 # Verify every routine: the proofs, their axioms, the approved statements, and
-# the linked machine code. Fails unless every function in `routines/` has an
+# the linked machine code. Fails unless every function in `src/lib.rs` has an
 # approved statement and a proof.
 [doc("Verify every routine; fails while any is unproved")]
 prove:

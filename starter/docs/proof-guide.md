@@ -187,7 +187,7 @@ def registry : List Routine :=
 
 `just prove` checks that the correctness theorem states exactly `Spec`, that
 `Spec` mentions the listed table, that the nonvacuity theorems use the
-correctness theorem, and that the `routines` object exports exactly the
+correctness theorem, and that the compiled library exports exactly the
 registered symbols.
 
 ## Pitfalls
@@ -210,7 +210,7 @@ registered symbols.
 
 ## Compiler settings
 
-`routines/Cargo.toml` compiles at `opt-level = "s"`, which optimizes for size.
+`Cargo.toml` compiles at `opt-level = "s"`, which optimizes for size.
 Cargo's release default, `opt-level = 3`, can unroll loops into much longer
 straight-line code, and `"z"` can move code into outlined helper functions
 reached by tail calls. Each setting is a different program with a different

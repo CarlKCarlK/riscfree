@@ -78,10 +78,12 @@ they are more specific.
   `starter/export-allowlist.txt`, copied verbatim, plus everything under
   `starter/`. Keep starter-only files in `starter/`, and keep shared files
   generic, so the export needs no edits.
-- Keep the starter's top level small. Readers work in `routines/`
-  (functions and test cases), `proof/Routines/`, and `docs/`; everything that
-  supports them goes under `infrastructure/`, apart from the files tools look
-  for at the root. Shared scripts may land at a different path in the
+- Keep the starter's top level small. Readers work in `src/lib.rs` (the
+  Rust functions), `tests/integration.rs` (their test cases, which both
+  `cargo test` and the QEMU harness run), `proof/Routines/`, and `docs/`; the
+  Cargo package lives at the root so that ordinary `cargo test` works there.
+  Everything that supports them goes under `infrastructure/`, apart from the
+  files tools look for at the root. Shared scripts may land at a different path in the
   starter, so they find the project from the working directory (the root,
   where `just` runs recipes) or from `source_directory()` in `verify.just`,
   never from their own location.

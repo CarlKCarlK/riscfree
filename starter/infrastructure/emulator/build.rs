@@ -19,7 +19,8 @@ fn main() {
     println!("cargo:rerun-if-changed=link.x");
 
     // Compile the verified routines to one object and link it.
-    let routines = Path::new("../../routines");
+    // The package at the repository root, whose library holds the routines.
+    let routines = Path::new("../..");
     for input in ["Cargo.toml", "Cargo.lock", "src"] {
         println!("cargo:rerun-if-changed={}", routines.join(input).display());
     }
