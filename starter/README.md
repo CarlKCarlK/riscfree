@@ -112,6 +112,8 @@ of the specification and stops for you to review and approve it with
   container means for that, and how to rebuild and check everything yourself.
 - [docs/native-install.md](docs/native-install.md): installing without a
   container.
+- [docs/container.md](docs/container.md): how the container image is built,
+  and how to change it.
 - [AGENTS.md](AGENTS.md): instructions for coding agents.
 
 You work in `routines/` (Rust and tests) and `proof/Routines/` (Lean);
