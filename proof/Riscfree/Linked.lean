@@ -1,5 +1,6 @@
 import Riscfree.Elf
 import Riscfree.RV32.Decode
+import Riscfree.RV32.Supported
 
 /-!
 # Connecting verified routines to linked executables
@@ -26,8 +27,21 @@ A static check cannot determine the target of an arbitrary indirect jump, so
 Every call and tail-call target must be a declared callee at the byte offset
 the proof assumes. The last instruction must end the routine (`ret`, a jump,
 or a tail call), so execution never runs past the checked bytes. Any other
-`jalr`, any system instruction, and any instruction outside the supported
-RV32IM subset is rejected with an explanation.
+`jalr` is rejected with an explanation.
+
+## Instructions fail closed
+
+Before any of that, every entry must be `RV32.Supported`: its word must be one
+of the 45 supported RV32IM instructions (`RV32.classify`, an allowlist read
+from the word's bits), and its AST must have exactly that word's fields. Every
+other word, including atomic, floating-point, vector, compressed, fence, CSR,
+system, privileged, custom, and unknown encodings, is rejected with the word,
+its byte offset, and its excluded family. The one exception is the trap
+marker `unimp` with Sail's `ILLEGAL` AST, which Rust panic paths contain; a
+step that reaches it fails (`RV32.illegalStops`), so it is never executed by
+a run that a theorem shows succeeds, and control does not pass it. The check depends only on the
+linked bytes, not on the compiler's target settings. See
+`docs/supported-instructions.md`.
 -/
 
 namespace Riscfree
@@ -76,6 +90,23 @@ def callPair (instructions : List (BitVec 32 × instruction)) (index : Nat) : Op
 def unsupported (symbol : String) (index : Nat) (reason : String) : Except String Unit :=
   .error s!"{symbol}: instruction {index} (byte offset {4 * index}): {reason}"
 
+def hexWord (word : BitVec 32) : String :=
+  let digits := Nat.toDigits 16 word.toNat
+  "0x" ++ String.ofList (List.replicate (8 - digits.length) '0' ++ digits)
+
+/-- Fail unless the entry is one of the supported instructions, with exactly
+its word's fields. -/
+def checkSupported (symbol : String) (index : Nat) (word : BitVec 32) (operation : instruction) :
+    Except String Unit :=
+  if RV32.isTrapEntry word operation then pure () else
+  match RV32.classify word with
+  | none => unsupported symbol index s!"word {hexWord word} is {RV32.excluded word}, which is not \
+      one of the 45 supported RV32IM instructions (docs/supported-instructions.md)"
+  | some fields =>
+    unless RV32.supportedCheck word operation do
+      unsupported symbol index s!"word {hexWord word} is `{fields.mnemonic.name}`, but the table \
+        gives it a different Sail AST"
+
 /-- Check the control flow of a routine's table and return its transfers to
 other routines. -/
 def transfers (routine : Routine) : Except String (List ExternalTransfer) := do
@@ -91,11 +122,14 @@ def transfers (routine : Routine) : Except String (List ExternalTransfer) := do
       unsupported symbol index s!"branch target {target} is outside the routine"
     if pairEnds.contains (target / 4).toNat then
       unsupported symbol index "branch into the middle of a call pair"
+  for ((word, operation), index) in instructions.zipIdx do
+    checkSupported symbol index word operation
   let mut external := []
   for ((_, operation), index) in instructions.zipIdx do
     match operation with
     | .RTYPE _ | .ITYPE _ | .SHIFTIOP _ | .LOAD _ | .STORE _ | .MUL _ | .DIV _ | .REM _ => pure ()
     | .UTYPE (_, _, .LUI) | .UTYPE (_, _, .AUIPC) => pure ()
+    | .ILLEGAL _ => pure ()
     | .BTYPE (immediate, _, _, _) => checkLocal index immediate.toInt
     | .JAL (immediate, destination) =>
       let target := 4 * (index : Int) + immediate.toInt
@@ -109,12 +143,13 @@ def transfers (routine : Routine) : Except String (List ExternalTransfer) := do
         | some target => external := external ++ [{ index, offset := target, masked := true }]
         | none => unsupported symbol index ("indirect jump whose target is not determined by \
             an auipc/jalr pair; only `ret` and resolved calls are supported")
-    | _ => unsupported symbol index ("instruction outside the supported RV32IM subset \
-        (for example a system, fence, or CSR instruction)")
+    -- `checkSupported` has already rejected every other instruction.
+    | _ => unsupported symbol index "instruction outside the supported RV32IM subset"
   let some (_, last) := instructions.getLast? | throw s!"{symbol}: empty instruction table"
   let ends := match last with
     | .JAL (_, destination) => isZero destination
     | .JALR (_, _, destination) => isZero destination
+    | .ILLEGAL _ => true
     | _ => false
   unless ends do
     throw s!"{symbol}: the last instruction does not end the routine, so execution could run \
