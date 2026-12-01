@@ -196,9 +196,12 @@ starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-am
     set -euo pipefail
     context="{{local-images}}/patch-context"
     rm -rf "$context" && mkdir -p "$context"
-    cp starter/infrastructure/container/riscfree-prepare "$context/"
+    cp starter/infrastructure/container/riscfree-prepare starter/infrastructure/container/prompt.sh \
+        "$context/"
     printf '%s\n' "FROM {{base}}" "USER root" \
         "COPY --chmod=755 riscfree-prepare /usr/local/bin/riscfree-prepare" \
+        "COPY prompt.sh /etc/riscfree-prompt.sh" \
+        "RUN grep -q riscfree-prompt /etc/bash.bashrc || echo '. /etc/riscfree-prompt.sh' >> /etc/bash.bashrc" \
         "RUN mkdir -p /workspace && chown ubuntu:ubuntu /workspace" "USER ubuntu" \
         > "$context/Dockerfile"
     start=$(date +%s)
