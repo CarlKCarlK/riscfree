@@ -52,12 +52,21 @@ kernel-check jobs="auto":
         (( jobs < 1 )) && jobs=1
     fi
     echo "kernel-check: $jobs parallel replays" >&2
+    results=$(mktemp -d)
+    status=0
     dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
     { printf '%s\n' {{ slowest-replays }}; \
         { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
         printf '%s\n' "$dependency_modules"; } | sort | \
         grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
-        xargs -P "$jobs" -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {}
+        xargs -P "$jobs" -I {} sh -c '/usr/bin/time -o "$2/$1.time" -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {} "$results" ||
+        status=$?
+    # Each replay writes its own result: parallel replays writing one stream
+    # interleave and can lose lines, which made the count unreliable.
+    cat "$results"/*.time
+    echo "kernel-check: $(find "$results" -name '*.time' | wc -l) modules replayed" >&2
+    rm -r "$results"
+    exit "$status"
 
 # Fetch the locked sources before restoring artifacts or scanning proof sources.
 [private]
