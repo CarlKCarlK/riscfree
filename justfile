@@ -219,16 +219,23 @@ starter-image-build tag="full":
     echo "starter-image-build: riscfree-starter-local:{{tag}} in $(( $(date +%s) - start )) s"
 
 # Run the starter's acceptance tests against a local image with WSL Containers.
-[doc("Run the acceptance tests against a local image with WSL Containers")]
+[doc("Test a local image as WSL Containers readers use it: clone into a volume, verify")]
 starter-image-test tag="full":
     #!/usr/bin/env bash
     set -euo pipefail
     export="{{local-images}}/export"
     just export-starter-repository "$export"
-    cd "$export" || exit 1
-    ENGINE="{{wslc}}" infrastructure/container/acceptance.sh "riscfree-starter-local:{{tag}}" \
-        "{{local-images}}/acceptance"
-    cat "{{local-images}}/acceptance/summary.md"
+    volume="riscfree-local-test-{{tag}}-$(date +%s)"
+    image="riscfree-starter-local:{{tag}}"
+    start=$(date +%s)
+    "{{wslc}}" run --rm -v "$volume:/workspace" -v "$(wslpath -w "$export"):/src:ro" "$image" \
+        git clone -q /src /workspace/riscfree-starter
+    "{{wslc}}" run --rm -v "$volume:/workspace" -w /workspace/riscfree-starter "$image" just verify
+    echo "starter-image-test: clone and first just verify in $(( $(date +%s) - start )) s (volume $volume)"
+    start=$(date +%s)
+    "{{wslc}}" run --rm -v "$volume:/workspace" -w /workspace/riscfree-starter "$image" just verify > /dev/null
+    echo "starter-image-test: second just verify in $(( $(date +%s) - start )) s"
+    echo "Remove the test volume with: wslc volume rm $volume"
 
 # Export the starter into `dir` and commit it there as a one-commit Git
 # repository (replacing an earlier one), as the acceptance tests need.

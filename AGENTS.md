@@ -111,7 +111,9 @@ they are more specific.
   `just starter-image-patch` layers the current startup script onto the
   downloaded `dev-amd64` in seconds; `just starter-image-build` builds the
   current export (cached after the first build); `just starter-image-test`
-  runs the acceptance tests against a local image. The `Container image`
+  clones the export into a fresh volume and runs `just verify` there, as WSL
+  Containers readers work (mounting a WSL folder is too slow, and the
+  Docker-based acceptance tests run in CI). The `Container image`
   workflow runs only manually or for a version tag; ordinary CI is unchanged.
 - `just export-starter-unproved <dir>` writes a starter with the
   `popcount128` proof removed and no Git history, for the fresh-agent

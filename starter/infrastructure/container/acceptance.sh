@@ -3,10 +3,9 @@
 #
 # Usage: infrastructure/container/acceptance.sh <image> <work directory>
 #
-# Run from the repository root of a starter checkout, on a host with Git and a
-# container engine: Docker by default, or WSL Containers from a WSL distribution
-# with ENGINE=wslc.exe (the clone is then mounted through its Windows path).
-# It clones the checkout, runs the container as the host user, and checks that:
+# Run from the repository root of a starter checkout, on a host with Docker
+# and Git. It clones the checkout, runs the container as the host user, and
+# checks that:
 #   1. `just verify` passes on a fresh clone (timed, including copying the
 #      prebuilt Lean build into the clone; the image is already pulled);
 #   2. every file the container created belongs to the host user;
@@ -27,13 +26,8 @@ reader="$work/reader"
 summary="$work/summary.md"
 log="$work/log"
 
-engine=${ENGINE:-docker}
-mount_source=$reader
-if [[ "$engine" == *wslc* ]]; then
-    mount_source=$(wslpath -w "$reader")
-fi
 run() {
-    "$engine" run --rm --user "$(id -u):$(id -g)" -v "$mount_source:/workspace" "$image" "$@"
+    docker run --rm --user "$(id -u):$(id -g)" -v "$reader:/workspace" "$image" "$@"
 }
 expect_failure() {
     local reason=$1 what=$2
