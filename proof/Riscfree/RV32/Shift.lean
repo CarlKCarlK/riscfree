@@ -23,7 +23,7 @@ theorem amountLowBits (rightValue : BitVec 32) :
     rightValue.toNat % 32 = (rightValue &&& 31#32).toNat := by
   rw [BitVec.toNat_and, show (31#32).toNat = 2 ^ 5 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
 
--- A register shift amount is always below 32, so the shift never clears the word.
+-- A register shift amount is always below the word width.
 theorem amountSmall (rightValue : BitVec 32) : rightValue.toNat % 32 < 32 :=
   Nat.mod_lt _ (by decide)
 
