@@ -94,15 +94,21 @@ It prints `containers work` and returns to the PowerShell prompt.
 
 ## 4. Clone the starter into a volume
 
-PowerShell:
+PowerShell: first download the image (about 4 GB), and wait until the command
+returns to the prompt by itself:
+
+```powershell
+wslc pull ghcr.io/carlkcarlk/riscfree-starter:dev
+```
+
+Then:
 
 ```powershell
 wslc run --rm -v riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:dev git clone https://github.com/CarlKCarlK/riscfree-starter.git
 ```
 
-The first time, this downloads the image (about 4 GB). It creates the volume
-`riscfree-starter` and clones the repository into it, then returns to
-PowerShell. (To keep your work in your own GitHub repository, first make a
+This creates the volume `riscfree-starter`, clones the repository into it,
+and returns to PowerShell. (To keep your work in your own GitHub repository, first make a
 copy with GitHub's **Use this template** button and clone that instead.)
 
 ## 5. Start an interactive riscfree container

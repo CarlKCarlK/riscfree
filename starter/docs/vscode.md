@@ -18,7 +18,14 @@ of [wsl-containers.md](wsl-containers.md).
 
 ### 1. Start a container that keeps running
 
-PowerShell, once:
+PowerShell, once. If you have not downloaded the image yet, download it first
+and wait until the command returns to the prompt by itself (about 4 GB):
+
+```powershell
+wslc pull ghcr.io/carlkcarlk/riscfree-starter:dev
+```
+
+Then start the container:
 
 ```powershell
 wslc run -d --name riscfree-starter -v riscfree-starter:/workspace -v riscfree-starter-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:dev sleep infinity
