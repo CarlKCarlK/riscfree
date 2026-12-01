@@ -97,12 +97,22 @@ they are more specific.
      publishes a `:dev` image; a release tag refuses `:dev` references.
   2. `just export-starter <clone of riscfree-starter>`, commit there as
      "Starter <version> exported from riscfree <commit>", and push `main`.
-  3. In riscfree-starter, run the `Container image` workflow manually; it
-     builds both architectures and runs `infrastructure/container/acceptance.sh`.
+  3. In riscfree-starter, run the `Container image` workflow manually (after
+     the local tests pass); it builds both architectures and runs
+     `infrastructure/container/acceptance.sh`.
   4. The maintainer pushes the tag `v<version>` to riscfree-starter (agents
      prepare the command but do not push tags). The workflow then publishes
      `ghcr.io/carlkcarlk/riscfree-starter:<version>` with a provenance
      attestation.
+- Prototype container changes locally before GitHub Actions builds them,
+  with WSL Containers on the maintainer's desktop (`wslc.exe` through
+  Windows interop; the maintainer has allowed it). Local images are named
+  `riscfree-starter-local:<tag>`, never the published name:
+  `just starter-image-patch` layers the current startup script onto the
+  downloaded `dev-amd64` in seconds; `just starter-image-build` builds the
+  current export (cached after the first build); `just starter-image-test`
+  runs the acceptance tests against a local image. The `Container image`
+  workflow runs only manually or for a version tag; ordinary CI is unchanged.
 - `just export-starter-unproved <dir>` writes a starter with the
   `popcount128` proof removed and no Git history, for the fresh-agent
   experiment.

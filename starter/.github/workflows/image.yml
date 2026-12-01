@@ -1,24 +1,22 @@
 name: Container image
 
 # Builds the starter's container image for x86-64 and ARM64 from this
-# repository, measures it, and runs the acceptance tests in
+# repository, and runs the acceptance tests in
 # infrastructure/container/acceptance.sh against it.
 #
-# - A push to `main` publishes a development image as soon as it is built,
-#   before the tests: `ghcr.io/carlkcarlk/riscfree-starter:dev-amd64` and
-#   `:dev-arm64`, and then `:dev` for both, with a build-provenance attestation.
+# - Run manually on `main`, it publishes a development image as soon as it is
+#   built, before the tests: `ghcr.io/carlkcarlk/riscfree-starter:dev-amd64`
+#   and `:dev-arm64`, and then `:dev` for both, with a build-provenance
+#   attestation. (Images are prototyped locally first; see riscfree's
+#   AGENTS.md.)
+# - Run manually on any other branch, it builds and tests without publishing.
 # - A `v<version>` tag whose version matches `lakefile.toml` publishes
 #   `:<version>` only after the tests pass, and refuses `:dev` references.
-# - A push to a `release/<version>` branch builds and tests without publishing.
 #
 # Copies of this template skip it: the image is the maintainer's.
 on:
   push:
     tags: ["v*"]
-    branches: [main, "release/**"]
-    # Documentation alone does not change the image, and neither does the
-    # export record, which every export rewrites.
-    paths-ignore: ["**.md", "docs/**", "LICENSE-*", "infrastructure/RISCFREE_EXPORT.toml"]
   workflow_dispatch:
 
 permissions:

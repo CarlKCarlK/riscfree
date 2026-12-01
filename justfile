@@ -183,6 +183,65 @@ export-starter-unproved dir symbol="popcount128":
         exit 1
     fi
 
+# Local container development with WSL Containers (`wslc.exe`, run through
+# Windows interop). Local images are named `riscfree-starter-local:<tag>`, never
+# the published `ghcr.io/carlkcarlk/riscfree-starter`. See AGENTS.md.
+wslc := "/mnt/c/Program Files/WSL/wslc.exe"
+local-images := env("HOME") / ".cache/riscfree-starter/local"
+
+# Layer the current startup script onto a downloaded image, in seconds.
+[doc("Layer the current startup script onto a downloaded image (local, seconds)")]
+starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-amd64":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    context="{{local-images}}/patch-context"
+    rm -rf "$context" && mkdir -p "$context"
+    cp starter/infrastructure/container/riscfree-prepare "$context/"
+    printf '%s\n' "FROM {{base}}" "USER root" \
+        "COPY --chmod=755 riscfree-prepare /usr/local/bin/riscfree-prepare" \
+        "RUN mkdir -p /workspace && chown ubuntu:ubuntu /workspace" "USER ubuntu" \
+        > "$context/Dockerfile"
+    start=$(date +%s)
+    "{{wslc}}" build -t "riscfree-starter-local:{{tag}}" "$(wslpath -w "$context")"
+    echo "starter-image-patch: riscfree-starter-local:{{tag}} in $(( $(date +%s) - start )) s"
+
+# Build a local image from the current starter export; WSL Containers' build
+# cache makes rebuilds of a changed final stage take seconds.
+[doc("Build a local starter image with WSL Containers")]
+starter-image-build tag="full":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export="{{local-images}}/export"
+    just export-starter-repository "$export"
+    start=$(date +%s)
+    "{{wslc}}" build -t "riscfree-starter-local:{{tag}}" \
+        -f "$(wslpath -w "$export/infrastructure/container/Dockerfile")" "$(wslpath -w "$export")"
+    echo "starter-image-build: riscfree-starter-local:{{tag}} in $(( $(date +%s) - start )) s"
+
+# Run the starter's acceptance tests against a local image with WSL Containers.
+[doc("Run the acceptance tests against a local image with WSL Containers")]
+starter-image-test tag="full":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export="{{local-images}}/export"
+    just export-starter-repository "$export"
+    cd "$export" || exit 1
+    ENGINE="{{wslc}}" infrastructure/container/acceptance.sh "riscfree-starter-local:{{tag}}" \
+        "{{local-images}}/acceptance"
+    cat "{{local-images}}/acceptance/summary.md"
+
+# Export the starter into `dir` and commit it there as a one-commit Git
+# repository (replacing an earlier one), as the acceptance tests need.
+[private]
+export-starter-repository dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf "{{dir}}"
+    python3 scripts/export_starter.py "{{dir}}" > /dev/null
+    git -C "{{dir}}" init -q -b main
+    git -C "{{dir}}" add -A
+    git -C "{{dir}}" -c user.name=export -c user.email=export@localhost commit -q -m "Starter export"
+
 # Export the starter twice into fresh directories and require identical trees.
 check-starter-export:
     #!/usr/bin/env bash

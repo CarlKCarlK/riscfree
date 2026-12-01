@@ -15,6 +15,13 @@ audit-proofs:
     just fetch-proof-deps
     python3 "{{verify-scripts}}/check_proof_sources.py"
     just build-proofs
+    just axiom-audit
+
+# Audit the axioms that the built proofs' declarations reach. Run after `build-proofs`.
+[private]
+axiom-audit:
+    #!/usr/bin/env bash
+    set -euo pipefail
     dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
     # Lean module names are whitespace-free. Pass them as separate arguments.
     mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
