@@ -6,9 +6,12 @@ target = "riscv32im-unknown-none-elf"
 # QEMU's generic `virt` board, with the C extension disabled to match the
 # pinned Sail model. `-bios none` starts the hart in machine mode at the
 # start of RAM. The SiFive test device's exit status becomes QEMU's, and
-# `timeout` stops a hung run.
+# `timeout` stops a hung run. `--foreground` keeps QEMU in the terminal's
+# foreground process group: otherwise, in an interactive terminal (such as a
+# container started with `-it`), QEMU is stopped for touching the terminal
+# from the background, prints nothing, and is killed after 60 seconds.
 runner = [
-  "timeout", "60",
+  "timeout", "--foreground", "60",
   "qemu-system-riscv32", "-machine", "virt", "-cpu", "rv32,c=false",
   "-bios", "none", "-display", "none", "-serial", "stdio", "-monitor", "none",
   "-kernel",
