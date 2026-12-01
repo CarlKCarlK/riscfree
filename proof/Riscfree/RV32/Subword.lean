@@ -129,35 +129,35 @@ theorem WordAt.halfAt {memory : ByteMemory} {address : Nat} {value : BitVec 32}
 /-! ## Words with one byte or halfword replaced -/
 
 -- The little-endian word whose byte `index` is `byte index`.
-def joinBytes (byte : Fin 4 → BitVec 8) : BitVec 32 := byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+def wordOfBytes (byte : Fin 4 → BitVec 8) : BitVec 32 := byte 3 ++ byte 2 ++ byte 1 ++ byte 0
 
-theorem joinBytesByte (byte : Fin 4 → BitVec 8) (index : Fin 4) :
-    (joinBytes byte).extractLsb' (8 * index.val) 8 = byte index := by
+theorem wordOfBytesByte (byte : Fin 4 → BitVec 8) (index : Fin 4) :
+    (wordOfBytes byte).extractLsb' (8 * index.val) 8 = byte index := by
   ext bit bound
-  rw [BitVec.getElem_extractLsb', joinBytes, ← BitVec.getLsbD_eq_getElem]
+  rw [BitVec.getElem_extractLsb', wordOfBytes, ← BitVec.getLsbD_eq_getElem]
   simp only [BitVec.getLsbD_append]
   fin_cases index <;> simp only [Fin.isValue] <;> split_ifs <;> first | omega | (congr 1; omega)
 
 -- `value` with its byte `offset` (0 is the least significant) replaced by `data`.
 def replaceByte (value : BitVec 32) (offset : Fin 4) (data : BitVec 8) : BitVec 32 :=
-  joinBytes fun index => if index = offset then data else value.extractLsb' (8 * index.val) 8
+  wordOfBytes fun index => if index = offset then data else value.extractLsb' (8 * index.val) 8
 
 -- `value` with its halfword `offset` (0 is the low half) replaced by `data`.
 def replaceHalf (value : BitVec 32) (offset : Fin 2) (data : BitVec 16) : BitVec 32 :=
-  joinBytes fun index =>
+  wordOfBytes fun index =>
     if index.val / 2 = offset.val then data.extractLsb' (8 * (index.val % 2)) 8
     else value.extractLsb' (8 * index.val) 8
 
 theorem replaceByteBytes (value : BitVec 32) (offset byte : Fin 4) (data : BitVec 8) :
     (replaceByte value offset data).extractLsb' (8 * byte.val) 8 =
       if byte = offset then data else value.extractLsb' (8 * byte.val) 8 :=
-  joinBytesByte _ byte
+  wordOfBytesByte _ byte
 
 theorem replaceHalfBytes (value : BitVec 32) (offset : Fin 2) (byte : Fin 4) (data : BitVec 16) :
     (replaceHalf value offset data).extractLsb' (8 * byte.val) 8 =
       if byte.val / 2 = offset.val then data.extractLsb' (8 * (byte.val % 2)) 8
       else value.extractLsb' (8 * byte.val) 8 :=
-  joinBytesByte _ byte
+  wordOfBytesByte _ byte
 
 -- Storing a byte inside an initialized word changes that byte of the word only.
 theorem WordAt.storeByteInside {memory : ByteMemory} {address : Nat} {value : BitVec 32}
