@@ -95,7 +95,8 @@ of the specification and stops for you to review and approve it with
 | --- | --- |
 | `just verify` | Everything: `just prove`, then the tests under QEMU |
 | `just prove` | Verify every routine; fails while any is unproved |
-| `just emulate` | Run the tests under QEMU (tests are not a proof) |
+| `just test` | Run the tests natively with `cargo test` (tests are not a proof) |
+| `just emulate` | Run the same tests on the RISC-V code, under QEMU |
 | `just setup` | Build and check the infrastructure; verifies no routine |
 | `just disasm popcount128` | Show a routine's linked machine code |
 | `just draft-table popcount128` | Draft a routine's Lean instruction table |

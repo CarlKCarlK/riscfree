@@ -18,6 +18,11 @@ setup:
       printf '#eval RoutineChecks.setup "%s" "%s" "%s"\n' "${paths[1]}" "${paths[0]}" "{{scratch}}"
     } | lake env lean -DwarningAsError=true --stdin
 
+# Run the test cases natively with `cargo test`, using the same routines and
+# cases as `just emulate`. Passing tests are not a proof.
+test:
+    cd routines && cargo test --locked -- --show-output
+
 # Run the test cases under QEMU. Passing tests are not a proof.
 emulate:
     cd infrastructure/emulator && cargo run --locked --release

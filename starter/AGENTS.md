@@ -33,8 +33,9 @@ Keep them apart, in what you run and in what you report:
 - `just setup` passing means the tools, the proof infrastructure, and the QEMU
   executable build and pass their own checks. It verifies no routine, and it
   lists any routine that has no proof.
-- `just emulate` passing means the test cases pass under QEMU. Tests are not
-  a proof.
+- `just test` and `just emulate` passing mean the test cases pass, natively
+  with `cargo test` and on the linked RISC-V code under QEMU. Tests are not a
+  proof.
 - `just prove` passing means every routine is verified. It fails while any
   function that `routines/` exports lacks an approved statement and a proof.
 
@@ -84,7 +85,8 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
 
 1. **Run `just setup`.** The first run takes tens of minutes. It must pass,
    and it lists the routines that have no proof.
-2. **Run `just emulate`.** The test cases must pass.
+2. **Run `just test`, then `just emulate`.** The test cases must pass, natively
+   and under QEMU.
 3. **Look at the machine code**: `just disasm popcount128`. Note loops,
    calls, memory accesses, and instructions such as `mul`.
 4. **Draft the table**: `just draft-table popcount128` prints a
@@ -157,7 +159,8 @@ All of the following, with no change to the preserved files:
 
 ## What not to do
 
-- Do not report `just setup` or `just emulate` passing as verification.
+- Do not report `just setup`, `just test`, or `just emulate` passing as
+  verification.
 - Do not run `just reset-proof` unless the person asks; it deletes proof
   files (which `git restore proof` brings back).
 - Do not weaken or reword an approved statement, or add premises, to get a

@@ -39,6 +39,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends binutils qemu-system-misc
           infrastructure/scripts/ci/install-tools.sh
+      - name: Run the test cases natively
+        run: just test
       - name: Run the routines under QEMU
         run: just emulate
 
