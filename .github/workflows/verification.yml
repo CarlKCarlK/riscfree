@@ -169,12 +169,22 @@ jobs:
           just export-starter "$RUNNER_TEMP/starter"
           python3 scripts/seed_starter_artifacts.py "$RUNNER_TEMP/starter"
           cd "$RUNNER_TEMP/starter"
-          /usr/bin/time -v just prove
+          /usr/bin/time -v just verify
       - name: Replay the exported starter through Lean's kernel
         if: ${{ inputs.full }}
         run: |
           cd "$RUNNER_TEMP/starter"
           /usr/bin/time -v just kernel-check 2
+      - name: Verify a second implementation with the original behavioral approval
+        run: |
+          fixture="$GITHUB_WORKSPACE/scripts/fixtures/starter-popcount128-seeded.patch"
+          cd "$RUNNER_TEMP/starter" || exit 1
+          approvals=proof/Routines/approved-statements.txt
+          cp "$approvals" "$RUNNER_TEMP/starter-original-approval"
+          git apply "$fixture"
+          just verify
+          cmp "$approvals" "$RUNNER_TEMP/starter-original-approval"
+          git apply --reverse "$fixture"
       # The guardrails must reject a missing or stale approval, and a routine
       # whose proof `just reset-proof` removed.
       - name: Check that the starter rejects unapproved and unproved routines
@@ -191,12 +201,19 @@ jobs:
             grep -F "$1" "$RUNNER_TEMP/rejection.log" || { cat "$RUNNER_TEMP/rejection.log"; exit 1; }
             echo "just prove rejected $2"
           }
-          grep -v '^Routines.Popcount128.Spec ' "$RUNNER_TEMP/approvals" > "$approvals"
+          grep -v '^popcount128 ' "$RUNNER_TEMP/approvals" > "$approvals"
           expect_rejection 'has no approved digest' 'a statement without an approval'
-          sed 's/^Routines.Popcount128.Spec .*/Routines.Popcount128.Spec 0000000000000000/' \
+          stale_digest=$(printf '%064d' 0)
+          sed "s/^popcount128 Routines.Popcount128.Spec .*/popcount128 Routines.Popcount128.Spec $stale_digest/" \
             "$RUNNER_TEMP/approvals" > "$approvals"
-          expect_rejection 'changed since a reviewer approved it' 'a statement whose digest differs'
+          expect_rejection 'approved statement or digest differs' 'a statement whose digest differs'
           cp "$RUNNER_TEMP/approvals" "$approvals"
+          spec=proof/Routines/Popcount128/Spec.lean
+          cp "$spec" "$RUNNER_TEMP/starter-spec"
+          sed -i '/^  image : CodeImage code base machine$/a\  extra : True := trivial' "$spec"
+          grep -F 'extra : True := trivial' "$spec"
+          expect_rejection 'approved statement or digest differs' 'a statement with an edited premise'
+          cp "$RUNNER_TEMP/starter-spec" "$spec"
           git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -q -m export
           just reset-proof popcount128
           just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"

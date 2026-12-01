@@ -10,8 +10,7 @@
 #      prebuilt Lean build into the clone; the image is already pulled);
 #   2. every file the container created belongs to the host user;
 #   3. editing the Rust function makes `just prove` reject the linked bytes;
-#   4. editing the approved statement makes `just prove` demand a new
-#      approval, and approving it makes `just prove` pass again;
+#   4. editing an approved premise makes `just prove` demand a new approval;
 #   5. after `just reset-proof popcount128`, `just setup` and `just emulate`
 #      pass and `just prove` rejects the unproved routine.
 # It writes a Markdown summary to <work directory>/summary.md.
@@ -68,14 +67,12 @@ expect_failure "bytes differ from the Lean proof" "an edited Rust function" just
 git -C "$reader" checkout -q -- src
 echo "| Editing the Rust function invalidates its verification | yes |" >> "$summary"
 
-# 4. A changed statement needs a new approval; approving it restores success.
+# 4. A changed statement needs a new approval.
 spec="$reader/proof/Routines/Popcount128/Spec.lean"
-sed -i 's|^  image : CodeImage instructions base machine$|&\n  extra : True := trivial|' "$spec"
+sed -i 's|^  image : CodeImage code base machine$|&\n  extra : True := trivial|' "$spec"
 grep -q '^  extra : True := trivial$' "$spec" || { echo "acceptance: the statement edit did not apply" >&2; exit 1; }
-expect_failure "changed since a reviewer approved it" "an edited statement" just prove
-run just approve-statement Routines.Popcount128.Spec
-run just prove
-git -C "$reader" checkout -q -- proof
+expect_failure "approved statement or digest differs" "an edited statement" just prove
+git -C "$reader" restore -- proof/Routines/Popcount128/Spec.lean
 echo "| Editing the statement requires a new approval | yes |" >> "$summary"
 
 # 5. Resetting the proof leaves the infrastructure working.

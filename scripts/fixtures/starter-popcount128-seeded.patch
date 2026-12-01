@@ -1,0 +1,195 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,9 +10,9 @@
+ /// Count the one bits in four 32-bit words.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
+-    let mut total = 0u32;
++    let mut total = 1u32;
+     for word in words {
+         total += word.count_ones();
+     }
+-    total as u8
++    (total - 1) as u8
+ }
+--- a/proof/Routines/Popcount128.lean
++++ b/proof/Routines/Popcount128.lean
+@@ -290,9 +290,9 @@
+ variable (platform : Platform base frame input returnAddress memory)
+ include platform
+
+--- `li a1, 0`
+-private theorem clearTotal (state : Snapshot) (atPC : state.pc = 0#32) :
+-    step (sync base frame state) = some (sync base frame { state with pc := 4, a1 := 0 }) := by
++-- `li a1, 1`
++private theorem seedTotal (state : Snapshot) (atPC : state.pc = 0#32) :
++    step (sync base frame state) = some (sync base frame { state with pc := 4, a1 := 1 }) := by
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨0, by decide⟩ atPC
+   exact Step.addi fetched decoded rfl (by decide) (by advance [viewPc, atPC])
+
+@@ -482,18 +482,26 @@
+   exact platform.common.bne fetched decoded (syncRead state (by decide)) (syncRead state (by decide))
+     (by rw [viewPc, atPC]; decide) (by advance [viewPc, atPC])
+
++-- `addi a1, a1, -1`
++private theorem removeSeed (state : Snapshot) (atPC : state.pc = 104#32) :
++    step (sync base frame state) =
++      some (sync base frame { state with pc := 108, a1 := state.a1 - 1 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
++  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide)
++    (by simp only [BitVec.sub_eq_add_neg]; advance [viewPc, atPC])
++
+ -- `zext.b a0, a1`
+-private theorem returnByte (state : Snapshot) (atPC : state.pc = 104#32) :
+-    step (sync base frame state) =
+-      some (sync base frame { state with pc := 108, a0 := state.a1 &&& 255#32 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
++private theorem returnByte (state : Snapshot) (atPC : state.pc = 108#32) :
++    step (sync base frame state) =
++      some (sync base frame { state with pc := 112, a0 := state.a1 &&& 255#32 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨27, by decide⟩ atPC
+   exact Step.andi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+
+ -- `ret`
+-private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 108#32) :
++private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 112#32) :
+     step (sync base frame state) =
+       some (sync base frame { state with pc := returnAddress - base }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨27, by decide⟩ atPC
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨28, by decide⟩ atPC
+   exact platform.common.ret fetched decoded (by decide) (by advance [viewPc])
+
+ end Steps
+@@ -504,10 +512,10 @@
+
+ variable {base input returnAddress : Word} {frame : Machine} {memory : Word → Word}
+
+--- The setup loads the masks and the end pointer and clears the total. Each
++-- The setup loads the masks and the end pointer and seeds the total. Each
+ -- mask is written as its `lui` and `addi` parts; `setupMasks` evaluates them.
+ def setupResult (state : Snapshot) : Snapshot :=
+-  { state with pc := 40, a1 := 0, a2 := state.a0 + 16, a3 := 0x55555000 + 0x555,
++  { state with pc := 40, a1 := 1, a2 := state.a0 + 16, a3 := 0x55555000 + 0x555,
+                a4 := 0x33333000 + 0x333, a5 := 0x0f0f1000 + 0xffffff0f,
+                a6 := 0x01010000 + 0x101 }
+
+@@ -546,7 +554,7 @@
+
+ private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
+     CodeTrace instructions base 10 (sync base frame state) (sync base frame (setupResult state)) := by
+-  refine traceStep platform ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
++  refine traceStep platform ⟨0, by decide⟩ (seedTotal platform state atPC) ?_ atPC
+   refine traceStep platform ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
+   refine traceStep platform ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
+   refine traceStep platform ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
+@@ -580,10 +588,11 @@
+   exact .done _
+
+ private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
+-    CodeTrace instructions base 2 (sync base frame state) (sync base frame
+-      { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
+-  refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+-  refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
++    CodeTrace instructions base 3 (sync base frame state) (sync base frame
++      { state with pc := returnAddress - base, a1 := state.a1 - 1, a0 := (state.a1 - 1) &&& 255#32 }) := by
++  refine traceStep platform ⟨26, by decide⟩ (removeSeed platform state atPC) ?_ atPC
++  refine traceStep platform ⟨27, by decide⟩ (returnByte platform _ rfl) ?_
++  refine traceStep platform ⟨28, by decide⟩ (returnToCaller platform _ rfl) ?_
+   exact .done _
+
+ end Phases
+@@ -621,7 +630,7 @@
+ -- This exact instruction count applies to this linked implementation.
+ theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Word) (machine : Machine)
+     (premises : Premises instructions base returnAddress input memory machine) :
+-    ReturnsIn instructions base returnAddress input memory machine 76 := by
++    ReturnsIn instructions base returnAddress input memory machine 77 := by
+   have platform : Platform base machine input returnAddress memory :=
+     ⟨Riscfree.RV32.Platform.ofCodeImage premises.mode premises.image premises.words,
+       premises.multiply⟩
+@@ -658,7 +667,8 @@
+   let second := wordResult memory first
+   let third := wordResult memory second
+   let fourth := wordResult memory third
+-  let last : Snapshot := { fourth with pc := returnAddress - base, a0 := fourth.a1 &&& 255#32 }
++  let last : Snapshot :=
++    { fourth with pc := returnAddress - base, a1 := fourth.a1 - 1, a0 := (fourth.a1 - 1) &&& 255#32 }
+   have setupStep := setup platform initial rfl
+   have firstStep := oneWord platform seed rfl (by simp [seed, setupResult, initial, inputAddresses])
+   have secondStep := oneWord platform first
+@@ -684,9 +694,9 @@
+   rw [target] at pcRead
+   refine ⟨sync base machine last, ⟨by decide, ?_, premises.image.fits, premises.returnOutside,
+     readReg_succ.mp pcRead, ?_⟩, ?_, syncMem _, ?_⟩
+-  · have trace : CodeTrace instructions base 76 (sync base machine initial)
++  · have trace : CodeTrace instructions base 77 (sync base machine initial)
+         (sync base machine last) := trace
+-    exact Eq.mp (congrArg (fun start => CodeTrace instructions base 76 start
++    exact Eq.mp (congrArg (fun start => CodeTrace instructions base 77 start
+       (sync base machine last)) entry) trace
+   · unfold sync
+     rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
+@@ -699,20 +709,21 @@
+       simp [second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc]
+     have fourthAddress : third.a0 = input + 12 := by
+       simp [third, second, first, seed, setupResult, wordResult, initial, BitVec.add_assoc]
+-    have counts : fourth.a1 = swar (memory (input + 12)) + (swar (memory (input + 8)) +
++    have counts : fourth.a1 - 1 = swar (memory (input + 12)) + (swar (memory (input + 8)) +
+         (swar (memory (input + 4)) + (swar (memory input) + 0#32))) := by
+       rw [wordCount memory third rfl rfl rfl rfl, wordCount memory second rfl rfl rfl rfl,
+         wordCount memory first rfl rfl rfl rfl,
+         wordCount memory seed (setupMasks _).1 (setupMasks _).2.1 (setupMasks _).2.2.1
+           (setupMasks _).2.2.2,
+         fourthAddress, thirdAddress, secondAddress, firstAddress]
+-      rfl
++      change (_ + (_ + (_ + (_ + 1#32)))) - 1 = _
++      simp [← BitVec.add_assoc]
+     have bound (word : Word) : (swar word).toNat ≤ 32 := by
+       rw [swarCpop]
+       exact BitVec.toNat_cpop_le word
+     congr 1
+     apply BitVec.eq_of_toNat_eq
+-    change (fourth.a1 &&& 255#32).toNat = _
++    change ((fourth.a1 - 1) &&& 255#32).toNat = _
+     rw [counts, byteTotal _ _ _ _ (bound _) (bound _) (bound _) (bound _),
+       swarCpop, swarCpop, swarCpop, swarCpop]
+     have total : (inputBits memory input).cpop.toNat < 2 ^ 32 := by
+@@ -734,7 +745,7 @@
+
+ theorem popcount128SailCorrect : Spec instructions := by
+   intro base returnAddress input memory machine premises
+-  exact ⟨76, popcount128Steps base returnAddress input memory machine premises⟩
++  exact ⟨77, popcount128Steps base returnAddress input memory machine premises⟩
+
+ end Correctness
+
+--- a/proof/Routines/Popcount128/Code.lean
++++ b/proof/Routines/Popcount128/Code.lean
+@@ -19,7 +19,7 @@
+ -- Each word is a little-endian instruction from the linked symbol, with the
+ -- Sail AST its decoder returns. `zext.b a0, a1` is `andi a0, a1, 255`.
+ def instructions : List (BitVec 32 × instruction) :=
+-  [ (0x00000593, .ITYPE (0, reg 0, reg 11, .ADDI))  --   0: li a1, 0x0
++  [ (0x00100593, .ITYPE (1, reg 0, reg 11, .ADDI))  --   0: li a1, 0x1
+   , (0x555556b7, .UTYPE (0x55555, reg 13, .LUI))  --   4: lui a3, 0x55555
+   , (0x01050613, .ITYPE (16, reg 10, reg 12, .ADDI))  --   8: addi a2, a0, 0x10
+   , (0x33333737, .UTYPE (0x33333, reg 14, .LUI))  --  12: lui a4, 0x33333
+@@ -41,13 +41,13 @@
+   , (0x0048d293, .SHIFTIOP (4, reg 17, reg 5, .SRLI))  --  76: srli t0, a7, 0x4
+   , (0x005888b3, .RTYPE (reg 5, reg 17, reg 17, .ADD))  --  80: add a7, a7, t0
+   , (0x00f8f8b3, .RTYPE (reg 15, reg 17, reg 17, .AND))  --  84: and a7, a7, a5
+-  , (0x030888b3, .MUL (reg 16, reg 17, reg 17,
+-      { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  88: mul a7, a7, a6
++  , (0x030888b3, .MUL (reg 16, reg 17, reg 17, { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  88: mul a7, a7, a6
+   , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  92: srli a7, a7, 0x18
+   , (0x00b885b3, .RTYPE (reg 11, reg 17, reg 11, .ADD))  --  96: add a1, a7, a1
+-  , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 100: bne a0, a2, 40
+-  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 104: zext.b a0, a1
+-  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 108: ret
++  , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 100: bne a0, a2, 0x80001c24 <popcount128+0x28>
++  , (0xfff58593, .ITYPE (0xfff, reg 11, reg 11, .ADDI))  -- 104: addi a1, a1, -0x1
++  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 108: zext.b a0, a1
++  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 112: ret
+   ]
+
+ -- Sail decodes `mul` only when `misa.M` is set.

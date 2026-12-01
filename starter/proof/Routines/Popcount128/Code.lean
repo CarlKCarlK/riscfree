@@ -1,4 +1,5 @@
 import Riscfree.RV32.Decode
+import Riscfree.RV32.FirstReturn
 
 /-!
 # Linked code of `popcount128`
@@ -52,13 +53,8 @@ def instructions : List (BitVec 32 × instruction) :=
 -- Sail decodes `mul` only when `misa.M` is set.
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
-theorem linkedWordsDecode (state : Machine)
-    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
-    (landingPad : get_xLPE .Machine state = .ok false state)
-    {misa : RegisterType Register.misa}
-    (misaRead : Sail.readReg Register.misa state = .ok misa state)
-    (multiply : _get_Misa_M misa = 1#1) :
-    ∀ entry ∈ instructions, ext_decode entry.1 state = .ok entry.2 state := by
+theorem linkedWordsDecode : TableDecodes instructions := by
+  intro state privilege landingPad misa misaRead multiply
   decode_table instructions [privilege, landingPad, misaRead, multiply]
 
 end Routines.Popcount128

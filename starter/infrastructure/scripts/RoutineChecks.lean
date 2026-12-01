@@ -1,12 +1,10 @@
-import Routines
-
 /-!
 # Routine checks
 
 `just prove` runs these after `lake build` and after building the QEMU
 executable. Sail's `LeanRV32D` declares a top-level `main`, so this file
-cannot be run with `lean --run`; `just prove` appends an `#eval` of
-`RoutineChecks.run` and passes the result to Lean on standard input. A failed
+cannot be run with `lean --run`; `just prove` combines the registry,
+digest checker, and an `#eval` of `RoutineChecks.run` on standard input. A failed
 check throws, so Lean exits with an error. No proof imports this file, so
 editing it rebuilds no proof.
 
@@ -16,13 +14,12 @@ never reports a routine as verified.
 
 For every routine in `Routines.registry`, the checks require that
 
-1. the correctness theorem's type is exactly the registered statement, and
-   the entry's instruction table is a named constant that the statement uses,
-   so the bytes checked below are the code the statement is about;
-2. the statement, and every definition of this project it reaches (such as
-   the instruction table, `MachineMode`, and `CodeImage`), still has the
-   digest that a reviewer approved in `proof/Routines/approved-statements.txt`;
-3. each nonvacuity theorem exists and uses the correctness theorem;
+1. the correctness theorem proves the registered behavioral predicate applied
+   to the exact named table used for the linked-byte checks;
+2. the behavioral predicate and input coverage, with their semantic
+   dependencies, have the digest a reviewer approved for this symbol;
+3. there is a coverage theorem for the exact table and an application of
+   correctness on concrete witnesses;
 4. the `routines` object exports exactly the registered functions, and the
    registry is not empty, so `just prove` never passes without verifying a
    routine;
@@ -45,8 +42,8 @@ def approvedPath : System.FilePath := "proof/Routines/approved-statements.txt"
 
 /-! ## Statements -/
 
--- Constants of this project, whose meaning the approved digest covers. The
--- pinned packages (Sail, Pico FV, Lean) are covered by `lake-manifest.json`.
+-- The nonvacuity checks follow references through the project's declarations.
+-- StatementDigest computes approvals independently over the full dependency closure.
 def ownConstant (env : Environment) (name : Name) : Bool :=
   match env.getModuleIdxFor? name with
   | some index =>
@@ -77,31 +74,28 @@ partial def closure (env : Environment) (proofs : Bool) (pending : List Name) (s
           else closure env proofs rest seen
       | none => closure env proofs rest seen
 
-def hex16 (value : UInt64) : String :=
-  let digits := Nat.toDigits 16 value.toNat
-  String.ofList (List.replicate (16 - digits.length) '0' ++ digits)
+structure Approval where
+  symbol : String
+  statement : Name
+  digest : String
 
-/-- A structural digest of a statement and of every definition of this
-project it reaches. Theorems contribute only their statements. -/
-def digest (env : Environment) (statement : Name) : String :=
-  let names := (closure env false [statement] {}).toList.toArray.qsort (·.toString < ·.toString)
-  hex16 <| names.foldl (init := 7) fun hash name =>
-    let hash := mixHash hash (Hashable.hash name)
-    if !ownConstant env name then hash
-    else match env.find? name with
-      | some (.thmInfo theoremValue) => mixHash hash theoremValue.type.hash
-      | some info => mixHash (mixHash hash info.type.hash) ((info.value?.map Expr.hash).getD 0)
-      | none => hash
+def hexDigit (character : Char) : Bool :=
+  ('0' ≤ character && character ≤ '9') || ('a' ≤ character && character ≤ 'f')
 
-def readApproved : IO (List (Name × String)) := do
-  let text ← IO.FS.readFile approvedPath
-  let mut approved := []
+def parseApproved (text : String) : Except String (List Approval) := do
+  let mut approved : List Approval := []
   for line in text.splitOn "\n" do
-    let line := (line.splitOn "#")[0]!.trimAscii.toString
+    let line := ((line.splitOn "#").head!).trimAscii.toString
     if line.isEmpty then continue
-    let [name, recorded] := (line.splitOn " ").filter (· != "")
-      | throw (IO.userError s!"{approvedPath}: malformed line `{line}`")
-    approved := approved ++ [(name.toName, recorded)]
+    let fields := line.splitOn " " |>.filter (· != "")
+    let [symbol, statement, recorded] := fields
+      | throw s!"{approvedPath}: expected a symbol, statement and SHA-256 digest in `{line}`. \
+           A reviewer can replace a previous-format entry with `just approve-statement SYMBOL STATEMENT`."
+    unless recorded.length == 64 && recorded.toList.all hexDigit do
+      throw s!"{approvedPath}: invalid SHA-256 digest for {symbol}"
+    if approved.any (fun entry => entry.symbol == symbol) then
+      throw s!"{approvedPath}: duplicate approval for {symbol}"
+    approved := { symbol, statement := statement.toName, digest := recorded } :: approved
   return approved
 
 -- The table constant of each registry entry, read from the elaborated
@@ -121,58 +115,69 @@ partial def registryTables (value : Expr) : CoreM (List Name) := do
     return table :: (← registryTables rest)
   | _ => throwError "Routines.registry must be a literal list of routines"
 
+def checkContract (routine : Routine) (table : Name) : CoreM String := do
+  let env ← getEnv
+  let some (.thmInfo theoremValue) := env.find? routine.correctness
+    | throwError "{routine.symbol}: {routine.correctness} is not a theorem"
+  let expected := mkApp (mkConst routine.statement) (mkConst table)
+  unless theoremValue.type == expected do
+    throwError "{routine.correctness} must state exactly {expected}, but states {theoremValue.type}"
+  let decode := table.getPrefix ++ `linkedWordsDecode
+  let some (.thmInfo decodeProof) := env.find? decode
+    | throwError "{routine.symbol}: no table decoding theorem {decode}"
+  let expectedDecode := mkApp (mkConst ``Riscfree.RV32.TableDecodes) (mkConst table)
+  unless decodeProof.type == expectedDecode do
+    throwError "{decode} must state exactly {expectedDecode}"
+  let coverage := StatementDigest.coverageOf routine.statement
+  let expectedCoverage := mkApp (mkConst coverage) (mkConst table)
+  let mut coversInputs := false
+  let mut invokesCorrectness := false
+  for nonvacuity in routine.nonvacuity do
+    let some (.thmInfo info) := env.find? nonvacuity
+      | throwError "{nonvacuity} is not a theorem"
+    if info.type == expectedCoverage then
+      coversInputs := true
+    else
+      unless (closure env true [nonvacuity] {}).contains routine.correctness &&
+          (closure env false (info.type.getUsedConstants.toList) {}).contains table do
+        throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {table}"
+      invokesCorrectness := true
+  unless coversInputs && invokesCorrectness do
+    throwError "{routine.symbol} must register a proof of {expectedCoverage} and a witness theorem \
+      that uses {routine.correctness}"
+  StatementDigest.compute routine.symbol routine.statement coverage
+
+def requireApproval (routine : Routine) (computed : String) (approved : List Approval) : CoreM Unit := do
+  let some recorded := approved.find? (fun entry => entry.symbol == routine.symbol)
+    | throwError "{routine.symbol} has no approved digest. A reviewer must read the behavioral \
+        statement and input coverage and run `just approve-statement {routine.symbol} \
+        {routine.statement}` (digest {computed})."
+  unless recorded.statement == routine.statement && recorded.digest == computed do
+    throwError "{routine.symbol}: the approved statement or digest differs (approved \
+      {recorded.statement} {recorded.digest}, now {routine.statement} {computed})."
+
 def checkStatements : CoreM Unit := do
   let env ← getEnv
-  let approved ← readApproved
+  let text ← IO.FS.readFile approvedPath
+  let approved ← match parseApproved text with
+    | .ok entries => pure entries
+    | .error reason => throwError "{reason}"
   let some (.defnInfo registryValue) := env.find? ``Routines.registry
     | throwError "Routines.registry must be a definition"
   let tables ← registryTables registryValue.value
   unless tables.length == Routines.registry.length do
     throwError "Routines.registry: could not read every entry's table"
+  let symbols := Routines.registry.map (·.symbol)
+  unless symbols.Nodup do
+    throwError "Routines.registry: duplicate symbols"
   for (routine, table) in Routines.registry.zip tables do
-    let some (.thmInfo theoremValue) := env.find? routine.correctness
-      | throwError "{routine.symbol}: {routine.correctness} is not a theorem"
-    unless theoremValue.type == mkConst routine.statement do
-      throwError "{routine.correctness} must state exactly `{routine.statement}`, but states \
-        {theoremValue.type}"
-    let some (.defnInfo statementValue) := env.find? routine.statement
-      | throwError "{routine.statement} must be a definition"
-    unless statementValue.type == mkSort levelZero do
-      throwError "{routine.statement} must be a proposition"
-    unless (closure env false [routine.statement] {}).contains table do
-      throwError "{routine.statement} does not mention {table}, the table whose bytes \
-        {routine.symbol} is checked against"
-    let computed := digest env routine.statement
-    match approved.lookup routine.statement with
-    | none => throwError "{routine.statement} has no approved digest. A reviewer must read the \
-        statement and record it with `just approve-statement {routine.statement}` (digest {computed})."
-    | some recorded =>
-      unless recorded == computed do
-        throwError "{routine.statement} or a definition it uses changed since a reviewer approved it \
-          (approved {recorded}, now {computed}). A reviewer must approve the new statement."
-    if routine.nonvacuity.isEmpty then
-      throwError "{routine.symbol}: no nonvacuity theorem is registered"
-    for nonvacuity in routine.nonvacuity do
-      let some (.thmInfo _) := env.find? nonvacuity
-        | throwError "{nonvacuity} is not a theorem"
-      unless (closure env true [nonvacuity] {}).contains routine.correctness do
-        throwError "{nonvacuity} does not use {routine.correctness}"
+    let computed ← checkContract routine table
+    requireApproval routine computed approved
     IO.println s!"{routine.symbol}: {routine.correctness} proves the approved statement \
-      {routine.statement}; nonvacuity checked"
-  for (name, _) in approved do
-    unless Routines.registry.any (·.statement == name) do
-      throwError "{approvedPath} approves {name}, which no registered routine uses"
-
-/-- Print the digest of `statement`, which `just approve-statement` records.
-It needs only the statement, imported by `Routines`, so a person can approve
-it before the proof exists. -/
-def printDigest (statement : Name) : CoreM Unit := do
-  let env ← getEnv
-  let some (.defnInfo statementValue) := env.find? statement
-    | throwError "{statement} is not a definition that `proof/Routines.lean` imports"
-  unless statementValue.type == mkSort levelZero do
-    throwError "{statement} must be a proposition"
-  IO.println s!"{statement} {digest env statement}"
+      {routine.statement}; nonvacuity and input coverage checked"
+  for entry in approved do
+    unless symbols.contains entry.symbol do
+      throwError "{approvedPath} approves {entry.symbol}, which no registered routine uses"
 
 /-! ## Linked code -/
 
@@ -235,10 +240,25 @@ def selfTests : IO Unit := do
     [(0x00028067, .JALR (0, RV32.reg 5, RV32.reg 0))]
   expectUnsupported "a branch out of the routine" "outside the routine"
     [(0x04050063, .BTYPE (64, RV32.reg 0, RV32.reg 10, .BEQ)), ret]
-  expectUnsupported "a system instruction" "outside the supported"
+  expectUnsupported "a system instruction" "system call (ecall)"
     [(0x00000073, .ECALL ()), ret]
+  expectUnsupported "an add word labeled sub" "different Sail AST"
+    [(add.1, .RTYPE (RV32.reg 10, RV32.reg 11, RV32.reg 10, .SUB)), ret]
+  -- Use deliberately untrusted ASTs to exercise the word-based boundary.
+  expectUnsupported "csrrw" "CSR" [(0x300110f3, add.2), ret]
+  expectUnsupported "fence" "memory fence" [(0x0ff0000f, add.2), ret]
+  expectUnsupported "amoadd.w" "atomic" [(0x003120af, add.2), ret]
+  expectUnsupported "fadd.s" "floating-point" [(0x003100d3, add.2), ret]
+  expectUnsupported "a compressed nop" "compressed" [(0x00000001, add.2), ret]
+  expectUnsupported "an indirect call through a5" "indirect jump"
+    [(0x000780e7, .JALR (0, RV32.reg 15, RV32.reg 1)), ret]
+  expectUnsupported "unimp labeled as an ordinary instruction" "one of the 45 supported"
+    [(RV32.trapWord, add.2), ret]
+  match transfers (synthetic [(RV32.trapWord, .ILLEGAL RV32.trapWord)]) with
+  | .ok [] => IO.println "self-test: the canonical unimp trap entry is accepted"
+  | _ => throw (IO.userError "self-test: the canonical unimp trap entry was not accepted")
   expectUnsupported "a branch into a call pair" "middle of a call pair"
-    [(0x00405463, .BTYPE (8, RV32.reg 0, RV32.reg 0, .BGE)),
+    [(0x00005463, .BTYPE (8, RV32.reg 0, RV32.reg 0, .BGE)),
      (0x00000317, .UTYPE (0, RV32.reg 6, .AUIPC)), (0x00030067, .JALR (0, RV32.reg 6, RV32.reg 0))]
   -- An `auipc t1; jr t1` tail call, as `opt-level = "z"` emits, resolves to
   -- one external target, which `verifyRoutine` requires to be a declared callee.

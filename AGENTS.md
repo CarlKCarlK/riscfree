@@ -39,6 +39,12 @@ they are more specific.
 - Document any exceptions and their effect on the formal guarantees, as
   `docs/rawvec-assurance.md` does for the ESP32-C3 shims.
 
+## Instruction support
+
+Import `Riscfree.RV32.Instructions` and reuse its Sail step theorems.
+[Supported instructions](docs/supported-instructions.md) lists the 45 mnemonics,
+the linked-code checks, and the platform premises.
+
 ## Verification rules
 
 - **Legitimate states.** Cover all legitimate inputs and states.
@@ -95,8 +101,9 @@ they are more specific.
 - Release procedure for the starter and its container image:
   1. Bump `version` in `starter/lakefile.toml`, and change every image
      reference in `starter/` (`:dev` during development) to that version;
-     commit, and let riscfree's CI pass. Each push to riscfree-starter `main`
-     publishes a `:dev` image; a release tag refuses `:dev` references.
+     commit, and let riscfree's CI pass. A manual container workflow on
+     riscfree-starter `main` publishes `:dev` after acceptance. A release
+     tag refuses `:dev` references.
   2. `just export-starter <clone of riscfree-starter>`, commit there as
      "Starter <version> exported from riscfree <commit>", and push `main`.
   3. In riscfree-starter, run the `Container image` workflow manually (after

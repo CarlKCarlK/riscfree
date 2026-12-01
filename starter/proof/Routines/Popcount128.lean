@@ -1,4 +1,5 @@
 import Routines.Popcount128.Spec
+import Routines.Popcount128.Code
 import Riscfree.RV32.Entry
 import Riscfree.RV32.Platform
 
@@ -529,47 +530,61 @@ def wordResult (memory : Word → Word) (state : Snapshot) : Snapshot :=
 variable (platform : Platform base frame input returnAddress memory)
 include platform
 
+-- Each step retires the table word at the snapshot PC and preserves the bytes.
+private theorem traceStep {first second : Snapshot} {count : Nat} {final : Machine}
+    (index : Fin instructions.length)
+    (retired : step (sync base frame first) = some (sync base frame second))
+    (rest : CodeTrace instructions base count (sync base frame second) final)
+    (atPC : first.pc = BitVec.ofNat 32 (index.val * 4) := by rfl) :
+    CodeTrace instructions base (count + 1) (sync base frame first) final := by
+  have pc := readReg_succ.mp (syncReadPC (base := base) (frame := frame) first)
+  rw [viewPc, atPC] at pc
+  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform first index atPC
+  refine .next index pc fetched decoded retired ?_ rest
+  intro address _ _
+  rw [syncMem, syncMem]
+
 private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
-    run 10 (sync base frame state) = some (sync base frame (setupResult state)) := by
-  refine runStep (clearTotal platform state atPC) ?_
-  refine runStep (loadPairsHigh platform _ rfl) ?_
-  refine runStep (saveEnd platform _ rfl) ?_
-  refine runStep (loadNibblesHigh platform _ rfl) ?_
-  refine runStep (completePairsMask platform _ rfl) ?_
-  refine runStep (completeNibblesMask platform _ rfl) ?_
-  refine runStep (loadBytesHigh platform _ rfl) ?_
-  refine runStep (loadMultiplierHigh platform _ rfl) ?_
-  refine runStep (completeBytesMask platform _ rfl) ?_
-  refine runStep (completeMultiplier platform _ rfl) ?_
-  rfl
+    CodeTrace instructions base 10 (sync base frame state) (sync base frame (setupResult state)) := by
+  refine traceStep platform ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
+  refine traceStep platform ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
+  refine traceStep platform ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
+  refine traceStep platform ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
+  refine traceStep platform ⟨4, by decide⟩ (completePairsMask platform _ rfl) ?_
+  refine traceStep platform ⟨5, by decide⟩ (completeNibblesMask platform _ rfl) ?_
+  refine traceStep platform ⟨6, by decide⟩ (loadBytesHigh platform _ rfl) ?_
+  refine traceStep platform ⟨7, by decide⟩ (loadMultiplierHigh platform _ rfl) ?_
+  refine traceStep platform ⟨8, by decide⟩ (completeBytesMask platform _ rfl) ?_
+  refine traceStep platform ⟨9, by decide⟩ (completeMultiplier platform _ rfl) ?_
+  exact .done _
 
 private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
     (inRam : state.a0 ∈ inputAddresses input) :
-    run 16 (sync base frame state) = some (sync base frame (wordResult memory state)) := by
-  refine runStep (loadWord platform state atPC inRam) ?_
-  refine runStep (advancePointer platform _ rfl) ?_
-  refine runStep (alignPairs platform _ rfl) ?_
-  refine runStep (isolatePairHighs platform _ rfl) ?_
-  refine runStep (countPairs platform _ rfl) ?_
-  refine runStep (alignNibbles platform _ rfl) ?_
-  refine runStep (keepLowerPairs platform _ rfl) ?_
-  refine runStep (keepUpperPairs platform _ rfl) ?_
-  refine runStep (countNibbles platform _ rfl) ?_
-  refine runStep (alignBytes platform _ rfl) ?_
-  refine runStep (sumNibbles platform _ rfl) ?_
-  refine runStep (keepByteCounts platform _ rfl) ?_
-  refine runStep (sumBytes platform _ rfl) ?_
-  refine runStep (extractCount platform _ rfl) ?_
-  refine runStep (addCount platform _ rfl) ?_
-  refine runStep (branchOnEnd platform _ rfl) ?_
-  rfl
+    CodeTrace instructions base 16 (sync base frame state) (sync base frame (wordResult memory state)) := by
+  refine traceStep platform ⟨10, by decide⟩ (loadWord platform state atPC inRam) ?_ atPC
+  refine traceStep platform ⟨11, by decide⟩ (advancePointer platform _ rfl) ?_
+  refine traceStep platform ⟨12, by decide⟩ (alignPairs platform _ rfl) ?_
+  refine traceStep platform ⟨13, by decide⟩ (isolatePairHighs platform _ rfl) ?_
+  refine traceStep platform ⟨14, by decide⟩ (countPairs platform _ rfl) ?_
+  refine traceStep platform ⟨15, by decide⟩ (alignNibbles platform _ rfl) ?_
+  refine traceStep platform ⟨16, by decide⟩ (keepLowerPairs platform _ rfl) ?_
+  refine traceStep platform ⟨17, by decide⟩ (keepUpperPairs platform _ rfl) ?_
+  refine traceStep platform ⟨18, by decide⟩ (countNibbles platform _ rfl) ?_
+  refine traceStep platform ⟨19, by decide⟩ (alignBytes platform _ rfl) ?_
+  refine traceStep platform ⟨20, by decide⟩ (sumNibbles platform _ rfl) ?_
+  refine traceStep platform ⟨21, by decide⟩ (keepByteCounts platform _ rfl) ?_
+  refine traceStep platform ⟨22, by decide⟩ (sumBytes platform _ rfl) ?_
+  refine traceStep platform ⟨23, by decide⟩ (extractCount platform _ rfl) ?_
+  refine traceStep platform ⟨24, by decide⟩ (addCount platform _ rfl) ?_
+  refine traceStep platform ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
+  exact .done _
 
 private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
-    run 2 (sync base frame state) = some (sync base frame
+    CodeTrace instructions base 2 (sync base frame state) (sync base frame
       { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
-  refine runStep (returnByte platform state atPC) ?_
-  refine runStep (returnToCaller platform _ rfl) ?_
-  rfl
+  refine traceStep platform ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+  refine traceStep platform ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
+  exact .done _
 
 end Phases
 
@@ -596,28 +611,28 @@ theorem byteTotal (first second third fourth : Word)
   simp only [BitVec.toNat_add, BitVec.toNat_zero]
   omega
 
--- The scratch registers hold values, so a snapshot can start from them.
-private theorem scratchRead {machine : Machine} {register : Register}
-    (scratch : ∀ register ∈ scratchRegisters, ∃ value, machine.regs.get? register = some value)
-    (member : register ∈ scratchRegisters) :
-    ∃ value, Sail.readReg register machine = .ok value machine := by
-  obtain ⟨value, stored⟩ := scratch register member
+-- Read an ABI integer register to initialize the implementation snapshot.
+private theorem integerRead {machine : Machine} (registers : IntegerRegistersPresent machine)
+    (index : Fin 32) (nonzero : index ≠ 0 := by decide) :
+    ∃ value, Sail.readReg (reg_of_fin index) machine = .ok value machine := by
+  obtain ⟨value, stored⟩ := registers index nonzero
   exact ⟨value, readReg_succ.mpr stored⟩
 
-theorem popcount128SailCorrect : Spec := by
-  -- The premises are read by name, so the proof does not depend on their order.
-  intro base returnAddress input memory machine premises
+-- This exact instruction count applies to this linked implementation.
+theorem popcount128Steps (base returnAddress input : Word) (memory : Word → Word) (machine : Machine)
+    (premises : Premises instructions base returnAddress input memory machine) :
+    ReturnsIn instructions base returnAddress input memory machine 76 := by
   have platform : Platform base machine input returnAddress memory :=
     ⟨Riscfree.RV32.Platform.ofCodeImage premises.mode premises.image premises.words,
       premises.multiply⟩
-  obtain ⟨t0, t0Read⟩ := scratchRead premises.scratch (register := .x5) (by decide)
-  obtain ⟨a1, a1Read⟩ := scratchRead premises.scratch (register := .x11) (by decide)
-  obtain ⟨a2, a2Read⟩ := scratchRead premises.scratch (register := .x12) (by decide)
-  obtain ⟨a3, a3Read⟩ := scratchRead premises.scratch (register := .x13) (by decide)
-  obtain ⟨a4, a4Read⟩ := scratchRead premises.scratch (register := .x14) (by decide)
-  obtain ⟨a5, a5Read⟩ := scratchRead premises.scratch (register := .x15) (by decide)
-  obtain ⟨a6, a6Read⟩ := scratchRead premises.scratch (register := .x16) (by decide)
-  obtain ⟨a7, a7Read⟩ := scratchRead premises.scratch (register := .x17) (by decide)
+  obtain ⟨t0, t0Read⟩ := integerRead premises.registers 5
+  obtain ⟨a1, a1Read⟩ := integerRead premises.registers 11
+  obtain ⟨a2, a2Read⟩ := integerRead premises.registers 12
+  obtain ⟨a3, a3Read⟩ := integerRead premises.registers 13
+  obtain ⟨a4, a4Read⟩ := integerRead premises.registers 14
+  obtain ⟨a5, a5Read⟩ := integerRead premises.registers 15
+  obtain ⟨a6, a6Read⟩ := integerRead premises.registers 16
+  obtain ⟨a7, a7Read⟩ := integerRead premises.registers 17
   let initial : Snapshot := { a0 := input, a1, a2, a3, a4, a5, a6, a7, t0 }
   have entry : sync base machine initial = machine :=
     syncSelf base machine initial
@@ -660,18 +675,21 @@ theorem popcount128SailCorrect : Spec := by
   have returned := finish platform fourth
     (by simp [fourth, third, second, first, seed, setupResult, wordResult, initial,
       BitVec.add_assoc])
-  refine ⟨sync base machine last, ?_, ?_, ?_, syncMem _, ?_⟩
-  · refine (congrArg (run 76) entry.symm).trans ?_
-    rw [show 76 = 10 + (16 + (16 + (16 + (16 + 2)))) by decide,
-      runAdd, setupStep, Option.bind_some, runAdd, firstStep, Option.bind_some,
-      runAdd, secondStep, Option.bind_some, runAdd, thirdStep, Option.bind_some,
-      runAdd, fourthStep, Option.bind_some, returned]
-  · have pcRead := syncReadPC (base := base) (frame := machine) last
-    have target : base + RegisterView.pc last = returnAddress := by
-      change base + (returnAddress - base) = returnAddress
-      rw [BitVec.add_comm, BitVec.sub_add_cancel]
-    rw [target] at pcRead
-    exact readReg_succ.mp pcRead
+  have trace := setupStep.append (firstStep.append
+    (secondStep.append (thirdStep.append (fourthStep.append returned))))
+  have target : base + RegisterView.pc last = returnAddress := by
+    change base + (returnAddress - base) = returnAddress
+    rw [BitVec.add_comm, BitVec.sub_add_cancel]
+  have pcRead := syncReadPC (base := base) (frame := machine) last
+  rw [target] at pcRead
+  refine ⟨sync base machine last, ⟨by decide, ?_, premises.image.fits, premises.returnOutside,
+    readReg_succ.mp pcRead, ?_⟩, ?_, syncMem _, ?_⟩
+  · have trace : CodeTrace instructions base 76 (sync base machine initial)
+        (sync base machine last) := trace
+    exact Eq.mp (congrArg (fun start => CodeTrace instructions base 76 start
+      (sync base machine last)) entry) trace
+  · unfold sync
+    rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
   · have read : Sail.readReg Register.x10 (sync base machine last) =
         .ok last.a0 (sync base machine last) := syncRead last (index := 10) (by decide)
     rw [readReg_succ.mp read]
@@ -704,22 +722,19 @@ theorem popcount128SailCorrect : Spec := by
     simp only [inputBits, BitVec.toNat_cpop_append]
     omega
   · intro register outside
-    simp only [scratchRegisters, List.mem_cons, List.not_mem_nil, or_false, not_or] at outside
-    obtain ⟨pc, next, x10, x5, x11, x12, x13, x14, x15, x16, x17⟩ := outside
+    have pc : register ≠ .PC := fun same => outside (same ▸ (by decide : Register.PC ∈ CallClobbered))
+    have next : register ≠ .nextPC := fun same =>
+      outside (same ▸ (by decide : Register.nextPC ∈ CallClobbered))
     refine syncFrame last register pc next ?_
     intro index member
     change index ∈ ([5, 10, 11, 12, 13, 14, 15, 16, 17] : List (Fin 32)) at member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact Ne.symm x5
-    · exact Ne.symm x10
-    · exact Ne.symm x11
-    · exact Ne.symm x12
-    · exact Ne.symm x13
-    · exact Ne.symm x14
-    · exact Ne.symm x15
-    · exact Ne.symm x16
-    · exact Ne.symm x17
+    all_goals exact fun same => outside (same ▸ (by decide))
+
+theorem popcount128SailCorrect : Spec instructions := by
+  intro base returnAddress input memory machine premises
+  exact ⟨76, popcount128Steps base returnAddress input memory machine premises⟩
 
 end Correctness
 

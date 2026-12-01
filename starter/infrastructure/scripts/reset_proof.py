@@ -70,7 +70,7 @@ def main() -> int:
 
     approvals = APPROVALS.read_text(encoding="utf-8").splitlines(keepends=True)
     APPROVALS.write_text("".join(line for line in approvals
-                                 if line.split()[:1] != [f"{module}.Spec"]), encoding="utf-8")
+                                 if line.split()[:1] not in ([symbol], [f"{module}.Spec"])), encoding="utf-8")
     for path in paths[:2]:
         if path.is_dir():
             shutil.rmtree(path)

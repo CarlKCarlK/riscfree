@@ -4,9 +4,9 @@ name: Container image
 # repository, and runs the acceptance tests in
 # infrastructure/container/acceptance.sh against it.
 #
-# - Run manually on `main`, it publishes a development image as soon as it is
-#   built, before the tests: `ghcr.io/carlkcarlk/riscfree-starter:dev-amd64`
-#   and `:dev-arm64`, and then `:dev` for both, with a build-provenance
+# - Run manually on `main`, it builds and tests
+#   `ghcr.io/carlkcarlk/riscfree-starter:dev-amd64` and `:dev-arm64`,
+#   then publishes the tested images and `:dev` with a build-provenance
 #   attestation. (Images are prototyped locally first; see riscfree's
 #   AGENTS.md.)
 # - Run manually on any other branch, it builds and tests without publishing.
@@ -18,6 +18,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: starter-container-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -47,10 +51,11 @@ jobs:
         run: |
           for user in 4321:4321 1000:1000; do
             docker run --rm --user "$user" -e HOME=/tmp/home -w /opt/riscfree-starter/build tools:smoke \
-              sh -c 'mkdir -p "$HOME" && lean --version && lake --version && cargo --version && rustc --version && just --version'
+              sh -c 'mkdir -p "$HOME" && lean --version && lake --version && cargo --version && rustc --version && just --version && bwrap --version'
           done
 
   build:
+    needs: smoke
     name: Build and test the image (${{ matrix.arch }})
     if: github.repository == 'CarlKCarlK/riscfree-starter'
     strategy:
@@ -108,15 +113,6 @@ jobs:
             --cache-from "type=registry,ref=$IMAGE-cache:${{ matrix.arch }}" \
             --cache-to "type=registry,ref=$IMAGE-cache:${{ matrix.arch }},mode=max" .
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-      # Development images are published before the tests, so they can be tried
-      # sooner; release images only after them.
-      - name: Publish the development image for this architecture
-        if: github.ref == 'refs/heads/main'
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
       # The BuildKit builder keeps its own copy of every layer; free it before
       # the tests, so the runner's disk holds only the loaded image.
       - name: Free the builder's storage
@@ -129,7 +125,7 @@ jobs:
       - name: Acceptance tests
         run: infrastructure/container/acceptance.sh "$IMAGE:$VERSION-${{ matrix.arch }}" "$RUNNER_TEMP/acceptance"
       - name: Publish the architecture image
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

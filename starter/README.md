@@ -87,6 +87,7 @@ Then ask your coding agent (Claude Code, Codex, or another) to verify
 `popcount128`. It follows [`AGENTS.md`](AGENTS.md): it drafts a Lean statement
 of the specification and stops for you to review and approve it with
 `just approve-statement`, then writes the proof until `just verify` passes.
+An implementation change can reuse the same approval.
 `git restore proof` brings back the original.
 
 ## Commands
@@ -101,7 +102,7 @@ of the specification and stops for you to review and approve it with
 | `just disasm popcount128` | Show a routine's linked machine code |
 | `just draft-table popcount128` | Draft a routine's Lean instruction table |
 | `just statement NAME` | Print a statement for review |
-| `just approve-statement NAME` | Reviewers only: approve a statement |
+| `just approve-statement SYMBOL NAME` | Reviewers only: approve behavior and input coverage |
 | `just reset-proof popcount128` | Remove a routine's proof, to rebuild it |
 | `just kernel-check` | Replay every proof through Lean's kernel |
 
@@ -114,6 +115,7 @@ of the specification and stops for you to review and approve it with
   container.
 - [docs/container.md](docs/container.md): how the container image is built,
   and how to change it.
+- [Supported instructions](docs/supported-instructions.md) lists the RV32IM subset and its execution assumptions.
 - [AGENTS.md](AGENTS.md): instructions for coding agents.
 
 You work in `src/lib.rs` (Rust), `tests/integration.rs` (its tests), and

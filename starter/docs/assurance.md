@@ -11,10 +11,11 @@ statement a person reviewed and approved. `just prove` also checks that:
 
 - the executable holds exactly those words, and every control transfer
   resolves;
-- the statement, and every definition of this project it uses, still has
-  the approved digest (`proof/Routines/approved-statements.txt`);
-- a nonvacuity theorem exhibits concrete machines that satisfy all of the
-  statement's premises;
+- the behavioral specification and input coverage still have the approved
+  digest for this symbol (`proof/Routines/approved-statements.txt`);
+- the correctness and decoding theorems name the exact registered table;
+- the input coverage theorem establishes that the reviewed domain is
+  realizable, and a nonvacuity theorem applies correctness to concrete machines;
 - no source uses `sorry`, new axioms, or tactics that trust compiled code,
   and every declaration uses only Lean's three standard axioms and the Sail
   model's 69 declared extern stubs.
@@ -74,10 +75,35 @@ From strongest convenience to strongest independence:
 
 ## The statement approval
 
-`just approve-statement` records a digest of the elaborated statement and of
-every definition of this project it reaches, including the instruction table.
-Editing the statement or a definition it uses makes `just prove` fail until a
-person reviews and approves again; comments do not change the digest. Editing
-the Rust code makes the linked bytes differ from the table, so `just prove`
-fails; updating the table to match changes the digest, which again needs a
-new approval.
+A reviewer reads `Spec.lean` and its shared definitions, then runs
+`just approve-statement SYMBOL Routines.<Name>.Spec`. The record binds the
+symbol to the specification and coverage predicates. SHA-256 covers a
+versioned structural encoding of their elaborated Lean declarations and
+dependencies, plus the Lean toolchain and Lake dependency pins.
+`just statement-digest SYMBOL Routines.<Name>.Spec` computes the same
+digest for review.
+
+The linked table is an argument of the reviewed predicates. Replacing an
+implementation requires a matching table, Sail decoding, correctness proof,
+and coverage proof. The existing approval applies when the reviewed
+predicates and their dependencies have the same digest.
+
+`just approve-statement` refuses to run without an interactive terminal and
+asks the reviewer to type the routine's symbol, so an approval cannot be
+recorded by accident, for example by a coding agent running commands. The
+repository's CI also flags every commit that changes an approval.
+
+The digest establishes correspondence with a trusted approval record.
+Review changes to the approval record, checker, dependency pins, and proof
+build in a trusted checkout. Someone with write access to both the workspace
+and its checks can replace those inputs. Keep the approval record under
+human review and compare it to the trusted Git revision during verification.
+
+`FirstReturn` requires at least one retired instruction and an exterior
+return address. Before return, each instruction fetches and decodes a word
+from its verified image and preserves the bytes of that image. The split
+between code bytes and data bytes allows a future memory-writing spec to
+describe its permitted writes. The current `popcount128` contract uses a
+single image and preserves all data memory. To support a verified call
+in a behavior trace, the caller's contract must identify the approved callee,
+and the checker must bind its table and placement to the linked call target.

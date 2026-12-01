@@ -8,6 +8,7 @@ import SortedMap.Search.Instructions
 import SortedMap.Remove.Instructions
 import SortedMap.Insert.Table
 import Riscfree.Elf
+import Riscfree.Linked
 import RangeInsert.Bounded.InsertTable
 import RangeInsert.Bounded.DeleteTable
 
@@ -45,6 +46,11 @@ words of the table its proof decodes (see `proof/Riscfree/Elf.lean`):
   routine exactly `routineOffset` bytes ahead.
 * `uncompressed`: the file has no compressed instructions, as the QEMU harness
   requires.
+
+Before any check, every table imported here must hold only the 45 supported
+RV32IM instructions and the `unimp` trap marker (`Riscfree.checkSupported`,
+the same allowlist the starter's routine checks apply), so riscfree's own
+routines are held to the instruction boundary of `docs/supported-instructions.md`.
 
 Prefixing a check with `reject-` makes it a negative test: the check must fail,
 and with the message of a byte mismatch or of a set `EF_RISCV_RVC` flag, so a
@@ -173,7 +179,32 @@ def expectRejection (check path : String) : IO Unit := do
     throw (IO.userError s!"{path}: {check} failed for an unexpected reason: {message}")
   IO.println s!"{path}: rejected as expected ({message})"
 
+-- Every instruction table that these checks compare with linked bytes.
+open LeanRV32D LeanRV32D.Functions RV32IM in
+def tables : List (String × List (BitVec 32 × instruction)) :=
+  [ ("popcount128", Popcount.instructions), ("popcount128_swar", PopcountSwar.instructions)
+  , ("raw_vec_u32_insert", RawVec.instructions)
+  , ("raw_vec_pair_insert", RawVec.PairInsert.instructions)
+  , ("raw_vec_u32_remove", RawVec.U32Remove.instructions)
+  , ("raw_vec_pair_remove", RawVec.PairRemove.instructions)
+  , ("sorted_map_lower_bound", SortedMap.Search.lowerInstructions)
+  , ("sorted_map_upper_bound", SortedMap.Search.upperInstructions)
+  , ("sorted_map_insert", SortedMap.Insert.instructions)
+  , ("sorted_map_remove", SortedMap.Remove.instructions)
+  , (RangeInsert.Bounded.InsertTable.symbol, RangeInsert.Bounded.InsertTable.instructions)
+  , (RangeInsert.Bounded.DeleteTable.symbol, RangeInsert.Bounded.DeleteTable.instructions) ]
+
+-- Every table entry is a supported instruction or the trap marker.
+def checkTables : IO Unit := do
+  for (symbol, table) in tables do
+    for ((word, operation), index) in table.zipIdx do
+      match checkSupported symbol index word operation with
+      | .ok () => pure ()
+      | .error message => throw (IO.userError message)
+  IO.println s!"{tables.length} instruction tables hold only supported instructions"
+
 def linkedBytes (args : List String) : IO Unit := do
+  checkTables
   let rec run : List String → IO Unit
     | [] => pure ()
     | check :: path :: rest => do

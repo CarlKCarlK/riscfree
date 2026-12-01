@@ -34,6 +34,19 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          fetch-depth: 2
+      # Approvals are a person's decision; make every change to them visible.
+      - name: Flag approval changes
+        run: |
+          approvals=proof/Routines/approved-statements.txt
+          if ! git rev-parse -q --verify HEAD~1 > /dev/null; then
+            echo "no previous commit to compare"
+          elif git diff --quiet HEAD~1 HEAD -- "$approvals"; then
+            echo "no approval changes"
+          else
+            git diff HEAD~1 HEAD -- "$approvals"
+            echo "::warning title=Statement approval changed::$approvals changed in this commit; confirm that a person reviewed and approved it."
+          fi
       - name: Install tools
         run: |
           sudo apt-get update

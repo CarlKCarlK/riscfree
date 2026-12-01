@@ -9,9 +9,16 @@ routine's `Code.lean`. The disassembly appears only as comments.
 
 Nothing here is trusted. `decode_table` checks in Lean's kernel that Sail
 decodes every word to the AST written next to it, and `just prove` checks
-that the words are exactly the linked bytes. A word this script cannot
-decode is printed with `sorry` in place of its AST, which the source scan
-rejects, so it must be completed by hand.
+that the words are exactly the linked bytes.
+
+Only the 45 supported RV32IM instructions (docs/supported-instructions.md)
+and the `unimp` trap marker are drafted, with the classification of
+`Riscfree.RV32.classify`. Any other word stops the script with an error that
+names the word, its byte offset, its disassembly, and its excluded family: no
+table is printed, because no proof can cover such a routine.
+
+`--words <hex word>...` prints the AST of each word, or `unsupported: <family>`,
+for the agreement tests.
 """
 
 import subprocess
@@ -19,18 +26,39 @@ import sys
 from pathlib import Path
 
 
+class Unsupported(Exception):
+    """A word outside the supported instructions, with its excluded family."""
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--words"]:
+        for text in sys.argv[2:]:
+            try:
+                print(sail_ast(int(text, 16)))
+            except Unsupported as family:
+                print(f"unsupported: {family}")
+        return 0
     if len(sys.argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
     objdump, elf, symbol = sys.argv[1:]
     words = linked_words(Path(elf), symbol)
     comments = disassembly(objdump, elf, symbol)
-    print("def instructions : List (BitVec 32 × instruction) :=")
+    lines = []
     for index, word in enumerate(words):
-        prefix = "  [ " if index == 0 else "  , "
         comment = comments[index] if index < len(comments) else ""
-        print(f"{prefix}(0x{word:08x}, {sail_ast(word)})  -- {4 * index:3}: {comment}")
+        try:
+            ast = sail_ast(word)
+        except Unsupported as family:
+            print(f"{symbol}: instruction {index} (byte offset {4 * index}): word 0x{word:08x} "
+                  f"({comment or 'no disassembly'}) is {family}, which is not one of the 45 "
+                  "supported RV32IM instructions; see docs/supported-instructions.md",
+                  file=sys.stderr)
+            return 1
+        prefix = "  [ " if index == 0 else "  , "
+        lines.append(f"{prefix}(0x{word:08x}, {ast})  -- {4 * index:3}: {comment}")
+    print("def instructions : List (BitVec 32 × instruction) :=")
+    print("\n".join(lines))
     print("  ]")
     return 0
 
@@ -84,7 +112,16 @@ MUL = {0: (".Low", ".Signed", ".Signed"), 1: (".High", ".Signed", ".Signed"),
        2: (".High", ".Signed", ".Unsigned"), 3: (".High", ".Unsigned", ".Unsigned")}
 
 
+TRAP_WORD = 0xc0001073
+
+
 def sail_ast(word: int) -> str:
+    """The Sail AST of a supported word; raises `Unsupported` for any other word."""
+    if word == TRAP_WORD:
+        # Lean's runtime cannot construct the actual Sail CSRReg AST.
+        return f".ILLEGAL 0x{TRAP_WORD:x}"
+    if word & 3 != 3:
+        raise Unsupported("a compressed (16-bit) instruction")
     opcode, rd, funct3 = bits(word, 6, 0), bits(word, 11, 7), bits(word, 14, 12)
     rs1, rs2, funct7 = bits(word, 19, 15), bits(word, 24, 20), bits(word, 31, 25)
     if opcode == 0x13 and funct3 in ITYPE:
@@ -121,7 +158,33 @@ def sail_ast(word: int) -> str:
         return f".JALR ({literal(bits(word, 31, 20))}, {reg(rs1)}, {reg(rd)})"
     if opcode in (0x37, 0x17):
         return f".UTYPE ({literal(bits(word, 31, 12))}, {reg(rd)}, .{'LUI' if opcode == 0x37 else 'AUIPC'})"
-    return "sorry /- not decoded by lean_table.py; write the Sail AST by hand -/"
+    raise Unsupported(excluded(word))
+
+
+def excluded(word: int) -> str:
+    """The excluded family of an unsupported word, as `Riscfree.RV32.excluded` names it."""
+    opcode, funct3 = bits(word, 6, 0), bits(word, 14, 12)
+    if opcode == 0x2f:
+        return "an atomic or reservation instruction (A extension)"
+    if opcode in (0x07, 0x27):
+        return "a floating-point or vector load or store"
+    if opcode in (0x43, 0x47, 0x4b, 0x4f, 0x53):
+        return "a floating-point instruction"
+    if opcode == 0x57:
+        return "a vector instruction"
+    if opcode == 0x0f:
+        return "an instruction fence (fence.i)" if funct3 == 1 else "a memory fence"
+    if opcode == 0x73:
+        if funct3 == 0:
+            return {0: "a system call (ecall)", 1: "a breakpoint (ebreak)"}.get(
+                bits(word, 31, 20), "a privileged or system instruction")
+        return "a CSR instruction"
+    if opcode in (0x0b, 0x2b, 0x5b, 0x7b):
+        return "a custom instruction"
+    if opcode in (0x1b, 0x3b):
+        return "an RV64-only instruction"
+    return ("an instruction outside the supported RV32IM subset (another extension, or a "
+            "reserved or unknown encoding)")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,4 @@
-import Routines.Popcount128.Code
-import Riscfree.RV32.Fetch
+import Riscfree.RV32.FirstReturn
 
 /-!
 # Specification of `popcount128`
@@ -9,7 +8,7 @@ in the four 32-bit words that `words` points to, writes no memory, changes
 only caller-saved registers, and returns to its caller.
 
 This file is the statement a reviewer approves. The proof in
-`Routines/Popcount128.lean` must prove `Spec` exactly as written here.
+`Routines/Popcount128.lean` must prove `Spec` applied to its linked instruction table.
 `just prove` checks that the approved statement's digest in
 `proof/Routines/approved-statements.txt` still matches, so a proof cannot
 change or weaken it unnoticed.
@@ -28,15 +27,16 @@ pinned Sail model:
   and the host interface disabled, and `ra` holds a four-byte-aligned
   `returnAddress`.
 * `multiply`: `misa` has the M extension, which the routine's `mul` needs.
-* `scratch`: each register the routine overwrites (`t0` and `a1`–`a7`)
-  holds some value, as every register of a real hart does.
+* `registers`: every integer register slot is present, as on an RV32 hart.
 * `CodeImage`: the linked words lie at `base` in memory, word-aligned and
   fetchable.
+* `returnOutside`: the caller's return address is outside the routine image.
 
-The conclusion: after exactly 76 instructions (10 of setup, 16 for each
-word, and 2 to return), the hart is at `returnAddress` with the number of
-one bits of the 128-bit input in `a0`; memory is unchanged; and every
-register other than `PC`, `nextPC`, `t0`, and `a0`–`a7` keeps its value.
+The routine reaches the caller after a positive, finite number of instructions.
+Every retired instruction before then comes from the verified image and
+preserves its code bytes. At return, `a0` holds the bit count and memory is
+unchanged. Every modeled register outside the integer ABI's caller-saved
+registers, `PC`, and `nextPC` keeps its value.
 -/
 
 namespace Routines.Popcount128
@@ -63,34 +63,36 @@ def InputWords (machine : Machine) (input : BitVec 32) (memory : BitVec 32 → B
       machine.mem[address.toNat + 2]? = some byte2 ∧ machine.mem[address.toNat + 3]? = some byte3 ∧
       memory address = byte3 ++ byte2 ++ byte1 ++ byte0
 
--- The registers the routine overwrites besides `a0`: `t0` and `a1`–`a7`.
-def scratchRegisters : List Register :=
-  [.x5, .x11, .x12, .x13, .x14, .x15, .x16, .x17]
-
 -- A call of the routine at `base` with the four words at `input`.
-structure Premises (base returnAddress input : BitVec 32) (memory : BitVec 32 → BitVec 32)
-    (machine : Machine) : Prop where
+structure Premises (code : Code) (base returnAddress input : BitVec 32)
+    (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
   pc : machine.regs.get? Register.PC = some base
   nextPC : machine.regs.get? Register.nextPC = some base
   argument : machine.regs.get? Register.x10 = some input
   words : InputWords machine input memory
   mode : MachineMode machine returnAddress
   multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
-  scratch : ∀ register ∈ scratchRegisters, ∃ value, machine.regs.get? register = some value
-  image : CodeImage instructions base machine
+  registers : IntegerRegistersPresent machine
+  image : CodeImage code base machine
+  returnOutside : OutsideCode code base returnAddress
 
--- What the call guarantees.
-def Conclusion (returnAddress input : BitVec 32) (memory : BitVec 32 → BitVec 32)
-    (machine : Machine) : Prop :=
-  ∃ final, run 76 machine = some final ∧
-    final.regs.get? Register.PC = some returnAddress ∧
+-- The result and frame at the first return, with the count available for separate theorems.
+def ReturnsIn (code : Code) (base returnAddress input : BitVec 32)
+    (memory : BitVec 32 → BitVec 32) (machine : Machine) (count : Nat) : Prop :=
+  ∃ final, FirstReturn code base returnAddress count machine final ∧
     final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) ∧
     final.mem = machine.mem ∧
-    ∀ register ∉ Register.PC :: Register.nextPC :: Register.x10 :: scratchRegisters,
-      final.regs.get? register = machine.regs.get? register
+    ∀ register ∉ CallClobbered, final.regs.get? register = machine.regs.get? register
 
-def Spec : Prop :=
+def Spec (code : Code) : Prop :=
   ∀ (base returnAddress input : BitVec 32) (memory : BitVec 32 → BitVec 32) (machine : Machine),
-    Premises base returnAddress input memory machine → Conclusion returnAddress input memory machine
+    Premises code base returnAddress input memory machine →
+    ∃ count, ReturnsIn code base returnAddress input memory machine count
+
+-- Every bit pattern is realizable for the same fixed placement, for this image.
+def Coverage (code : Code) : Prop :=
+  ∃ base returnAddress input, ∀ bits : BitVec 128,
+    ∃ memory machine, Premises code base returnAddress input memory machine ∧
+      inputBits memory input = bits
 
 end Routines.Popcount128

@@ -57,7 +57,9 @@ prove:
     #!/usr/bin/env bash
     set -euo pipefail
     just audit-proofs
+    just --no-deps instruction-agreement
     just axiom-paths
+    just instruction-axiom-paths
     just build-linked
     just corrupt-linked
     { cat scripts/LinkedBytes.lean; printf '%s\n' '#eval linkedBytes [' \
@@ -94,6 +96,14 @@ prove:
         '"reject-uncompressed", "{{linked}}/negative/emulator-rvc.elf"' \
         ']'; } | lake env lean -DwarningAsError=true --stdin
 
+# Compare the drafter and Lean allowlist against the RV32IM decoder in LLVM.
+instruction-agreement: build-proofs
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sysroot=$(rustc --print sysroot)
+    host=$(rustc -vV | awk '/^host:/ { print $2 }')
+    python3 scripts/check_instruction_agreement.py "$sysroot/lib/rustlib/$host/bin/llvm-objdump"
+
 # Explain each axiom the verified routines' theorems reach, and fail unless the executed instructions reach only the expected ones.
 # One process imports every module once and runs each `--module` check with its own flags.
 axiom-paths:
@@ -115,6 +125,17 @@ axiom-paths:
         --module RangeInsert.Bounded.Unified Riscfree.RangeInsert.Bounded.Unified.Premises.run --root LeanRV32D.Functions.execute_JAL {{ axiom-path-flags }} \
         --module RangeInsert.Bounded.Theorem Riscfree.RangeInsert.Bounded.Unified.InsertionPremises.run --root LeanRV32D.Functions.execute_JAL {{ axiom-path-flags }}
 
+# Check the reachable axioms of the new step theorems and their Sail executors.
+instruction-axiom-paths:
+    lake env lean --run scripts/AxiomPaths.lean \
+        --module Riscfree.RV32.Instructions {{ prepend("Riscfree.RV32.Step.", "or ori sll srl sra srai slt slti blt bge mulh mulhsu mulhu div divu rem remu lb lbu lh lhu sb sh nop jalLink") }} \
+        --block LeanRV32D.Functions.execute \
+        {{ prepend("--root LeanRV32D.Functions.execute_", "RTYPE ITYPE SHIFTIOP BTYPE MUL DIV REM LOAD STORE JAL") }} \
+        {{ prepend("--allow ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions") }} \
+        --module Riscfree.RV32.Trap Riscfree.RV32.trapStops \
+        --block LeanRV32D.Functions.execute \
+        {{ prepend("--allow ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions") }}
+
 axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
     prepend("--root LeanRV32D.Functions.execute_", "LOAD STORE BTYPE ITYPE RTYPE SHIFTIOP JALR UTYPE") + " " + \
     prepend("--expect ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions")
@@ -125,7 +146,7 @@ empty-range-axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
 # The longest replays (about 210, 180, and 150 s with 16 jobs), which `kernel-check` starts first so that none of
 # them starts late and finishes last. The rest follow alphabetically, so every module still
 # replays exactly once; a module listed here that no longer exists fails its replay.
-slowest-replays := "Riscfree.RV32.DecoderNormalForm RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
+slowest-replays := "Riscfree.RV32.DecoderNormalForm InstructionTests.Supported RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
 
 # Build every firmware and QEMU ELF file that `prove` checks.
 [private]
@@ -178,7 +199,7 @@ export-starter-unproved dir symbol="popcount128":
     python3 scripts/export_starter.py "{{dir}}"
     cd "{{dir}}" || exit 1
     python3 infrastructure/scripts/reset_proof.py --force "{{symbol}}"
-    if grep -rqI "SailCorrect" proof routines; then
+    if grep -rqI "SailCorrect" proof; then
         echo "export-starter-unproved: a proof remains in {{dir}}" >&2
         exit 1
     fi
