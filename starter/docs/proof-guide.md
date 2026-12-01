@@ -15,12 +15,10 @@ fetches, decodes, and executes one instruction; `Riscfree.RV32.run n` takes
 `run n machine = some final` therefore states that `n` instructions run
 without a fault and describes `final`.
 
-Pico FV supplies one equivalence theorem per instruction, which gives its
-effect on the registers. The step lemmas in `proof/Riscfree/RV32/Steps.lean`,
-`Branch.lean`, `Compare.lean`, `Logic.lean`, `Memory.lean`, and `Store.lean`
-wrap those theorems. They cover `add`, `addi`, `and`, `andi`, `auipc`, `beq`,
-`bgeu`, `bltu`, `bne`, `jal`, `jalr`, `lui`, `lw`, `mul`, `mv`, `slli`,
-`sltiu`, `sltu`, `srli`, `sub`, `sw`, `xor`, `xori`, and `ret`.
+Import `Riscfree.RV32.Instructions` for the reusable step lemmas. They connect
+Sail execution to register, PC, and memory updates, using Pico FV equivalence
+theorems where their premises fit. See [Supported instructions](supported-instructions.md)
+for all 45 mnemonics, their step lemmas, and the execution assumptions.
 
 ## `Code.lean`: the table
 
@@ -53,6 +51,12 @@ bytes, so neither check trusts the drafting script or a disassembler. Sail
 decodes `mul`, `div`, and `rem` only when `misa.M` is set: add the premises
 `(misaRead : Sail.readReg Register.misa state = .ok misa state)` and
 `(multiply : _get_Misa_M misa = 1#1)`, and pass both to `decode_table`.
+
+If the table contains the `unimp` trap placeholder, import `Riscfree.RV32.Trap`,
+add `entry.1 ≠ trapWord →` before the decoding equality, and use
+`decode_table_without_traps`. Use `Platform.fetchAndDecodeOrdinary` and prove
+that each reached entry is ordinary. `trapStops` describes what happens if
+execution reaches the trap word.
 
 ## `Spec.lean`: the statement
 
@@ -201,8 +205,8 @@ registered symbols.
   `have ... : step ... = some (sync base machine (...))` instead.
 - A `MachineMode` machine has a `misa`, but not necessarily with M set; a
   routine that uses `mul` needs a statement premise for it.
-- An instruction with no step lemma needs one. Copy the pattern of `Step.add`
-  in `Steps.lean` with Pico FV's theorem for that instruction.
+- Use the step lemmas listed in [Supported instructions](supported-instructions.md).
+  Check the operand and platform premises before adding a new lemma.
 - Long tables need `set_option maxRecDepth` and `maxHeartbeats` on the
   decoding theorem; the decoding of 64 words takes about three minutes.
 - A routine that the test cases never call is removed by the linker, and

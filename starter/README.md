@@ -114,6 +114,7 @@ of the specification and stops for you to review and approve it with
   container.
 - [docs/container.md](docs/container.md): how the container image is built,
   and how to change it.
+- [Supported instructions](docs/supported-instructions.md) lists the RV32IM subset and its execution assumptions.
 - [AGENTS.md](AGENTS.md): instructions for coding agents.
 
 You work in `routines/` (Rust and tests) and `proof/Routines/` (Lean);

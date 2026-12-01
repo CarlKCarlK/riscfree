@@ -23,7 +23,7 @@ A wrong step theorem, a wrong expected value, or a word that Sail decodes
 differently fails to build.
 -/
 
-namespace Riscfree.RV32.Tests
+namespace InstructionTests
 
 open LeanRV32D LeanRV32D.Functions RV32IM
 open Riscfree.RV32 Riscfree.RV32.Witness
@@ -163,4 +163,4 @@ theorem readA0 (frame : Machine) (state : Regs) :
 
 end
 
-end Riscfree.RV32.Tests
+end InstructionTests

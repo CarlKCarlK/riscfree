@@ -5,7 +5,7 @@ Usage: python3 scripts/check_instruction_agreement.py <llvm-objdump>
 Run it from the project root after `lake build`. It checks
 
 1. that `lean_table.py --words` still prints, for every word of `encodings` in
-   `proof/Riscfree/RV32/Tests/Supported.lean`, the AST written there. That Lean
+   `proof/InstructionTests/Supported.lean`, the AST written there. That Lean
    module proves Sail decodes each word to that AST and that
    `Riscfree.RV32.classify` accepts it, so the drafter agrees with Sail and
    with the allowlist;
@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path.cwd()
 DRAFTER = ROOT / "starter/infrastructure/scripts/lean_table.py"
-TESTS = ROOT / "proof/Riscfree/RV32/Tests/Supported.lean"
+TESTS = ROOT / "proof/InstructionTests/Supported.lean"
 SUPPORTED = {
     "lui", "auipc", "jal", "jalr", "beq", "bne", "blt", "bge", "bltu", "bgeu",
     "lb", "lh", "lw", "lbu", "lhu", "sb", "sh", "sw",
@@ -165,13 +165,17 @@ def main() -> int:
     encodings = lean_table("encodings")
     for (word, expected), printed in zip(encodings, drafter([word for word, _ in encodings])):
         if printed != expected:
-            failures.append(f"drafter prints {printed} for 0x{word:08x}; Tests/Supported.lean has {expected}")
+            failures.append(f"drafter prints {printed} for 0x{word:08x}; InstructionTests/Supported.lean has {expected}")
     excluded = [word for word, _ in lean_table("excludedWords")]
     for word, printed in zip(excluded, drafter(excluded)):
         if not printed.startswith("unsupported:"):
             failures.append(f"drafter accepts excluded word 0x{word:08x} as {printed}")
     print(f"drafter: {len(encodings)} encodings agree with the Lean table; "
           f"{len(excluded)} excluded words rejected")
+
+    trap = drafter([TRAP_WORD])
+    if trap != [f".ILLEGAL 0x{TRAP_WORD:x}"]:
+        failures.append(f"drafter prints {trap} for the unimp trap word")
 
     words = generated_words(seed=45)
     drafted = [drafter_mnemonic(ast) for ast in drafter(words)]

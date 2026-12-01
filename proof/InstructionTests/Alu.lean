@@ -1,22 +1,22 @@
 import Riscfree.RV32.Compare
 import Riscfree.RV32.Logic
 import Riscfree.RV32.Shift
-import Riscfree.RV32.Tests.Harness
+import InstructionTests.Harness
 
 /-!
 # End-to-end tests for OR, ORI, the shifts, SLT, and SLTI
 
 Each test runs one instruction and `ret` through the whole Sail loop on a
-concrete witness machine (see `Riscfree.RV32.Tests.Harness`). The registers are
+concrete witness machine (see `InstructionTests.Harness`). The registers are
 `a0` (`rd`), `a1` (`rs1`), and `a2` (`rs2`). The cases cover the RISC-V corner
 cases: register shifts use only the low five bits of `rs2`, `sra`/`srai` fill
 with the sign bit while `srl` fills with zeros, and signed comparisons differ
 from unsigned ones when the sign bits differ.
 -/
 
-namespace Riscfree.RV32.Tests.Alu
+namespace InstructionTests.Alu
 
-open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness Riscfree.RV32.Tests
+open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness InstructionTests
 
 -- or a0, a1, a2
 def orEntry : BitVec 32 × instruction := (0x00c5e533, .RTYPE (reg 12, reg 11, reg 10, .OR))
@@ -480,4 +480,4 @@ theorem sltiNegativeZeroRuns : run 2 (machineOf sltiNegativeZeroEntry [] ({ a1 :
       ({ pc := returnTo - codeBase, a0 := 0, a1 := 0 } : Regs)) :=
   runOne (next := { pc := 4, a0 := 0, a1 := 0 }) sltiNegativeZeroDecodes (by decide) sltiNegativeZeroStep rfl
 
-end Riscfree.RV32.Tests.Alu
+end InstructionTests.Alu

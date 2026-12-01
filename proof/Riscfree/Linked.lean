@@ -37,10 +37,10 @@ from the word's bits), and its AST must have exactly that word's fields. Every
 other word, including atomic, floating-point, vector, compressed, fence, CSR,
 system, privileged, custom, and unknown encodings, is rejected with the word,
 its byte offset, and its excluded family. The one exception is the trap
-marker `unimp` with Sail's `ILLEGAL` AST, which Rust panic paths contain; a
-step that reaches it fails (`RV32.illegalStops`), so it is never executed by
-a run that a theorem shows succeeds, and control does not pass it. The check depends only on the
-linked bytes, not on the compiler's target settings. See
+marker `unimp`, recorded with an exact `ILLEGAL` placeholder. A step
+fetching the actual word fails (`RV32.trapStops`), so successful runs
+never reach it. The encoding check uses the linked bytes independently of
+the compiler's target settings. See
 `docs/supported-instructions.md`.
 -/
 
@@ -94,8 +94,7 @@ def hexWord (word : BitVec 32) : String :=
   let digits := Nat.toDigits 16 word.toNat
   "0x" ++ String.ofList (List.replicate (8 - digits.length) '0' ++ digits)
 
-/-- Fail unless the entry is one of the supported instructions, with exactly
-its word's fields. -/
+/-- Require a supported word and its exact AST, or the exact trap placeholder. -/
 def checkSupported (symbol : String) (index : Nat) (word : BitVec 32) (operation : instruction) :
     Except String Unit :=
   if RV32.isTrapEntry word operation then pure () else

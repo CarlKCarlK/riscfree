@@ -52,10 +52,10 @@ A new Rust function also needs test cases: a file under `routines/cases/`,
 declared and called in `routines/cases.rs`, following
 `routines/cases/popcount128.rs`.
 
-You may add general lemmas under `proof/Riscfree/` when a routine needs one,
-for example a step lemma for an instruction that no existing lemma covers.
-Follow the existing lemmas' pattern. Do not change the meaning of an existing
-definition.
+Import `Riscfree.RV32.Instructions` and reuse the step lemmas listed in
+[Supported instructions](docs/supported-instructions.md). You may add general
+lemmas under `proof/Riscfree/` when a routine needs one. Preserve the meaning
+of existing definitions.
 
 ## What you preserve
 

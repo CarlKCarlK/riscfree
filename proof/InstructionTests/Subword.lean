@@ -1,5 +1,5 @@
 import Riscfree.RV32.Subword
-import Riscfree.RV32.Tests.Harness
+import InstructionTests.Harness
 
 /-!
 # Byte and halfword load and store tests
@@ -12,10 +12,10 @@ stored byte or halfword lands at its address and that the other bytes of the
 word are unchanged.
 -/
 
-namespace Riscfree.RV32.Tests.Subword
+namespace InstructionTests.Subword
 
 open LeanRV32D LeanRV32D.Functions RV32IM
-open Riscfree.RV32 Riscfree.RV32.Witness Riscfree.RV32.Tests
+open Riscfree.RV32 Riscfree.RV32.Witness InstructionTests
 
 /-! ## The data word -/
 
@@ -538,4 +538,4 @@ example : âˆƒ final, run 2 (machineOf sh2Entry storeData shRegs) = some final âˆ
   rw [show replaceHalf 0x11223344 1 0xbeef = 0xBEEF3344 by decide] at word
   simpa using word
 
-end Riscfree.RV32.Tests.Subword
+end InstructionTests.Subword

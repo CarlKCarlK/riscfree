@@ -39,6 +39,12 @@ they are more specific.
 - Document any exceptions and their effect on the formal guarantees, as
   `docs/rawvec-assurance.md` does for the ESP32-C3 shims.
 
+## Instruction support
+
+Import `Riscfree.RV32.Instructions` and reuse its Sail step theorems.
+[Supported instructions](docs/supported-instructions.md) lists the 45 mnemonics,
+the linked-code checks, and the platform premises.
+
 ## Verification rules
 
 - **Legitimate states.** Cover all legitimate inputs and states.

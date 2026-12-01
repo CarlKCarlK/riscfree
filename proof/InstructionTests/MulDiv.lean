@@ -1,12 +1,12 @@
 import Riscfree.RV32.Multiply
 import Riscfree.RV32.Divide
-import Riscfree.RV32.Tests.Harness
+import InstructionTests.Harness
 
 /-!
 # Instruction tests for the M extension's high multiplies, divides, and remainders
 
 Each test runs one instruction `op a0, a1, a2` and then `ret` on a concrete
-machine (see `Riscfree.RV32.Tests.Harness`), and states the value written to
+machine (see `InstructionTests.Harness`), and states the value written to
 `a0` as a literal. The literals were computed outside Lean, directly from the
 RISC-V ISA manual's definitions (floor-shifted products, quotients rounded
 toward zero, and the manual's division-by-zero and overflow table), so the
@@ -17,9 +17,9 @@ truncation toward zero, division by zero for all four divide and remainder
 instructions, and the signed overflow `-2^31 / -1`.
 -/
 
-namespace Riscfree.RV32.Tests.MulDiv
+namespace InstructionTests.MulDiv
 
-open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness Riscfree.RV32.Tests
+open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness InstructionTests
 
 -- mulh a0, a1, a2
 def mulhEntry : BitVec 32 × instruction :=
@@ -525,4 +525,4 @@ theorem remuOverflowOperands : run 2 (machineOf remuEntry [] ({ a1 := 0x8000_000
   runOne (next := ({ pc := 4, a0 := 0x8000_0000, a1 := 0x8000_0000, a2 := 0xffff_ffff } : Regs))
     remuDecodes (by decide) remuOverflowOperandsStep rfl
 
-end Riscfree.RV32.Tests.MulDiv
+end InstructionTests.MulDiv

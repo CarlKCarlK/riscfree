@@ -118,6 +118,7 @@ TRAP_WORD = 0xc0001073
 def sail_ast(word: int) -> str:
     """The Sail AST of a supported word; raises `Unsupported` for any other word."""
     if word == TRAP_WORD:
+        # Lean's runtime cannot construct the actual Sail CSRReg AST.
         return f".ILLEGAL 0x{TRAP_WORD:x}"
     if word & 3 != 3:
         raise Unsupported("a compressed (16-bit) instruction")

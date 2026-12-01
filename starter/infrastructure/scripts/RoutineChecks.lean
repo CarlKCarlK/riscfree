@@ -235,10 +235,25 @@ def selfTests : IO Unit := do
     [(0x00028067, .JALR (0, RV32.reg 5, RV32.reg 0))]
   expectUnsupported "a branch out of the routine" "outside the routine"
     [(0x04050063, .BTYPE (64, RV32.reg 0, RV32.reg 10, .BEQ)), ret]
-  expectUnsupported "a system instruction" "outside the supported"
+  expectUnsupported "a system instruction" "system call (ecall)"
     [(0x00000073, .ECALL ()), ret]
+  expectUnsupported "an add word labeled sub" "different Sail AST"
+    [(add.1, .RTYPE (RV32.reg 10, RV32.reg 11, RV32.reg 10, .SUB)), ret]
+  -- Use deliberately untrusted ASTs to exercise the word-based boundary.
+  expectUnsupported "csrrw" "CSR" [(0x300110f3, add.2), ret]
+  expectUnsupported "fence" "memory fence" [(0x0ff0000f, add.2), ret]
+  expectUnsupported "amoadd.w" "atomic" [(0x003120af, add.2), ret]
+  expectUnsupported "fadd.s" "floating-point" [(0x003100d3, add.2), ret]
+  expectUnsupported "a compressed nop" "compressed" [(0x00000001, add.2), ret]
+  expectUnsupported "an indirect call through a5" "indirect jump"
+    [(0x000780e7, .JALR (0, RV32.reg 15, RV32.reg 1)), ret]
+  expectUnsupported "unimp labeled as an ordinary instruction" "one of the 45 supported"
+    [(RV32.trapWord, add.2), ret]
+  match transfers (synthetic [(RV32.trapWord, .ILLEGAL RV32.trapWord)]) with
+  | .ok [] => IO.println "self-test: the canonical unimp trap entry is accepted"
+  | _ => throw (IO.userError "self-test: the canonical unimp trap entry was not accepted")
   expectUnsupported "a branch into a call pair" "middle of a call pair"
-    [(0x00405463, .BTYPE (8, RV32.reg 0, RV32.reg 0, .BGE)),
+    [(0x00005463, .BTYPE (8, RV32.reg 0, RV32.reg 0, .BGE)),
      (0x00000317, .UTYPE (0, RV32.reg 6, .AUIPC)), (0x00030067, .JALR (0, RV32.reg 6, RV32.reg 0))]
   -- An `auipc t1; jr t1` tail call, as `opt-level = "z"` emits, resolves to
   -- one external target, which `verifyRoutine` requires to be a declared callee.

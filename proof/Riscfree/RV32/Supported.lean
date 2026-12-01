@@ -24,19 +24,18 @@ This module is the allowlist, stated on instruction *words*:
 * `excluded word` names the excluded family of an unsupported word, for
   diagnostics.
 
-One word outside the 45 is admitted as a *trap marker*, never as an executed
-instruction: `unimp` (`0xc0001073`, `csrrw x0, cycle, x0`), which LLVM emits
-for Rust panics and other unreachable paths. Sail decodes it to `ILLEGAL`, and
-`illegalStops` proves that a step that fetches it returns `none`. A theorem
-that concludes `run n machine = some final` therefore also proves that no
-trap is reached. No step theorem executes it.
+One word outside the 45 is admitted as a *trap marker*: `unimp` (`0xc0001073`,
+`csrrw x0, cycle, x0`), which LLVM emits for Rust panics and other unreachable
+paths. The table stores an `ILLEGAL` placeholder. `Trap.lean` proves that
+Sail decodes the actual word as a CSR write and that the instruction cannot
+retire, so no successful run can execute it.
 
-The linked-code check (`Riscfree.Linked.transfers`) requires `Supported` of
-every table entry, so the boundary depends only on the linked bytes: neither
+The linked-code check requires `Supported` or the exact trap entry for every
+table entry, so the boundary depends on the linked bytes: neither
 the compiler's target settings, nor inline assembly, nor a hand-written table
 can bring another instruction into a verified routine. The drafting script
 `lean_table.py` implements the same classification and stops at the first
-unsupported word. `Tests/Supported.lean` checks that `classify`, Sail's
+unsupported word. `proof/InstructionTests/Supported.lean` checks that `classify`, Sail's
 decoder, and the drafter agree on encodings of every supported instruction,
 and that representative words of every excluded family are rejected.
 -/
@@ -376,29 +375,14 @@ theorem Supported.ast {word : BitVec 32} {ast : instruction} (supported : Suppor
   obtain ⟨fields, classified, read⟩ := supported
   exact ⟨fields, classified, ofInstruction_sound read⟩
 
-/-- `unimp`, which Sail decodes as an illegal instruction. -/
+/-- The fixed word emitted by LLVM for `unimp`. -/
 def trapWord : BitVec 32 := 0xc0001073
 
-/-- A table entry for the trap marker: `unimp` with the AST Sail decodes it to. -/
+/-- The exact table placeholder for the `unimp` word. -/
 def isTrapEntry (word : BitVec 32) (ast : instruction) : Bool :=
   word == trapWord && match ast with
     | .ILLEGAL decoded => decoded == word
     | _ => false
-
-/-- An illegal instruction stops a run: `step` fails, so `run` returns `none`. -/
-theorem illegalStops (state : Machine) (word : BitVec 32)
-    (fetched : fetch () state = .ok (.F_Base word) state)
-    (decoded : ext_decode word state = .ok (.ILLEGAL word) state) :
-    step state = none := by
-  simp only [step, fetched, decoded]
-  simp only [execute_instruction, execute, execute_ILLEGAL]
-  split
-  · rename_i executed retiring
-    exfalso
-    revert retiring
-    simp only [bind, EStateM.bind, pure, EStateM.pure]
-    split <;> (try split) <;> simp
-  · rfl
 
 /-- The excluded family of an unsupported word, for diagnostics. -/
 def excluded (word : BitVec 32) : String :=

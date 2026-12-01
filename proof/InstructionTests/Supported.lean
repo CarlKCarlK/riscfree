@@ -1,4 +1,5 @@
-import Riscfree.RV32.Supported
+import Riscfree.RV32.Trap
+import InstructionTests.Harness
 
 /-!
 # Agreement and rejection tests for the supported instructions
@@ -15,8 +16,8 @@ theorems below check, in Lean's kernel, that
 * the encodings cover all 45 mnemonics (`encodingsCover`);
 * every word of `excludedWords`, directly constructed encodings from each
   excluded family, is rejected (`excludedRejected`);
-* the trap marker `unimp` decodes to `ILLEGAL`, which stops a run
-  (`trapDecodes`, with `illegalStops`).
+* fetching the trap word `unimp` on a witness machine stops the run
+  (`trapRuns`, with `trapStops`).
 
 `scripts/check_instruction_agreement.py` checks that the drafter still prints
 these ASTs, that it rejects `excludedWords`, and that `classify` agrees with
@@ -24,7 +25,7 @@ the drafter and with the LLVM disassembler on many generated words. The step
 theorems are exercised on concrete machines in the other `Tests` modules.
 -/
 
-namespace Riscfree.RV32.Tests.Supported
+namespace InstructionTests.Supported
 
 open LeanRV32D LeanRV32D.Functions RV32IM
 open Riscfree.RV32
@@ -134,11 +135,18 @@ theorem excludedRejected : ∀ word ∈ excludedWords, classify word = none := b
 theorem trapNotSupported : classify trapWord = none := by
   decide
 
-theorem trapDecodes (state : Machine)
-    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
-    (landingPad : get_xLPE .Machine state = .ok false state) :
-    ext_decode trapWord state = .ok (.ILLEGAL trapWord) state := by
-  show encdec_backwards _ _ = _
-  decode_word [privilege, landingPad]
+open InstructionTests Riscfree.RV32.Witness
 
-end Riscfree.RV32.Tests.Supported
+private def trapEntry : BitVec 32 × instruction := (trapWord, .ILLEGAL trapWord)
+private def initial : Regs := { a0 := 7 }
+
+theorem trapRuns : run 1 (machineOf trapEntry [] initial) = none := by
+  let common := platform (entry := trapEntry) (data := []) (initial := initial)
+  let entryState : Regs := { initial with pc := 0 }
+  have fetched := (common.code entryState ⟨0, by decide⟩ rfl).fetch
+    (syncReadPC entryState) (misaAt entryState) (by decide)
+  have stopped := trapStops _ fetched (common.privilegeAt entryState) (common.landingPadAt entryState)
+  rw [entrySync (entry := trapEntry) (data := []) (initial := initial)] at stopped
+  simp [run, stopped]
+
+end InstructionTests.Supported

@@ -1,5 +1,5 @@
 import Riscfree.RV32.PlatformBranches
-import Riscfree.RV32.Tests.Harness
+import InstructionTests.Harness
 
 /-!
 # End-to-end tests for the conditional branches
@@ -8,16 +8,16 @@ import Riscfree.RV32.Tests.Harness
 `bltu` and `bgeu` compare them unsigned. With `a1 = 0xffffffff` (-1) and
 `a2 = 1`, the signed and unsigned answers disagree.
 
-The `...Runs` tests use offset 4, so taken and not-taken both reach the `ret`
-at PC 4 and the whole two-instruction run goes through the platform wrappers.
-The `...Target` tests use offset 8 under an abstract frame, through the
+The `...Runs` tests reach the `ret` at PC 4 through the platform wrappers.
+The signed not-taken tests encode an offset of 2, which would fault if
+taken. The `...Target` tests use offset 8 under an abstract frame, through the
 platform-free step theorems with an explicit alignment premise, and show that
 a taken branch lands on PC 8 while a not-taken branch falls through to PC 4.
 -/
 
-namespace Riscfree.RV32.Tests.SignedBranch
+namespace InstructionTests.SignedBranch
 
-open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness Riscfree.RV32.Tests
+open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness InstructionTests
 
 -- blt a1, a2, +4 with a1 = -1, a2 = 1: taken (signed)
 def bltTakenEntry : BitVec 32 × instruction := (0x00c5c263, .BTYPE (4, reg 12, reg 11, .BLT))
@@ -35,8 +35,8 @@ theorem bltTakenRuns : run 2 (machineOf bltTakenEntry [] ({ a1 := 0xffff_ffff, a
       fetched decoded (syncRead _ (by decide)) (syncRead _ (by decide)) (by decide)
       (by advance [viewPc])) rfl
 
--- blt a1, a2, +4 with a1 = 1, a2 = -1: not taken
-def bltNotTakenEntry : BitVec 32 × instruction := (0x00c5c263, .BTYPE (4, reg 12, reg 11, .BLT))
+-- blt a1, a2, +2 with a1 = 1, a2 = -1: not taken
+def bltNotTakenEntry : BitVec 32 × instruction := (0x00c5c163, .BTYPE (2, reg 12, reg 11, .BLT))
 
 theorem bltNotTakenDecodes : Decodes bltNotTakenEntry := by
   intro state privilege landingPad _
@@ -67,8 +67,8 @@ theorem bgeTakenRuns : run 2 (machineOf bgeTakenEntry [] ({ a1 := 1, a2 := 0xfff
       fetched decoded (syncRead _ (by decide)) (syncRead _ (by decide)) (by decide)
       (by advance [viewPc])) rfl
 
--- bge a1, a2, +4 with a1 = -1, a2 = 1: not taken
-def bgeNotTakenEntry : BitVec 32 × instruction := (0x00c5d263, .BTYPE (4, reg 12, reg 11, .BGE))
+-- bge a1, a2, +2 with a1 = -1, a2 = 1: not taken
+def bgeNotTakenEntry : BitVec 32 × instruction := (0x00c5d163, .BTYPE (2, reg 12, reg 11, .BGE))
 
 theorem bgeNotTakenDecodes : Decodes bgeNotTakenEntry := by
   intro state privilege landingPad _
@@ -214,4 +214,4 @@ theorem bgeNotTakenTarget {frame : Machine} {misa : RegisterType Register.misa}
   Step.bge fetched decoded (syncRead _ (by decide)) (syncRead _ (by decide)) misaRead
     (fun _ => by decide) (by advance [viewPc])
 
-end Riscfree.RV32.Tests.SignedBranch
+end InstructionTests.SignedBranch

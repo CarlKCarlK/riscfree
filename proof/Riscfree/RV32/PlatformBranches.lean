@@ -29,15 +29,16 @@ theorem beq {state next : S} {word : BitVec 32} {left right : regidx} {offset : 
       .ok leftValue (sync base frame state))
     (rightRead : read_xreg (regidx_to_fin right) (sync base frame state) =
       .ok rightValue (sync base frame state))
-    (targetAligned : (RegisterView.pc state + offset.signExtend 32).toNat % 4 = 0)
+    (targetAligned : leftValue = rightValue →
+      (RegisterView.pc state + offset.signExtend 32).toNat % 4 = 0)
     (jumps : Jumps state next (if leftValue = rightValue then
       RegisterView.pc state + offset.signExtend 32 else RegisterView.pc state + 4#32)) :
     step (sync base frame state) = some (sync base frame next) := by
   obtain ⟨misa, misaRead⟩ := platform.misaAt state
   refine Step.beq fetched decoded leftRead rightRead misaRead ?_ jumps
-  intro
+  intro taken
   rw [BitVec.add_assoc]
-  exact platform.alignedOffset _ targetAligned
+  exact platform.alignedOffset _ (targetAligned taken)
 
 -- A branch whose taken target is four-byte aligned relative to the code base.
 theorem bltu {state next : S} {word : BitVec 32} {left right : regidx} {offset : BitVec 13}
@@ -87,15 +88,16 @@ theorem blt {state next : S} {word : BitVec 32} {left right : regidx} {offset : 
       .ok leftValue (sync base frame state))
     (rightRead : read_xreg (regidx_to_fin right) (sync base frame state) =
       .ok rightValue (sync base frame state))
-    (targetAligned : (RegisterView.pc state + offset.signExtend 32).toNat % 4 = 0)
+    (targetAligned : leftValue.toInt < rightValue.toInt →
+      (RegisterView.pc state + offset.signExtend 32).toNat % 4 = 0)
     (jumps : Jumps state next (if leftValue.toInt < rightValue.toInt then
       RegisterView.pc state + offset.signExtend 32 else RegisterView.pc state + 4#32)) :
     step (sync base frame state) = some (sync base frame next) := by
   obtain ⟨misa, misaRead⟩ := platform.misaAt state
   refine Step.blt fetched decoded leftRead rightRead misaRead ?_ jumps
-  intro
+  intro taken
   rw [BitVec.add_assoc]
-  exact platform.alignedOffset _ targetAligned
+  exact platform.alignedOffset _ (targetAligned taken)
 
 -- A signed branch whose taken target is four-byte aligned relative to the code base.
 theorem bge {state next : S} {word : BitVec 32} {left right : regidx} {offset : BitVec 13}
@@ -107,14 +109,15 @@ theorem bge {state next : S} {word : BitVec 32} {left right : regidx} {offset : 
       .ok leftValue (sync base frame state))
     (rightRead : read_xreg (regidx_to_fin right) (sync base frame state) =
       .ok rightValue (sync base frame state))
-    (targetAligned : (RegisterView.pc state + offset.signExtend 32).toNat % 4 = 0)
+    (targetAligned : rightValue.toInt ≤ leftValue.toInt →
+      (RegisterView.pc state + offset.signExtend 32).toNat % 4 = 0)
     (jumps : Jumps state next (if rightValue.toInt ≤ leftValue.toInt then
       RegisterView.pc state + offset.signExtend 32 else RegisterView.pc state + 4#32)) :
     step (sync base frame state) = some (sync base frame next) := by
   obtain ⟨misa, misaRead⟩ := platform.misaAt state
   refine Step.bge fetched decoded leftRead rightRead misaRead ?_ jumps
-  intro
+  intro taken
   rw [BitVec.add_assoc]
-  exact platform.alignedOffset _ targetAligned
+  exact platform.alignedOffset _ (targetAligned taken)
 
 end Riscfree.RV32.Platform

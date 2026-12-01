@@ -14,6 +14,7 @@ LICENSE-MIT
 lean-toolchain
 rust-toolchain.toml
 proof/Riscfree/**
+docs/supported-instructions.md
 verify.just -> infrastructure/verify.just
 build-support/rust_object.rs -> infrastructure/build-support/rust_object.rs
 emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml
