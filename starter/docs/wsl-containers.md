@@ -4,15 +4,16 @@ WSL Containers (`wslc`) run Linux containers on Windows without Docker
 Desktop. Microsoft made them generally available on September 29, 2026, as
 part of WSL ([announcement](https://blogs.windows.com/windowsdeveloper/2026/09/29/wsl-containers-now-generally-available/),
 [documentation](https://learn.microsoft.com/en-us/windows/wsl/wsl-container)).
-**Our support is experimental:** steps 1 and 2 have been tried; the rest
-follows Microsoft's documentation and Docker conventions but has not been
-tested with the starter yet. Please report what happens.
+**Our support is experimental:** these steps have been tested on one Windows
+desktop with WSL 3.0.5, with a locally built copy of the image. Please report
+what happens.
 
-Commands are marked by where they run:
+Your checkout lives in a WSL Containers volume, inside their own fast Linux
+storage, rather than in a folder of your WSL distribution (see
+[Why a volume](#why-a-volume)). You need nothing but WSL: Git and every tool
+run inside the container. Commands are marked by where they run:
 
 - **PowerShell**: a Windows PowerShell window.
-- **WSL Ubuntu**: your usual WSL distribution's terminal (Ubuntu is assumed
-  below; use your distribution's name if it differs).
 - **Container**: inside the starter's container.
 
 ## 1. Update WSL
@@ -38,13 +39,12 @@ wslc version
 
 It prints the WSL version (for example 3.0.5.0).
 
-## 2. Choose where images are stored, and how much memory they get
+## 2. Choose where WSL Containers store data, and how much memory they get
 
-WSL Containers keep downloaded images in their own storage, a virtual disk
-that is separate from your Git checkout: the image takes about 13 GB there,
-while the checkout (step 3) holds your files and an 8 GB copy of the compiled
-Lean libraries. Choose the image storage location before the first download:
-changing it later does not move images already downloaded.
+WSL Containers keep images and volumes (including your checkout, below) in
+their own storage, a virtual disk: about 13 GB for the image, plus about 8 GB
+for the compiled Lean libraries in your checkout. Choose its location before
+the first download: changing it later does not move what is already stored.
 
 PowerShell:
 
@@ -54,7 +54,7 @@ wslc settings
 
 This creates `%LOCALAPPDATA%\wslc\settings.yaml` and opens it; Windows may
 first ask which program to open it with (Notepad is fine). For example, to
-keep images on drive D and give containers 16 GB of memory:
+keep the data on drive D and give containers 16 GB of memory:
 
 ```yaml
 session:
@@ -81,71 +81,42 @@ On a fresh installation there is no session yet, so this reports
 `WSLC_E_SESSION_NOT_FOUND`; that is fine, and the settings apply when the
 first session starts.
 
-## 3. Get the starter
+## 3. Try a small container first
 
-WSL Ubuntu: clone the repository wherever you keep projects in WSL's file
-system. Below, `~/src` is just an example. (Git is usually installed already;
-check with `git --version`.)
-
-```bash
-mkdir -p ~/src && cd ~/src
-git clone https://github.com/CarlKCarlK/riscfree-starter.git
-cd riscfree-starter
-wslpath -w "$PWD"
-```
-
-The last command prints the clone's location as Windows sees it, for example
-`\\wsl.localhost\Ubuntu\home\you\src\riscfree-starter`; you need it in
-PowerShell next. Keeping the clone in WSL's file system rather than under
-`/mnt/c` makes the Linux tools much faster.
-
-## 4. Try a small container first
-
-Before downloading the starter's 4 GB image, check that containers run and can
-see your clone, with Ubuntu's small image (about 30 MB). PowerShell: first save
-the location that `wslpath -w` printed in a variable, then run one command:
+Before downloading the starter's 4 GB image, check that containers run, with
+Ubuntu's small image (about 30 MB). PowerShell:
 
 ```powershell
-$repo = "\\wsl.localhost\Ubuntu\home\you\src\riscfree-starter"   # paste your own
-wslc run --rm -v "${repo}:/workspace" ubuntu:24.04 ls /workspace
+wslc run --rm ubuntu:24.04 echo containers work
 ```
 
-It should list the clone's files (`README.md`, `justfile`, and so on). If the
-files appear and you are back at the PowerShell prompt, the test succeeded.
-You are not yet inside an interactive container. Continue to step 5.
+It prints `containers work` and returns to the PowerShell prompt.
 
-`$repo` lasts only until you close this PowerShell window. Optionally, if you
-expect to come back to the project, save the location for future windows as
-a user environment variable:
+## 4. Clone the starter into a volume
+
+PowerShell:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("RISCFREE_REPO", $repo, "User")
+wslc run --rm -v riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:dev git clone https://github.com/CarlKCarlK/riscfree-starter.git
 ```
 
-New PowerShell windows then have it as `$env:RISCFREE_REPO` (see "Resume"
-below).
-
-If the mount fails, Microsoft documents `--mount` rather than `-v`; try
-`--mount "type=bind,source=${repo},target=/workspace"` instead, and use
-whichever works in step 5. As a last resort, clone into a Windows folder (for
-example `C:\src\riscfree-starter`, with Git for Windows), set `$repo` to that
-folder, and mount it, which is slower.
+The first time, this downloads the image (about 4 GB). It creates the volume
+`riscfree-starter` and clones the repository into it, then returns to
+PowerShell. (To keep your work in your own GitHub repository, first make a
+copy with GitHub's **Use this template** button and clone that instead.)
 
 ## 5. Start an interactive riscfree container
 
-PowerShell, in the same window (so `$repo` is still set), with the mount that
-worked in step 4:
+PowerShell:
 
 ```powershell
-wslc run --rm -it -v "${repo}:/workspace" ghcr.io/carlkcarlk/riscfree-starter:dev
+wslc run --rm -it -v riscfree-starter:/workspace -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:dev
 ```
 
-The first time, this downloads the image (about 4 GB) and copies the compiled
-Lean libraries (about 8 GB) into the clone's `.lake` folder.
-
-This time the command does not return: you are inside the container, and the
-prompt changes to `(riscfree-starter) /workspace$`. `/workspace` is your
-clone: the container sees and changes the same files.
+The first time, the container copies the compiled Lean libraries (about 8 GB)
+into the checkout's `.lake` folder, which takes about a minute. This command
+does not return: you are inside the container when the prompt changes to
+`(riscfree-starter) /workspace/riscfree-starter$`.
 
 ## 6. Verify
 
@@ -155,52 +126,67 @@ Container:
 just verify
 ```
 
-It takes a few minutes. It succeeded if it ends without an `error:` line and
-returns to the prompt (`echo $?` then prints `0`); its last lines include
-`popcount128 PASS`.
+It takes a few minutes the first time and about a minute after that. It
+succeeded if it ends without an `error:` line and returns to the prompt
+(`echo $?` then prints `0`); its last lines include `popcount128 PASS`.
+
+## Working with your files
+
+- **Edit** them in the container (for example with a coding agent you run
+  there, see below), or with VS Code (see below).
+- **Git** works in the container as usual. To keep your changes outside the
+  volume, commit and push them (to your own copy of the repository), or copy
+  files out with `wslc cp`.
 
 ## Exit, resume, and update
 
 - **Exit** with `exit` (or Ctrl-D); you are back in PowerShell. Your files and
-  everything built stay in the clone.
-- **Resume** later in a new PowerShell window. If you saved
-  `RISCFREE_REPO` in step 4:
-
-  ```powershell
-  wslc run --rm -it -v "${env:RISCFREE_REPO}:/workspace" ghcr.io/carlkcarlk/riscfree-starter:dev
-  ```
-
-  Otherwise set `$repo` again (step 4) and run the step 5 command. Nothing is
-  copied again.
-- **Update** the checkout and the image together (untested), so that they
-  match (see [Keeping the checkout and image in step](updating.md)). WSL
-  Ubuntu, in the clone:
+  everything built stay in the volume.
+- **Resume** later by running the step 5 command again. Nothing is copied
+  again.
+- **Update** the checkout and the image together, so that they match (see
+  [Keeping the checkout and image in step](updating.md)). Container:
 
   ```bash
   git pull && rm -rf .lake
   ```
 
-  PowerShell:
+  Then `exit`, and in PowerShell:
 
   ```powershell
   wslc pull ghcr.io/carlkcarlk/riscfree-starter:dev
   ```
 
-  Then start the container as before; it copies the new compiled libraries.
-  `wslc image list` shows downloaded images, and `wslc image prune` removes
-  unused ones.
+  The next start copies the new compiled libraries. `wslc image list` shows
+  downloaded images, and `wslc image prune` removes unused ones.
+- **Start over** by removing the volume (this deletes your checkout and any
+  unpushed changes): `wslc volume rm riscfree-starter`.
 
 ## VS Code
 
 Untested. Microsoft says VS Code's Dev Containers can use `wslc` as their
 container engine: in VS Code's settings, set **Dev > Containers: Docker Path**
 to `wslc` (this may need the Dev Containers extension's pre-release version).
-Then open the clone and choose **Reopen in Container**; the starter's
-configuration uses no Dev Container features or Compose files, which WSL
-Containers do not support yet.
+Then run **Dev Containers: Clone Repository in Container Volume**, which keeps
+the checkout in a volume as above, and give it this repository's URL. The
+starter's configuration uses no Dev Container features or Compose files,
+which WSL Containers do not support yet.
 
 ## Coding agents
 
-The image contains no agent. Run yours in WSL Ubuntu on the same clone (it
-edits the same files), and run `just` commands in the container; or install
-it in the container's terminal from VS Code.
+The image contains no agent. Install yours in the container's terminal. With
+`--rm`, the container's home directory is discarded when you exit, so to keep
+an agent and its sign-in between sessions, add a second volume for your home
+directory to the step 5 command:
+`-v riscfree-starter-home:/home/ubuntu`.
+
+## Why a volume
+
+Mounting a folder from your WSL distribution into the container also works,
+but on the tested desktop it was impractical: every file lookup through the
+mount took about 2 ms (650 times slower than in a volume), so `just verify`
+took more than 15 minutes instead of about one; and the mount refused symbolic
+links, timestamps, and some file copies that Lean's libraries and Cargo need.
+If you want your checkout in a WSL folder, [Docker](docker.md) in WSL is
+expected to avoid this overhead, since its containers mount WSL folders
+directly, but that is untested so far.

@@ -25,13 +25,13 @@ coding agent.
 
 Pick one way to get the pinned Rust and Lean toolchains, QEMU, and the
 compiled Lean libraries. The first three use a prebuilt container image, so
-there is nothing to compile; your files stay in a normal Git checkout.
+there is nothing to compile; your files stay in an ordinary Git checkout.
 
 | Way | You need | Status |
 | --- | --- | --- |
 | [GitHub Codespaces](docs/codespaces.md) | a GitHub account and a browser | untested |
 | [Docker](docs/docker.md) | Docker, Git | tested on Linux (CI) |
-| [WSL Containers](docs/wsl-containers.md) | Windows with WSL 3, Git | experimental |
+| [WSL Containers](docs/wsl-containers.md) | Windows with WSL 3 | experimental (tested on one desktop) |
 | [Native installation](docs/native-install.md) | Linux (or WSL 2), about 30 minutes of building | tested on Ubuntu and WSL 2 |
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CarlKCarlK/riscfree-starter)
