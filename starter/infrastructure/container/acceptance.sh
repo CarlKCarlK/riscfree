@@ -47,7 +47,14 @@ expect_failure() {
 # 1. A fresh clone, then `just verify`.
 start=$(date +%s)
 git clone -q "$source" "$reader"
-run just verify
+verify_output="$work/verify-output.log"
+run just verify | tee "$verify_output"
+grep -q '^PASS QEMU tests$' "$verify_output"
+grep -q '^verify: PASS' "$verify_output"
+if grep -q ': rejected as expected$' "$verify_output"; then
+    echo "acceptance: default verification printed individual negative tests" >&2
+    exit 1
+fi
 verify_seconds=$(( $(date +%s) - start ))
 echo "| Fresh clone to \`just verify\` passing (image already pulled) | $verify_seconds s |" >> "$summary"
 

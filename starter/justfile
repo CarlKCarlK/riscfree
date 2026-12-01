@@ -121,59 +121,13 @@ reset-proof symbol:
 # the linked machine code. Fails unless every function in `src/lib.rs` has an
 # approved statement and a proof.
 [doc("Verify every routine; fails while any is unproved")]
-prove:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    logs="{{scratch}}/logs"
-    mkdir -p "$logs"
-    just fetch-proof-deps
-    python3 infrastructure/scripts/check_proof_sources.py
-    # Independent checks run at the same time, each into its own log; every log
-    # is printed afterwards, and any failure fails `prove`. The QEMU harness
-    # (Cargo) builds while Lean builds.
-    {{harness}} > "$logs/harness-paths" 2> "$logs/harness.log" &
-    harness_job=$!
-    just build-proofs
-    harness_status=0
-    wait "$harness_job" || harness_status=$?
-    # The axiom audit runs alongside the routine checks and axiom-path search.
-    just axiom-audit > "$logs/axiom-audit.log" 2>&1 &
-    audit_job=$!
-    routine_status=0
-    # Bash ignores `set -e` inside a command whose status is tested, so every
-    # step below is chained with `&&`; a stale argument file is removed first.
-    rm -f "{{scratch}}/axiom-path-arguments"
-    if (( harness_status == 0 )); then
-        {
-            mapfile -t paths < "$logs/harness-paths" &&
-            { printf 'import Routines\n'
-              cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean
-              printf '#eval RoutineChecks.run "%s" "%s" "%s"\n' "${paths[1]}" "${paths[0]}" "{{scratch}}"
-            } | lake env lean -DwarningAsError=true --stdin &&
-            mapfile -t arguments < "{{scratch}}/axiom-path-arguments" &&
-            lake env lean --run infrastructure/scripts/AxiomPaths.lean "${arguments[@]}"
-        } > "$logs/routine-checks.log" 2>&1 || routine_status=$?
-    else
-        echo "(skipped: the QEMU harness did not build)" > "$logs/routine-checks.log"
-        routine_status=$harness_status
-    fi
-    audit_status=0
-    wait "$audit_job" || audit_status=$?
-    failed=()
-    for check in harness:$harness_status axiom-audit:$audit_status routine-checks:$routine_status; do
-        name=${check%%:*}
-        echo "== $name"
-        cat "$logs/$name.log"
-        [[ ${check##*:} == 0 ]] || failed+=("$name")
-    done
-    if (( ${#failed[@]} )); then
-        echo "prove: failed: ${failed[*]} (logs in $logs)" >&2
-        exit 1
-    fi
-    echo "prove: every routine is verified."
+prove mode="verbose":
+    @bash infrastructure/scripts/verify_starter.sh prove {{quote(mode)}} {{quote(scratch)}}
 
-# Everything CI checks: `just prove`, then the test cases under QEMU.
-verify: prove emulate
+# Everything CI checks: the proof checks, then the test cases under QEMU.
+[doc("Verify proofs and run QEMU tests; add verbose for full diagnostics")]
+verify mode="quiet":
+    @bash infrastructure/scripts/verify_starter.sh verify {{quote(mode)}} {{quote(scratch)}}
 
 # The longest replays, which `kernel-check` starts first.
 slowest-replays := "Riscfree.RV32.DecoderNormalForm"

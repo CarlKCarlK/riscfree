@@ -76,8 +76,8 @@ container:
 just verify
 ```
 
-It takes about a minute. It succeeded if it ends without an `error:` line
-(`echo $?` then prints `0`); its last lines include `popcount128 PASS`.
+It takes about a minute. Look for `verify: PASS` and the log directory
+at the end. Use `just verify verbose` for the full terminal output.
 
 ### Later
 

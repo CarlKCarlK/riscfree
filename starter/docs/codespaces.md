@@ -34,9 +34,8 @@ no Git or Docker on your computer. Status: untested so far.
    just verify
    ```
 
-   It takes a few minutes. It succeeded if it ends without an `error:` line
-   and returns to the prompt (`echo $?` then prints `0`); its last lines
-   include `popcount128 PASS`.
+   It takes a few minutes. Look for `verify: PASS` and the log directory
+   at the end. Use `just verify verbose` for the full terminal output.
 
 ## Stop, resume, and clean up
 

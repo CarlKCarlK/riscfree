@@ -42,9 +42,11 @@ Every way ends the same: a terminal in which you run
 just verify
 ```
 
-It takes a few minutes, and succeeds when it finishes without an `error:`
-line (its exit status is 0); its last lines include `popcount128 PASS`. To
-update later, see [docs/updating.md](docs/updating.md).
+It takes a few minutes. Look for `verify: PASS` at the end. Each stage
+reports its result, and the final line gives the location of the full logs
+under `target/checks/logs/`. Run `just verify verbose` to see the full
+output in the terminal. See [docs/updating.md](docs/updating.md) to update
+later.
 
 If you already use Docker, this is all you need:
 
@@ -94,7 +96,8 @@ An implementation change can reuse the same approval.
 
 | Command | What it does |
 | --- | --- |
-| `just verify` | Everything: `just prove`, then the tests under QEMU |
+| `just verify` | Verify the proofs and run QEMU tests, with concise stage results |
+| `just verify verbose` | Run the same checks and print all diagnostics |
 | `just prove` | Verify every routine; fails while any is unproved |
 | `just test` | Run the tests natively with `cargo test` (tests are not a proof) |
 | `just emulate` | Run the same tests on the RISC-V code, under QEMU |
