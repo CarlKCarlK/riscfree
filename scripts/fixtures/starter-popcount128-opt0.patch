@@ -1,0 +1,3133 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 71be58c..79c2b5d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -19,7 +19,7 @@ path = "src/lib.rs"
+ # Optimize for size, as embedded code often does. Smaller code keeps loops
+ # as loops that Cargo's release default (`opt-level = 3`) may unroll, which
+ # makes shorter tables and proofs. Changing this changes the machine code.
+-opt-level = "s"
++opt-level = 0
+ codegen-units = 1
+ panic = "abort"
+ debug = false
+diff --git a/infrastructure/emulator/build.rs b/infrastructure/emulator/build.rs
+index a8a4942..9792176 100644
+--- a/infrastructure/emulator/build.rs
++++ b/infrastructure/emulator/build.rs
+@@ -1,6 +1,7 @@
+ use std::{
+     env,
+     path::{Path, PathBuf},
++    process::Command,
+ };
+
+ #[path = "../build-support/rust_object.rs"]
+@@ -33,5 +34,23 @@ fn main() {
+         &object,
+         &[],
+     );
++    // These compiler-generated helpers have proofs only for their internal
++    // calling contexts. Keep popcount128 as the sole exported entry point.
++    let sysroot = Command::new(env::var_os("RUSTC").expect("Cargo sets RUSTC"))
++        .args(["--print", "sysroot"])
++        .output()
++        .expect("query the pinned rustc sysroot");
++    assert!(sysroot.status.success(), "rustc --print sysroot failed");
++    let sysroot = String::from_utf8(sysroot.stdout).expect("UTF-8 sysroot");
++    let host = env::var("HOST").expect("Cargo sets HOST");
++    let status = Command::new(
++        Path::new(sysroot.trim()).join("lib/rustlib").join(host).join("bin/llvm-objcopy"),
++    )
++        .args(["--localize-symbol", "_RNvXsb_NtCsfdHVUBLYipf_4core5arrayRAmj4_NtNtNtNtB7_4iter6traits7collect12IntoIterator9into_iterCs6Y8RcmcRrf7_16riscfree_starter"])
++        .args(["--localize-symbol", "_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter"])
++        .arg(&object)
++        .status()
++        .expect("run pinned llvm-objcopy");
++    assert!(status.success(), "localize popcount128 helpers");
+     println!("cargo:rustc-link-arg={}", object.display());
+ }
+diff --git a/proof/Routines.lean b/proof/Routines.lean
+index 4825f27..a2f9d5d 100644
+--- a/proof/Routines.lean
++++ b/proof/Routines.lean
+@@ -1,5 +1,5 @@
+ import Riscfree.Linked
+-import Routines.Popcount128
++import Routines.Popcount128.Interprocedural.Coverage
+
+ /-!
+ # The registry of verified routines
+@@ -26,12 +26,15 @@ namespace Routines
+
+ open Riscfree
+
++open Routines.Popcount128.Interprocedural
++
+ def registry : List Routine :=
+-  [ { symbol := "popcount128"
+-      instructions := Popcount128.instructions
+-      correctness := ``Popcount128.popcount128SailCorrect
++  [ { symbol := MainCode.symbol
++      instructions := MainCode.instructions
++      helpers := [(IntoIterCode.symbol, IntoIterCode.helper), (NextCode.symbol, NextCode.helper)]
++      correctness := ``Coverage.sailSpec
+       statement := ``Popcount128.Spec
+-      nonvacuity := [``Popcount128.nonvacuous]
+-      stack := some ``Popcount128.popcount128Stack } ]
++      nonvacuity := [``Coverage.nonvacuous]
++      stack := some ``Root.sailCorrect } ]
+
+ end Routines
+diff --git a/proof/Routines/Popcount128/Interprocedural/ArithmeticIdentity.lean b/proof/Routines/Popcount128/Interprocedural/ArithmeticIdentity.lean
+new file mode 100644
+index 0000000..f08cbdc
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/ArithmeticIdentity.lean
+@@ -0,0 +1,200 @@
++import Riscfree.RV32.Instructions
++
++/-! The pure word-count identity shared with the release proof. -/
++
++namespace Routines.Popcount128.Interprocedural.ArithmeticIdentity
++
++abbrev Word := BitVec 32
++
++section Identity
++
++-- The arithmetic of one loop iteration with the masks the setup loads.
++def swar (word : Word) : Word :=
++  let pairs := word - ((word >>> (1 : Nat)) &&& 0x55555555#32)
++  let nibbles := ((pairs >>> (2 : Nat)) &&& 0x33333333#32) + (pairs &&& 0x33333333#32)
++  let bytes := (nibbles + (nibbles >>> (4 : Nat))) &&& 0x0f0f0f0f#32
++  (bytes * 0x01010101#32) >>> (24 : Nat)
++
++-- The eight nibbles of a word, most significant first.
++def join (x : Nat → BitVec 4) : Word :=
++  x 7 ++ x 6 ++ x 5 ++ x 4 ++ x 3 ++ x 2 ++ x 1 ++ x 0
++
++theorem appendNat (x : BitVec m) (y : BitVec n) : (x ++ y).toNat = x.toNat * 2 ^ n + y.toNat := by
++  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt y.isLt, Nat.shiftLeft_eq]
++
++theorem toNatJoin (x : Nat → BitVec 4) : (join x).toNat =
++    (x 0).toNat + 16 * (x 1).toNat + 256 * (x 2).toNat + 4096 * (x 3).toNat +
++    65536 * (x 4).toNat + 1048576 * (x 5).toNat + 16777216 * (x 6).toNat + 268435456 * (x 7).toNat := by
++  simp only [join, appendNat]
++  omega
++
++def nibble (word : Word) (index : Nat) : BitVec 4 := word.extractLsb' (4 * index) 4
++
++-- Each nibble's bound, for `omega`.
++theorem bounds (x : Nat → BitVec 4) : ∀ index, (x index).toNat < 16 := fun index => (x index).isLt
++
++theorem splitNibbles (word : Word) : word = join (nibble word) := by
++  apply BitVec.eq_of_toNat_eq
++  rw [toNatJoin]
++  have := word.isLt
++  simp [nibble, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
++  omega
++
++theorem andJoin (x y : Nat → BitVec 4) : join x &&& join y = join (fun index => x index &&& y index) := by
++  simp only [join]
++  rw [BitVec.and_append (w := 28) (v := 4), BitVec.and_append (w := 24) (v := 4),
++    BitVec.and_append (w := 20) (v := 4), BitVec.and_append (w := 16) (v := 4),
++    BitVec.and_append (w := 12) (v := 4), BitVec.and_append (w := 8) (v := 4),
++    BitVec.and_append (w := 4) (v := 4)]
++
++-- A masked right shift equals shifting the correspondingly shifted mask.
++theorem shiftMask (word mask : Word) (shift : Nat) :
++    (word >>> shift) &&& mask = (word &&& (mask <<< shift)) >>> shift := by
++  ext index bound
++  simp only [BitVec.getElem_and, BitVec.getElem_ushiftRight, BitVec.getLsbD_and,
++    BitVec.getLsbD_shiftLeft]
++  by_cases inside : shift + index < 32
++  · simp [BitVec.getLsbD_eq_getElem, inside, bound, show ¬ shift + index < shift by omega]
++  · simp [BitVec.getLsbD_of_ge _ _ (by omega : 32 ≤ shift + index)]
++
++theorem shiftJoin1 (x : Nat → BitVec 4) (even : ∀ index, (x index).toNat % 2 = 0) :
++    join x >>> 1 = join (fun index => x index >>> 1) := by
++  apply BitVec.eq_of_toNat_eq
++  simp only [BitVec.toNat_ushiftRight, toNatJoin, Nat.shiftRight_eq_div_pow]
++  have := bounds x 0; have := bounds x 1; have := bounds x 2; have := bounds x 3
++  have := bounds x 4; have := bounds x 5; have := bounds x 6; have := bounds x 7
++  have := even 0; have := even 1; have := even 2; have := even 3
++  have := even 4; have := even 5; have := even 6; have := even 7
++  omega
++
++theorem shiftJoin2 (x : Nat → BitVec 4) (even : ∀ index, (x index).toNat % 4 = 0) :
++    join x >>> 2 = join (fun index => x index >>> 2) := by
++  apply BitVec.eq_of_toNat_eq
++  simp only [BitVec.toNat_ushiftRight, toNatJoin, Nat.shiftRight_eq_div_pow]
++  have := bounds x 0; have := bounds x 1; have := bounds x 2; have := bounds x 3
++  have := bounds x 4; have := bounds x 5; have := bounds x 6; have := bounds x 7
++  have := even 0; have := even 1; have := even 2; have := even 3
++  have := even 4; have := even 5; have := even 6; have := even 7
++  omega
++
++theorem shiftJoin4 (x : Nat → BitVec 4) :
++    join x >>> 4 = join (fun index => if index < 7 then x (index + 1) else 0#4) := by
++  apply BitVec.eq_of_toNat_eq
++  simp only [BitVec.toNat_ushiftRight, toNatJoin, Nat.shiftRight_eq_div_pow]
++  have := bounds x 0; have := bounds x 1; have := bounds x 2; have := bounds x 3
++  have := bounds x 4; have := bounds x 5; have := bounds x 6; have := bounds x 7
++  simp
++  omega
++
++theorem addJoin (x y : Nat → BitVec 4) (fits : ∀ index, (x index).toNat + (y index).toNat < 16) :
++    join x + join y = join (fun index => x index + y index) := by
++  apply BitVec.eq_of_toNat_eq
++  simp only [BitVec.toNat_add, toNatJoin]
++  have := fits 0; have := fits 1; have := fits 2; have := fits 3
++  have := fits 4; have := fits 5; have := fits 6; have := fits 7
++  omega
++
++theorem subJoin (x y : Nat → BitVec 4) (fits : ∀ index, (y index).toNat ≤ (x index).toNat) :
++    join x - join y = join (fun index => x index - y index) := by
++  have each (index : Nat) : (x index - y index).toNat = (x index).toNat - (y index).toNat :=
++    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (fits index))
++  have whole : (join y).toNat ≤ (join x).toNat := by
++    rw [toNatJoin, toNatJoin]
++    have := fits 0; have := fits 1; have := fits 2; have := fits 3
++    have := fits 4; have := fits 5; have := fits 6; have := fits 7
++    omega
++  apply BitVec.eq_of_toNat_eq
++  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr whole), toNatJoin, toNatJoin, toNatJoin]
++  simp only [each]
++  have := fits 0; have := fits 1; have := fits 2; have := fits 3
++  have := fits 4; have := fits 5; have := fits 6; have := fits 7
++  omega
++
++-- The four-bit version of the first two SWAR steps.
++def pairs4 (value : BitVec 4) : BitVec 4 := value - ((value &&& 0xa#4) >>> 1)
++def halves4 (value : BitVec 4) : BitVec 4 := ((value &&& 0xc#4) >>> 2) + (value &&& 0x3#4)
++
++theorem evenHigh : ∀ value : BitVec 4, (value &&& 0xa#4).toNat % 2 = 0 := by decide
++theorem highBelow : ∀ value : BitVec 4, ((value &&& 0xa#4) >>> 1).toNat ≤ value.toNat := by decide
++theorem evenUpper : ∀ value : BitVec 4, (value &&& 0xc#4).toNat % 4 = 0 := by decide
++theorem halvesFit : ∀ value : BitVec 4,
++    ((value &&& 0xc#4) >>> 2).toNat + (value &&& 0x3#4).toNat < 16 := by decide
++theorem countBound : ∀ value : BitVec 4, (halves4 (pairs4 value)).toNat ≤ 4 := by decide
++theorem countCpop : ∀ value : BitVec 4, (halves4 (pairs4 value)).toNat = value.cpop.toNat := by decide
++theorem keepLow : ∀ value : BitVec 4, value &&& 0xf#4 = value := by decide
++
++theorem mask1 : 0x55555555#32 <<< 1 = join (fun _ => 0xa#4) := by
++  apply BitVec.eq_of_toNat_eq; simp [toNatJoin]
++theorem mask2 : 0x33333333#32 <<< 2 = join (fun _ => 0xc#4) := by
++  apply BitVec.eq_of_toNat_eq; simp [toNatJoin]
++theorem mask2Low : 0x33333333#32 = join (fun _ => 0x3#4) := by
++  apply BitVec.eq_of_toNat_eq; simp [toNatJoin]
++theorem mask4 : 0x0f0f0f0f#32 = join (fun index => if index % 2 = 0 then 0xf#4 else 0#4) := by
++  apply BitVec.eq_of_toNat_eq; simp [toNatJoin]
++
++theorem pairsJoin (x : Nat → BitVec 4) :
++    join x - ((join x >>> 1) &&& 0x55555555#32) = join (fun index => pairs4 (x index)) := by
++  rw [shiftMask, mask1, andJoin, shiftJoin1 _ (fun index => evenHigh (x index)),
++    subJoin _ _ (fun index => highBelow (x index))]
++  rfl
++
++theorem countJoin (x : Nat → BitVec 4) :
++    ((join x >>> 2) &&& 0x33333333#32) + (join x &&& 0x33333333#32) =
++      join (fun index => halves4 (x index)) := by
++  rw [shiftMask, mask2, andJoin, shiftJoin2 _ (fun index => evenUpper (x index)), mask2Low,
++    andJoin, addJoin _ _ (fun index => halvesFit (x index))]
++  rfl
++
++-- Multiplying by 0x01010101 accumulates the byte counts into the top byte.
++theorem byteSum (c0 c1 c2 c3 c4 c5 c6 c7 : Nat)
++    (b0 : c0 ≤ 4) (b1 : c1 ≤ 4) (b2 : c2 ≤ 4) (b3 : c3 ≤ 4)
++    (b4 : c4 ≤ 4) (b5 : c5 ≤ 4) (b6 : c6 ≤ 4) (b7 : c7 ≤ 4) :
++    (c0 + c1 + 256 * (c2 + c3) + 65536 * (c4 + c5) + 16777216 * (c6 + c7)) * 16843009 %
++        4294967296 / 16777216 = c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7 := by
++  have expand : (c0 + c1 + 256 * (c2 + c3) + 65536 * (c4 + c5) + 16777216 * (c6 + c7)) * 16843009 =
++      ((c0 + c1) + 256 * (c0 + c1 + c2 + c3) + 65536 * (c0 + c1 + c2 + c3 + c4 + c5) +
++        16777216 * (c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7)) +
++      4294967296 * ((c2 + c3) + 257 * (c4 + c5) + 65793 * (c6 + c7)) := by
++    omega
++  rw [expand, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt (by omega)]
++  omega
++
++theorem topByte (value : Word) :
++    ((value * 0x01010101#32) >>> 24).toNat = value.toNat * 16843009 % 4294967296 / 16777216 := by
++  rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, Nat.shiftRight_eq_div_pow]
++  rfl
++
++theorem reduceJoin (n : Nat → BitVec 4) (bound : ∀ index, (n index).toNat ≤ 4) :
++    ((((join n + (join n >>> 4)) &&& 0x0f0f0f0f#32) * 0x01010101#32) >>> 24).toNat =
++      (n 0).toNat + (n 1).toNat + (n 2).toNat + (n 3).toNat +
++        (n 4).toNat + (n 5).toNat + (n 6).toNat + (n 7).toNat := by
++  rw [shiftJoin4, addJoin, mask4, andJoin]
++  · rw [topByte, toNatJoin]
++    simp [keepLow, BitVec.toNat_add]
++    have := bound 0; have := bound 1; have := bound 2; have := bound 3
++    have := bound 4; have := bound 5; have := bound 6; have := bound 7
++    rw [Nat.mod_eq_of_lt (show (n 0).toNat + (n 1).toNat < 16 by omega),
++      Nat.mod_eq_of_lt (show (n 2).toNat + (n 3).toNat < 16 by omega),
++      Nat.mod_eq_of_lt (show (n 4).toNat + (n 5).toNat < 16 by omega),
++      Nat.mod_eq_of_lt (show (n 6).toNat + (n 7).toNat < 16 by omega)]
++    exact byteSum _ _ _ _ _ _ _ _ (bound 0) (bound 1) (bound 2) (bound 3)
++      (bound 4) (bound 5) (bound 6) (bound 7)
++  · intro index
++    have := bound index
++    split
++    · have := bound (index + 1)
++      omega
++    · simp
++      omega
++
++theorem swarCpop (word : Word) : (swar word).toNat = word.cpop.toNat := by
++  rw [splitNibbles word]
++  simp only [swar, pairsJoin, countJoin]
++  rw [reduceJoin (fun index => halves4 (pairs4 (nibble word index))) (fun index => countBound _)]
++  simp only [countCpop, join, BitVec.toNat_cpop_append]
++  omega
++
++end Identity
++
++
++end Routines.Popcount128.Interprocedural.ArithmeticIdentity
+diff --git a/proof/Routines/Popcount128/Interprocedural/Coverage.lean b/proof/Routines/Popcount128/Interprocedural/Coverage.lean
+new file mode 100644
+index 0000000..ff6e637
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/Coverage.lean
+@@ -0,0 +1,254 @@
++import Routines.Popcount128.Interprocedural.Root
++import Routines.Popcount128.Nonvacuity
++
++/-! Every 128-bit input is covered: for each, a concrete machine holds the
++three linked images at their exact addresses and satisfies the experimental
++premises. Correctness is then applied to these witnesses. -/
++
++namespace Routines.Popcount128.Interprocedural.Coverage
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Witness
++open MainCode
++
++def inputBase : Word := 0x3000
++def stackTop : Word := 0x5000
++def witnessBase : Word := 0x80001c90
++
++def stack : StackRange := StackRange.below stackTop 48
++
++def imageData (target : LinkedImage) : List (Nat × Word) :=
++  (List.range target.code.length).map fun index =>
++    (target.base.toNat + index * 4, (target.code[index]?.map Prod.fst).getD 0)
++
++def codeData : List (Nat × Word) := (MainCode.program.images witnessBase).flatMap imageData
++
++def inputData (w0 w1 w2 w3 : Word) : List (Nat × Word) :=
++  [(0x3000, w0), (0x3004, w1), (0x3008, w2), (0x300c, w3)]
++
++def data (w0 w1 w2 w3 : Word) : List (Nat × Word) := inputData w0 w1 w2 w3 ++ codeData
++
++def base (w0 w1 w2 w3 : Word) : Machine :=
++  machine [] (data w0 w1 w2 w3) Nonvacuity.arguments
++
++/-- The baseline witness with PC and nextPC at the caller's linked entry. -/
++def witness (w0 w1 w2 w3 : Word) : Machine :=
++  { base w0 w1 w2 w3 with
++    regs := ((base w0 w1 w2 w3).regs.insert Register.PC witnessBase).insert Register.nextPC witnessBase }
++
++theorem keep (w0 w1 w2 w3 : Word) {key : Register} (notPC : key ≠ .PC) (notNext : key ≠ .nextPC) :
++    (witness w0 w1 w2 w3).regs.get? key = (base w0 w1 w2 w3).regs.get? key := by
++  simp [witness, Std.ExtDHashMap.get?_insert, Ne.symm notPC, Ne.symm notNext]
++
++theorem keepRead (w0 w1 w2 w3 : Word) {key : Register} (notPC : key ≠ .PC) (notNext : key ≠ .nextPC)
++    {value : RegisterType key} (read : Sail.readReg key (base w0 w1 w2 w3) = .ok value (base w0 w1 w2 w3)) :
++    Sail.readReg key (witness w0 w1 w2 w3) = .ok value (witness w0 w1 w2 w3) :=
++  readReg_succ.mpr ((keep w0 w1 w2 w3 notPC notNext).trans (readReg_succ.mp read))
++
++theorem witnessMem (w0 w1 w2 w3 : Word) : (witness w0 w1 w2 w3).mem = (base w0 w1 w2 w3).mem := by
++  simp only [witness]
++
++theorem regionsRead (w0 w1 w2 w3 : Word) :
++    Sail.readReg Register.pma_regions (witness w0 w1 w2 w3) = .ok [wholeSpaceRegion] (witness w0 w1 w2 w3) :=
++  keepRead w0 w1 w2 w3 (by decide) (by decide)
++    (systemRead [] _ Nonvacuity.argumentsValid (by decide) (by simp [system]))
++
++theorem findUnique : ∀ (entries : List (Nat × Word)), (entries.map fun entry => entry.1 / 4).Nodup →
++    ∀ address value, (address, value) ∈ entries →
++      entries.find? (fun entry => entry.1 / 4 = address / 4) = some (address, value)
++  | [], _, _, _, member => absurd member List.not_mem_nil
++  | first :: rest, nodup, address, value, member => by
++    simp only [List.map_cons, List.nodup_cons] at nodup
++    rcases List.mem_cons.mp member with same | later
++    · subst same
++      simp
++    · have different : ¬ first.1 / 4 = address / 4 := fun same =>
++        nodup.1 (same ▸ List.mem_map.mpr ⟨(address, value), later, rfl⟩)
++      rw [List.find?_cons, decide_eq_false different]
++      exact findUnique rest nodup.2 address value later
++
++theorem indicesDistinct (w0 w1 w2 w3 : Word) :
++    ((data w0 w1 w2 w3).map fun entry => entry.1 / 4).Nodup := by
++  have same : (data w0 w1 w2 w3).map (fun entry => entry.1 / 4) =
++      (data 0 0 0 0).map (fun entry => entry.1 / 4) := by
++    simp [data, inputData]
++  rw [same]
++  decide +kernel
++
++theorem dataFind (w0 w1 w2 w3 : Word) {address : Nat} {value : Word}
++    (member : (address, value) ∈ data w0 w1 w2 w3) :
++    (data w0 w1 w2 w3).find? (fun entry => entry.1 / 4 = address / 4) = some (address, value) :=
++  findUnique _ (indicesDistinct w0 w1 w2 w3) address value member
++
++theorem bounds : ∀ target ∈ (MainCode.program.images witnessBase),
++    0x80000000 ≤ target.base.toNat ∧ target.base.toNat + 4 * target.code.length ≤ 0x80002000 ∧
++      target.base.toNat % 4 = 0 := by
++  decide +kernel
++
++theorem loaded (w0 w1 w2 w3 : Word) (target : LinkedImage) (member : target ∈ (MainCode.program.images witnessBase)) :
++    target.loaded (witness w0 w1 w2 w3) := by
++  obtain ⟨low, high, aligned⟩ := bounds target member
++  refine ⟨by omega, aligned, ⟨[wholeSpaceRegion], regionsRead w0 w1 w2 w3, fun index bound => ?_⟩, ?_⟩
++  · have address : (target.base + BitVec.ofNat 32 (index * 4)).toNat = target.base.toNat + index * 4 := by
++      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : index * 4 < 2 ^ 32)]
++      exact Nat.mod_eq_of_lt (by omega)
++    refine ⟨wholeSpaceExecutable _ (by omega), wholeSpaceExecutable _ ?_⟩
++    rw [BitVec.toNat_add, address]
++    simp
++    omega
++  · intro index bound
++    have entry : (target.base.toNat + index * 4, target.code[index].1) ∈ data w0 w1 w2 w3 := by
++      refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨target, member, ?_⟩)
++      refine List.mem_map.mpr ⟨index, List.mem_range.mpr bound, ?_⟩
++      simp [List.getElem?_eq_getElem bound]
++    have codeBaseNat : codeBase.toNat = 0x1000 := rfl
++    rw [witnessMem]
++    unfold base
++    exact dataWord (arguments := Nonvacuity.arguments) [] (data w0 w1 w2 w3)
++      (target.base.toNat + index * 4) target.code[index].1 (by omega)
++      (Or.inr (by simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]; omega)) (dataFind w0 w1 w2 w3 entry)
++
++def memoryOf (w0 w1 w2 w3 : Word) : Word → Word := Nonvacuity.memoryOf w0 w1 w2 w3
++
++theorem inputWords (w0 w1 w2 w3 : Word) :
++    InputWords (witness w0 w1 w2 w3) inputBase (memoryOf w0 w1 w2 w3) := by
++  have codeBaseNat : codeBase.toNat = 0x1000 := rfl
++  have word (address value : Word) (aligned : address.toNat % 4 = 0) (small : address.toNat + 4 ≤ 0x80000000)
++      (above : 0x1000 ≤ address.toNat)
++      (member : (address.toNat, value) ∈ data w0 w1 w2 w3) (named : memoryOf w0 w1 w2 w3 address = value) :
++      ∃ regions region byte0 byte1 byte2 byte3,
++        Sail.readReg Register.pma_regions (witness w0 w1 w2 w3) = .ok regions (witness w0 w1 w2 w3) ∧
++        matching_pma regions (.Physaddr (address.setWidth 34)) 4 = some region ∧
++        region.attributes.readable = true ∧ address.toNat % 4 = 0 ∧
++        (witness w0 w1 w2 w3).mem[address.toNat]? = some byte0 ∧
++        (witness w0 w1 w2 w3).mem[address.toNat + 1]? = some byte1 ∧
++        (witness w0 w1 w2 w3).mem[address.toNat + 2]? = some byte2 ∧
++        (witness w0 w1 w2 w3).mem[address.toNat + 3]? = some byte3 ∧
++        memoryOf w0 w1 w2 w3 address = byte3 ++ byte2 ++ byte1 ++ byte0 := by
++    obtain ⟨regions, region, b0, b1, b2, b3, _, matched, readable, aligned', s0, s1, s2, s3, value'⟩ :=
++      ramWord (arguments := Nonvacuity.arguments) [] (data w0 w1 w2 w3) Nonvacuity.argumentsValid address value
++        aligned (by omega) (Or.inr (by simp only [List.length_nil, Nat.mul_zero, Nat.add_zero]; omega))
++        (dataFind w0 w1 w2 w3 member)
++    have regionsBase : Sail.readReg Register.pma_regions (base w0 w1 w2 w3) =
++        .ok [wholeSpaceRegion] (base w0 w1 w2 w3) :=
++      systemRead [] _ Nonvacuity.argumentsValid (by decide) (by simp [system])
++    rw [witnessMem]
++    unfold base
++    exact ⟨[wholeSpaceRegion], wholeSpaceRegion, b0, b1, b2, b3, regionsRead w0 w1 w2 w3,
++      wholeSpaceMatches address 4 (by decide) (by omega), rfl, aligned', s0, s1, s2, s3, named.trans value'⟩
++  intro address member
++  simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
++  rcases member with rfl | rfl | rfl | rfl
++  · exact word inputBase w0 (by decide) (by decide) (by decide) (by simp [data, inputData, inputBase])
++      (by simp [memoryOf, Nonvacuity.memoryOf, inputBase, Nonvacuity.inputBase])
++  · exact word (inputBase + 4) w1 (by decide) (by decide) (by decide) (by simp [data, inputData, inputBase])
++      (by simp [memoryOf, Nonvacuity.memoryOf, inputBase, Nonvacuity.inputBase])
++  · exact word (inputBase + 8) w2 (by decide) (by decide) (by decide) (by simp [data, inputData, inputBase])
++      (by simp [memoryOf, Nonvacuity.memoryOf, inputBase, Nonvacuity.inputBase])
++  · exact word (inputBase + 12) w3 (by decide) (by decide) (by decide) (by simp [data, inputData, inputBase])
++      (by simp [memoryOf, Nonvacuity.memoryOf, inputBase, Nonvacuity.inputBase])
++
++set_option maxHeartbeats 4000000 in
++theorem satisfiable (w0 w1 w2 w3 : Word) :
++    Premises MainCode.program witnessBase returnTo inputBase stackTop 48 (memoryOf w0 w1 w2 w3) (witness w0 w1 w2 w3) where
++  entry := {
++  pc := by simp [witness, Std.ExtDHashMap.get?_insert]
++  nextPC := by simp [witness]
++  mode := by
++    have baseMode := Witness.mode (code := []) (data := data w0 w1 w2 w3) Nonvacuity.argumentsValid
++    exact {
++      toMachineState := baseMode.toMachineState.transfer fun key _ notPC notNext =>
++        keep w0 w1 w2 w3 notPC notNext
++      returnLow := baseMode.returnLow
++      returnNext := baseMode.returnNext
++      ra := keepRead w0 w1 w2 w3 (by decide) (by decide) baseMode.ra }
++  registers := by
++    intro index nonzero
++    obtain ⟨value, stored⟩ := Nonvacuity.registersStored 0 0 0 0 index nonzero
++    exact ⟨value, (keep w0 w1 w2 w3 (regOfFinNePC index) reg_of_fin_neq_nextPC).trans stored⟩
++  loaded := loaded w0 w1 w2 w3
++  disjoint := by
++    unfold Program.Disjoint
++    decide +kernel
++  resumeOutside := by
++    rintro ⟨target, member, low, _⟩
++    have first := (bounds target member).1
++    have resume : returnTo.toNat = 0x2000 := rfl
++    omega
++  sp := (keep w0 w1 w2 w3 (by decide) (by decide)).trans
++    (argumentRead (Nonvacuity.arguments.take 1) (Nonvacuity.arguments.drop 2) ⟨.x2, Nonvacuity.stackTop⟩
++      (by simp [Nonvacuity.arguments]) _ _)
++  stackFits := by decide
++  stackAligned := by decide
++  stackAccessible := by
++    intro address width span _ inside
++    have small : width ≤ 4 := by simp at span; omega
++    refine ⟨[wholeSpaceRegion], wholeSpaceRegion, regionsRead w0 w1 w2 w3,
++      wholeSpaceMatches address width small ?_, rfl, rfl⟩
++    change stack.contains address.toNat width at inside
++    have high : stack.high = 0x5000 := rfl
++    unfold StackRange.contains at inside
++    omega
++  textOutsideStack := by
++    intro address text inside
++    obtain ⟨target, member, low, _⟩ := text
++    have := (bounds target member).1
++    change stack.contains address 1 at inside
++    have high : stack.high = 0x5000 := rfl
++    unfold StackRange.contains at inside
++    omega }
++  multiply := ⟨misaValue, keepRead w0 w1 w2 w3 (by decide) (by decide)
++    (systemRead [] _ Nonvacuity.argumentsValid (by decide) (by simp [system, Std.ExtDHashMap.get?_insert])),
++    by decide⟩
++  argument := (keep w0 w1 w2 w3 (by decide) (by decide)).trans
++    (argumentRead [] (Nonvacuity.arguments.drop 1) ⟨Register.x10, Nonvacuity.inputBase⟩
++      (by simp [Nonvacuity.arguments]) _ _)
++  nonnull := by decide
++  endRepresentable := by decide
++  words := inputWords w0 w1 w2 w3
++  inputOutsideStack := by
++    intro address member offset smallOffset inside
++    simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
++    have below : address.toNat ≤ 0x300c := by
++      rcases member with rfl | rfl | rfl | rfl <;> decide
++    change stack.contains (address.toNat + offset) 1 at inside
++    have low : stack.low = 0x5000 - 48 := rfl
++    unfold StackRange.contains at inside
++    omega
++
++theorem witnessFor (bits : BitVec 128) : ∃ memory machine,
++    Premises MainCode.program witnessBase returnTo inputBase stackTop 48 memory machine ∧
++    inputBits memory inputBase = bits := by
++  let word0 := bits.extractLsb' 0 32
++  let word1 := bits.extractLsb' 32 32
++  let word2 := bits.extractLsb' 64 32
++  let word3 := bits.extractLsb' 96 32
++  refine ⟨_, _, satisfiable word0 word1 word2 word3, ?_⟩
++  have address1 : inputBase + 4 ≠ inputBase := by decide
++  have address2 : inputBase + 8 ≠ inputBase ∧ inputBase + 8 ≠ inputBase + 4 := by decide
++  have address3 : inputBase + 12 ≠ inputBase ∧ inputBase + 12 ≠ inputBase + 4 ∧
++      inputBase + 12 ≠ inputBase + 8 := by decide
++  simp only [inputBits, memoryOf, Nonvacuity.memoryOf, show Nonvacuity.inputBase = inputBase from rfl,
++    address1, address2.1, address2.2, address3.1, address3.2.1, address3.2.2, ↓reduceIte,
++    word0, word1, word2, word3]
++  rw [BitVec.extractLsb'_append_extractLsb'_eq_extractLsb' (by decide : 96 = 64 + 32),
++    BitVec.extractLsb'_append_extractLsb'_eq_extractLsb' (by decide : 64 = 32 + 32),
++    BitVec.extractLsb'_append_extractLsb'_eq_extractLsb' (by decide : 32 = 0 + 32)]
++  simp
++
++theorem coversEveryInput : Popcount128.Coverage MainCode.program 48 :=
++  ⟨witnessBase, returnTo, inputBase, stackTop, witnessFor⟩
++
++theorem sailSpec : Spec MainCode.program :=
++  ⟨by decide, 48, by decide, Root.sailCorrect, coversEveryInput⟩
++
++/-- Apply both registered theorems to a concrete call for every input. -/
++theorem nonvacuous (bits : BitVec 128) :
++    ∃ memory machine,
++      Premises MainCode.program witnessBase returnTo inputBase stackTop 48 memory machine ∧
++      inputBits memory inputBase = bits ∧
++      (∃ count, ReturnsIn MainCode.program witnessBase returnTo inputBase stackTop 48 memory machine count) ∧
++      Spec MainCode.program := by
++  obtain ⟨memory, machine, premises, value⟩ := witnessFor bits
++  exact ⟨memory, machine, premises, value, Root.sailCorrect _ _ _ _ _ _ premises, sailSpec⟩
++
++end Routines.Popcount128.Interprocedural.Coverage
+diff --git a/proof/Routines/Popcount128/Interprocedural/IntoIter.lean b/proof/Routines/Popcount128/Interprocedural/IntoIter.lean
+new file mode 100644
+index 0000000..dea773d
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/IntoIter.lean
+@@ -0,0 +1,125 @@
++import Routines.Popcount128.Interprocedural.Leaf
++import Routines.Popcount128.Interprocedural.IntoIterCode
++
++/-! The array-to-iterator shim returns its input pointer and the one-past pointer. -/
++
++namespace Routines.Popcount128.Interprocedural.IntoIter
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open IntoIterCode
++
++set_option maxHeartbeats 8000000 in
++set_option maxRecDepth 32768 in
++theorem sailExact {base : Word} {range : StackRange} {frame : Machine} {resume sp input initialA1 : Word}
++    (context : WordContext (IntoIterCode.image base) (privatePolicy range) resume frame)
++    (room : range.low + 16 ≤ sp.toNat)
++    (atTop : range.high = sp.toNat) (aligned : sp.toNat % 16 = 0) :
++    ∃ final, CallResult [(IntoIterCode.image base)] range (privatePolicy range) resume 11
++      (sync (IntoIterCode.image base).base frame ({pc := 0, sp, a0 := input, a1 := initialA1} : LeafState)) final ∧
++      final.regs.get? Register.x10 = some input ∧
++      final.regs.get? Register.x11 = some (input + 16) ∧
++      ∃ memory, final = sync (IntoIterCode.image base).base { frame with mem := memory }
++        ({pc := resume - (IntoIterCode.image base).base, sp, a0 := input, a1 := input + 16} : LeafState) := by
++  have room16 : 16 ≤ sp.toNat := by omega
++  let stk := scratch sp
++  have insideTop {memoryFrame : Machine} (s : LeafState) (same : s.sp = sp) :
++      range.spWithin (sync (IntoIterCode.image base).base memoryFrame s) :=
++    spWithin s (by rw [same]; omega) (by rw [same, atTop])
++  have inside {memoryFrame : Machine} (s : LeafState) (same : s.sp = stk) :
++      range.spWithin (sync (IntoIterCode.image base).base memoryFrame s) :=
++    spWithin s (by rw [same, scratchNat _ room16]; omega)
++      (by rw [same, scratchNat _ room16, atTop]; omega)
++  have allow8 := slotAllowed range sp room atTop aligned 8 (by decide) (by decide)
++  have allow12 := slotAllowed range sp room atTop aligned 12 (by decide) (by decide)
++  let p0 : LeafState := ⟨0, sp, input, initialA1⟩
++  let p1 : LeafState := { p0 with pc := 4, sp := stk }
++  let p2 : LeafState := { p1 with pc := 8 }
++  let m1 := setWord frame (stk + 8).toNat input
++  have c1 : WordContext (IntoIterCode.image base) (privatePolicy range) resume m1 := context.afterStore input allow8
++  let p3 : LeafState := { p2 with pc := 12 }
++  let p4 : LeafState := { p3 with pc := 16, a0 := input }
++  let p5 : LeafState := { p4 with pc := 20, a0 := input + 16 }
++  let p6 : LeafState := { p5 with pc := 24 }
++  let m2 := setWord m1 (stk + 12).toNat (input + 16)
++  have c2 : WordContext (IntoIterCode.image base) (privatePolicy range) resume m2 := c1.afterStore (input + 16) allow12
++  let p7 : LeafState := { p6 with pc := 28 }
++  let p8 : LeafState := { p7 with pc := 32, a0 := input }
++  let p9 : LeafState := { p8 with pc := 36, a1 := input + 16 }
++  let p10 : LeafState := { p9 with pc := 40, sp := stk + 16 }
++  let p11 : LeafState := { p10 with pc := resume - (IntoIterCode.image base).base }
++  have bytes8 : WordAt m1.mem (stk + 8).toNat input := wordAtStore _ _ _
++  have bytes12 : WordAt m2.mem (stk + 12).toNat (input + 16) := wordAtStore _ _ _
++  have bytes8Still : WordAt m2.mem (stk + 8).toNat input :=
++    bytes8.storeOther (Or.inl (by
++      have lo : (stk + 8).toNat = sp.toNat - 16 + 8 := slotNat sp room16 8 (by decide)
++      have hi : (stk + 12).toNat = sp.toNat - 16 + 12 := slotNat sp room16 12 (by decide)
++      rw [lo, hi]))
++  have t0 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base frame p0) (sync (IntoIterCode.image base).base frame p1) :=
++    context.addi ⟨0, by change 0 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p0 (index := 2) (by decide))
++      (by decide) (by advance [leafPC]) (insideTop p0 rfl) (inside p1 rfl)
++  have t1 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base frame p1) (sync (IntoIterCode.image base).base m1 p2) :=
++    context.sw (state := p1) (next := p2) (imm := 8) (pointer := stk)
++      (address := reg 2) (src := reg 10) (value := input) ⟨1, by change 1 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p1 (index := 2) (by decide))
++      (syncRead p1 (index := 10) (by decide)) allow8 (by advance [leafPC]) (inside p1 rfl) (inside p2 rfl)
++  have t2 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m1 p2) (sync (IntoIterCode.image base).base m1 p3) :=
++    c1.jump ⟨2, by change 2 < IntoIterCode.instructions.length; decide⟩ rfl rfl (by change (12#32).toNat % 4 = 0; decide) (by advance [leafPC]) (inside p2 rfl) (inside p3 rfl)
++  have t3 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m1 p3) (sync (IntoIterCode.image base).base m1 p4) :=
++    c1.lw (state := p3) (next := p4) (imm := 8) (pointer := stk)
++      (src := reg 2) (dst := reg 10) (value := input) ⟨3, by change 3 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p3 (index := 2) (by decide))
++      allow8 bytes8 (by decide) (by advance [leafPC]) (inside p3 rfl) (inside p4 rfl)
++  have t4 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m1 p4) (sync (IntoIterCode.image base).base m1 p5) :=
++    c1.addi ⟨4, by change 4 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p4 (index := 10) (by decide))
++      (by decide) (by advance [leafPC]) (inside p4 rfl) (inside p5 rfl)
++  have t5 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m1 p5) (sync (IntoIterCode.image base).base m2 p6) :=
++    c1.sw (state := p5) (next := p6) (imm := 12) (pointer := stk)
++      (address := reg 2) (src := reg 10) (value := input + 16) ⟨5, by change 5 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p5 (index := 2) (by decide))
++      (syncRead p5 (index := 10) (by decide)) allow12 (by advance [leafPC]) (inside p5 rfl) (inside p6 rfl)
++  have t6 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m2 p6) (sync (IntoIterCode.image base).base m2 p7) :=
++    c2.jump ⟨6, by change 6 < IntoIterCode.instructions.length; decide⟩ rfl rfl (by change (28#32).toNat % 4 = 0; decide) (by advance [leafPC]) (inside p6 rfl) (inside p7 rfl)
++  have t7 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m2 p7) (sync (IntoIterCode.image base).base m2 p8) :=
++    c2.lw (state := p7) (next := p8) (imm := 8) (pointer := stk)
++      (src := reg 2) (dst := reg 10) (value := input) ⟨7, by change 7 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p7 (index := 2) (by decide))
++      allow8 bytes8Still (by decide) (by advance [leafPC]) (inside p7 rfl) (inside p8 rfl)
++  have t8 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m2 p8) (sync (IntoIterCode.image base).base m2 p9) :=
++    c2.lw (state := p8) (next := p9) (imm := 12) (pointer := stk)
++      (src := reg 2) (dst := reg 11) (value := input + 16) ⟨8, by change 8 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p8 (index := 2) (by decide))
++      allow12 bytes12 (by decide) (by advance [leafPC]) (inside p8 rfl) (inside p9 rfl)
++  have t9 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m2 p9) (sync (IntoIterCode.image base).base m2 p10) :=
++    c2.addi ⟨9, by change 9 < IntoIterCode.instructions.length; decide⟩ rfl rfl (syncRead p9 (index := 2) (by decide))
++      (by decide) (by advance [leafPC]) (inside p9 rfl) (insideTop p10 (scratchRestore _))
++  have t10 : LinkedTrace [(IntoIterCode.image base)] range (privatePolicy range) resume 1
++      (sync (IntoIterCode.image base).base m2 p10) (sync (IntoIterCode.image base).base m2 p11) :=
++    c2.ret ⟨10, by change 10 < IntoIterCode.instructions.length; decide⟩ rfl rfl (by decide) (by advance [leafPC])
++      (insideTop p10 (scratchRestore _)) (insideTop p11 (scratchRestore _))
++  have trace := t0.append (t1.append (t2.append (t3.append (t4.append
++    (t5.append (t6.append (t7.append (t8.append (t9.append t10)))))))))
++  exact ⟨_, returned trace (by decide) rfl (scratchRestore _) rfl,
++    readReg_succ.mp (syncRead p11 (index := 10) (by decide)),
++    readReg_succ.mp (syncRead p11 (index := 11) (by decide)),
++    m2.mem, by
++      show sync (IntoIterCode.image base).base m2 ({pc := resume - (IntoIterCode.image base).base, sp := scratch sp + 16, a0 := input, a1 := input + 16} : LeafState) = _
++      rw [scratchRestore]
++      rfl⟩
++
++theorem sailCorrect {base : Word} {range : StackRange} {frame : Machine} {resume sp input initialA1 : Word}
++    (context : WordContext (IntoIterCode.image base) (privatePolicy range) resume frame)
++    (room : range.low + 16 ≤ sp.toNat)
++    (atTop : range.high = sp.toNat) (aligned : sp.toNat % 16 = 0) :
++    ∃ final, CallResult [(IntoIterCode.image base)] range (privatePolicy range) resume 11
++      (sync (IntoIterCode.image base).base frame ({pc := 0, sp, a0 := input, a1 := initialA1} : LeafState)) final ∧
++      final.regs.get? Register.x10 = some input ∧
++      final.regs.get? Register.x11 = some (input + 16) := by
++  obtain ⟨final, call, a0, a1, _⟩ := sailExact (initialA1 := initialA1) context room atTop aligned
++  exact ⟨final, call, a0, a1⟩
++
++end Routines.Popcount128.Interprocedural.IntoIter
+diff --git a/proof/Routines/Popcount128/Interprocedural/IntoIterCode.lean b/proof/Routines/Popcount128/Interprocedural/IntoIterCode.lean
+new file mode 100644
+index 0000000..8aac62f
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/IntoIterCode.lean
+@@ -0,0 +1,35 @@
++import Riscfree.RV32.Decode
++import Riscfree.RV32.ABI
++
++namespace Routines.Popcount128.Interprocedural.IntoIterCode
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++
++def symbol : String := "_RNvXsb_NtCsfdHVUBLYipf_4core5arrayRAmj4_NtNtNtNtB7_4iter6traits7collect12IntoIterator9into_iterCs6Y8RcmcRrf7_16riscfree_starter"
++
++def instructions : List (BitVec 32 × instruction) :=
++  [ (0xff010113, .ITYPE (0xff0, reg 2, reg 2, .ADDI))  --   0: addi sp, sp, -0x10
++  , (0x00a12423, .STORE (8, reg 10, reg 2, 4))  --   4: sw a0, 0x8(sp)
++  , (0x0040006f, .JAL (4, reg 0))  --   8: j 0x80001c70 <_RNvXsb_NtCsfdHVUBLYipf_4core5arrayRAmj4_NtNtNtNtB7_4iter6traits7collect12IntoIterator9into_iterCs6Y8RcmcRrf7_16riscfree_starter+0xc>
++  , (0x00812503, .LOAD (8, reg 2, reg 10, false, 4))  --  12: lw a0, 0x8(sp)
++  , (0x01050513, .ITYPE (16, reg 10, reg 10, .ADDI))  --  16: addi a0, a0, 0x10
++  , (0x00a12623, .STORE (12, reg 10, reg 2, 4))  --  20: sw a0, 0xc(sp)
++  , (0x0040006f, .JAL (4, reg 0))  --  24: j 0x80001c80 <_RNvXsb_NtCsfdHVUBLYipf_4core5arrayRAmj4_NtNtNtNtB7_4iter6traits7collect12IntoIterator9into_iterCs6Y8RcmcRrf7_16riscfree_starter+0x1c>
++  , (0x00812503, .LOAD (8, reg 2, reg 10, false, 4))  --  28: lw a0, 0x8(sp)
++  , (0x00c12583, .LOAD (12, reg 2, reg 11, false, 4))  --  32: lw a1, 0xc(sp)
++  , (0x01010113, .ITYPE (16, reg 2, reg 2, .ADDI))  --  36: addi sp, sp, 0x10
++  , (0x00008067, .JALR (0, reg 1, reg 0))  --  40: ret
++  ]
++
++def helper : Image := ⟨-44, instructions⟩
++
++def image (base : BitVec 32) : LinkedImage :=
++  ⟨base + BitVec.ofInt 32 helper.offset, instructions⟩
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 16000000 in
++theorem linkedWordsDecode : TableDecodes instructions := by
++  intro state privilege landingPad misa misaRead multiply
++  decode_table instructions [privilege, landingPad, misaRead, multiply]
++
++end Routines.Popcount128.Interprocedural.IntoIterCode
+diff --git a/proof/Routines/Popcount128/Interprocedural/Leaf.lean b/proof/Routines/Popcount128/Interprocedural/Leaf.lean
+new file mode 100644
+index 0000000..2e652fc
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/Leaf.lean
+@@ -0,0 +1,109 @@
++import Riscfree.RV32.WordCalls
++
++/-! Common proof state for leaf routines using SP and the first two argument registers. -/
++
++namespace Routines.Popcount128.Interprocedural
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++
++abbrev Word := BitVec 32
++
++structure LeafState where
++  pc : Word
++  sp : Word
++  a0 : Word
++  a1 : Word
++
++instance : RegisterView LeafState where
++  tracked := [2, 10, 11]
++  pc state := state.pc
++  value state register :=
++    match register.val with
++    | 2 => state.sp
++    | 10 => state.a0
++    | 11 => state.a1
++    | _ => 0
++  distinct := by decide
++  nonzero := by decide
++
++@[simp] theorem leafPC (state : LeafState) : RegisterView.pc state = state.pc := rfl
++
++theorem spWithin {range : StackRange} {base : Word} {frame : Machine} (state : LeafState)
++    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
++    range.spWithin (sync base frame state) :=
++  ⟨state.sp, readReg_succ.mp (syncRead state (index := 2) (by decide)), low, high⟩
++
++def alignedStack (range : StackRange) (address width : Nat) : Prop :=
++  width ∈ [1, 4] ∧ range.contains address width ∧ address % width = 0
++
++def privatePolicy (range : StackRange) : AccessPolicy :=
++  ⟨alignedStack range, alignedStack range⟩
++
++def scratch (top : Word) : Word := top + 0xfffffff0#32
++
++theorem scratchNat (top : Word) (room : 16 ≤ top.toNat) :
++    (scratch top).toNat = top.toNat - 16 := by
++  have bound : top.toNat < 4294967296 := top.isLt
++  rw [scratch, BitVec.toNat_add]
++  change (top.toNat + 4294967280) % 4294967296 = top.toNat - 16
++  rw [Nat.mod_eq_sub_mod (by omega)]
++  rw [Nat.mod_eq_of_lt (by omega)]
++  omega
++
++theorem scratchRestore (top : Word) : scratch top + 16 = top := by
++  rw [scratch, BitVec.add_assoc]
++  have zero : 0xfffffff0#32 + 16 = 0#32 := by decide
++  rw [zero, BitVec.add_zero]
++
++theorem slotNat (top : Word) (room : 16 ≤ top.toNat) (offset : Nat) (small : offset < 16) :
++    (scratch top + BitVec.ofNat 32 offset).toNat = top.toNat - 16 + offset := by
++  have bound := top.isLt
++  rw [BitVec.toNat_add, scratchNat _ room, BitVec.toNat_ofNat,
++    Nat.mod_eq_of_lt (by omega : offset < 2 ^ 32)]
++  exact Nat.mod_eq_of_lt (by omega)
++
++theorem slotAllowed (range : StackRange) (top : Word)
++    (room : range.low + 16 ≤ top.toNat) (atTop : range.high = top.toNat)
++    (aligned : top.toNat % 16 = 0) (offset : Nat) (small : offset + 4 ≤ 16)
++    (offsetAligned : offset % 4 = 0) :
++    alignedStack range (scratch top + BitVec.ofNat 32 offset).toNat 4 := by
++  rw [slotNat top (by omega) offset (by omega)]
++  unfold alignedStack StackRange.contains
++  refine ⟨by decide, ?_⟩
++  omega
++
++theorem returned {image : LinkedImage} {range : StackRange} {policy : AccessPolicy} {stop : Word}
++    {frame finalFrame : Machine} {first last : LeafState} {count : Nat}
++    (trace : LinkedTrace [image] range policy stop count (sync image.base frame first)
++      (sync image.base finalFrame last)) (positive : 0 < count)
++    (atReturn : last.pc = stop - image.base) (spRestored : last.sp = first.sp)
++    (sameRegisters : finalFrame.regs = frame.regs) :
++    CallResult [image] range policy stop count (sync image.base frame first)
++      (sync image.base finalFrame last) := by
++  have target : image.base + RegisterView.pc last = stop := by
++    rw [leafPC, atReturn, BitVec.add_comm, BitVec.sub_add_cancel]
++  refine ⟨positive, trace, ?_, ?_, ?_⟩
++  · exact readReg_succ.mp (target ▸ syncReadPC last)
++  · unfold sync
++    rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
++  · intro key saved
++    by_cases isSP : key = .x2
++    · subst key
++      have before : (sync image.base frame first).regs.get? Register.x2 = some first.sp :=
++        readReg_succ.mp (syncRead first (index := 2) (by decide))
++      have after : (sync image.base finalFrame last).regs.get? Register.x2 = some last.sp :=
++        readReg_succ.mp (syncRead last (index := 2) (by decide))
++      rw [before, after]
++      exact congrArg some spRestored
++    have pc : key ≠ .PC := fun eq => saved (eq ▸ (by decide))
++    have nextPC : key ≠ .nextPC := fun eq => saved (eq ▸ (by decide))
++    have untracked : ∀ index ∈ tracked LeafState, reg_of_fin index ≠ key := by
++      intro index member
++      change index ∈ ([2, 10, 11] : List (Fin 32)) at member
++      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
++      rcases member with rfl | rfl | rfl
++      · exact fun same => isSP same.symm
++      all_goals exact fun same => saved (same ▸ (by decide))
++    rw [syncFrame last key pc nextPC untracked, syncFrame first key pc nextPC untracked, sameRegisters]
++
++end Routines.Popcount128.Interprocedural
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopBody.lean b/proof/Routines/Popcount128/Interprocedural/LoopBody.lean
+new file mode 100644
+index 0000000..fc86627
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopBody.lean
+@@ -0,0 +1,254 @@
++import Routines.Popcount128.Interprocedural.LoopSteps
++import Routines.Popcount128.Interprocedural.MainArith
++
++/-! The caller after `Iterator::next` returns: the advancing path back to the
++loop head, and the exhausted path through the epilogue to the return. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopBody
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame LoopContext LoopSteps ArithmeticIdentity
++
++variable {base resume input top : Word} {stack range : StackRange} {memory : Word → Word} {entry : Machine}
++
++theorem agreesWord {mem : ByteMemory} (agrees : Agrees range entry mem) {address : Nat}
++    (span : stackSpan range address 4) (value : Word) : Agrees range entry (storeWord mem address value) := by
++  intro byte outside
++  rw [storeWordOutside _ _ _ _ ?_]
++  · exact agrees byte outside
++  have inside := span.2.1
++  unfold StackRange.contains at inside outside
++  omega
++
++theorem agreesByte {mem : ByteMemory} (agrees : Agrees range entry mem) {address : Nat}
++    (span : stackSpan range address 1) (value : BitVec 8) : Agrees range entry (storeByte mem address value) := by
++  intro byte outside
++  rw [storeByteOutside _ _ _ _ ?_]
++  · exact agrees byte outside
++  have inside := span.2.1
++  unfold StackRange.contains at inside outside
++  omega
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 8000000 in
++/-- The element is present: count it, add it to the byte total, and branch back. -/
++theorem advance (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory} (agrees : Agrees range entry mem)
++    {element ra a1 a2 : Word} {total : BitVec 8} (present : element ≠ 0)
++    (member : element ∈ inputAddresses input)
++    (stored : mem[(allocatedSP top + 15).toNat]? = some total) :
++    ∃ a0' a2', LinkedTrace (program.images base) range (programPolicy range input) resume (6 + 20 + 4)
++      (sync base { entry with mem } (⟨48, allocatedSP top, ra, element, a1, a2⟩ : MainState))
++      (sync base { entry with mem := storeByte (storeWord mem (allocatedSP top + 24).toNat element) (allocatedSP top + 15).toNat ((total.setWidth 32 + swar (memory element)).setWidth 8) }
++        (⟨36, allocatedSP top, ra, a0', swar (memory element), a2'⟩ : MainState)) := by
++  have aligned : top.toNat % 16 = 0 := premises.stackAligned
++  let sp := allocatedSP top
++  let word := memory element
++  have span24 : stackSpan range (sp + 24).toNat 4 := slotSpan room aligned 24 4 (by decide) (by decide) (by decide)
++  have span15 : stackSpan range (sp + 15).toNat 1 := slotSpan room aligned 15 1 (by decide) (by decide) (by decide)
++  let mem1 := storeWord mem (sp + 24).toNat element
++  have agrees1 : Agrees range entry mem1 := agreesWord agrees span24 element
++  have c0 := LoopContext.main premises room agrees
++  have c1 := LoopContext.main premises room agrees1
++  let s48 : MainState := ⟨48, sp, ra, element, a1, a2⟩
++  let s52 : MainState := ⟨52, sp, ra, element, a1, a2⟩
++  let s56 : MainState := ⟨56, sp, ra, element, a1, a2⟩
++  let s60 : MainState := ⟨60, sp, ra, element, a1, a2⟩
++  let s64 : MainState := ⟨64, sp, ra, element, a1, a2⟩
++  let s68 : MainState := ⟨68, sp, ra, element, a1, a2⟩
++  let s72 : MainState := ⟨72, sp, ra, word, a1, a2⟩
++  have t12 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem } s48) (sync base { entry with mem := mem1 } s52) :=
++    c0.sw (imm := 24) (pointer := sp) (value := element) (address := reg 2) (src := reg 10)
++      ⟨12, by change 12 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s48 (index := 2) (by decide)) (syncRead s48 (index := 10) (by decide))
++      span24 (by advance [mainPC]) (inside room s48 rfl) (inside room s52 rfl)
++  have t13 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s52) (sync base { entry with mem := mem1 } s56) :=
++    c1.lw (imm := 24) (pointer := sp) (value := element) (src := reg 2) (dst := reg 10)
++      ⟨13, by change 13 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s52 (index := 2) (by decide)) (Or.inl span24)
++      (wordAtStore _ _ _) (by decide) (by advance [mainPC]) (inside room s52 rfl) (inside room s56 rfl)
++  have t14 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s56) (sync base { entry with mem := mem1 } s60) :=
++    c1.beq (state := s56) (next := s60) (leftValue := element) (rightValue := 0) ⟨14, by change 14 < MainCode.instructions.length; decide⟩ rfl rfl
++      (syncRead s56 (index := 10) (by decide)) rfl (by change (168#32).toNat % 4 = 0; decide)
++      (by
++        refine ⟨?_, fun other _ => by fin_cases other <;> rfl⟩
++        change 60#32 = if element = 0#32 then 56#32 + (112#13).signExtend 32 else 56#32 + 4#32
++        have present' : element ≠ 0#32 := present
++        rw [if_neg present']
++        rfl)
++      (inside room s56 rfl) (inside room s60 rfl)
++  have t15 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s60) (sync base { entry with mem := mem1 } s64) :=
++    c1.jump ⟨15, by change 15 < MainCode.instructions.length; decide⟩ rfl rfl (by change (64#32).toNat % 4 = 0; decide) (by advance [mainPC]) (inside room s60 rfl) (inside room s64 rfl)
++  have t16 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s64) (sync base { entry with mem := mem1 } s68) :=
++    c1.lw (imm := 24) (pointer := sp) (value := element) (src := reg 2) (dst := reg 10)
++      ⟨16, by change 16 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s64 (index := 2) (by decide)) (Or.inl span24)
++      (wordAtStore _ _ _) (by decide) (by advance [mainPC]) (inside room s64 rfl) (inside room s68 rfl)
++  have offsetZero : element + (0 : BitVec 12).signExtend 32 = element := by
++    rw [show (0 : BitVec 12).signExtend 32 = 0#32 from rfl, BitVec.add_zero]
++  have elementSpan : inputSpan input (element + (0 : BitVec 12).signExtend 32).toNat 4 := by
++    rw [offsetZero]
++    have fits := premises.inputFits
++    refine ⟨rfl, ?_⟩
++    simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
++    rcases member with rfl | rfl | rfl | rfl
++    · exact Or.inl rfl
++    · exact Or.inr (Or.inl (by bv_omega))
++    · exact Or.inr (Or.inr (Or.inl (by bv_omega)))
++    · exact Or.inr (Or.inr (Or.inr (by bv_omega)))
++  have t17 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s68) (sync base { entry with mem := mem1 } s72) :=
++    c1.lw (imm := 0) (pointer := element) (value := word) (src := reg 10) (dst := reg 10)
++      ⟨17, by change 17 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s68 (index := 10) (by decide)) (Or.inr elementSpan)
++      (by rw [offsetZero]; exact inputWord premises room agrees1 member)
++      (by decide) (by advance [mainPC]) (inside room s68 rfl) (inside room s72 rfl)
++  obtain ⟨a0', a2', block⟩ := MainArith.execute c1 (range := range) (sp := sp) (ra := ra)
++    (spLow room) (spHigh room) word a1 a2
++  let s152 : MainState := ⟨152, sp, ra, a0', swar word, a2'⟩
++  let s156 : MainState := ⟨156, sp, ra, total.setWidth 32, swar word, a2'⟩
++  let s160 : MainState := ⟨160, sp, ra, total.setWidth 32 + swar word, swar word, a2'⟩
++  let s164 : MainState := ⟨164, sp, ra, total.setWidth 32 + swar word, swar word, a2'⟩
++  let s36 : MainState := ⟨36, sp, ra, total.setWidth 32 + swar word, swar word, a2'⟩
++  have spAt : sp.toNat = top.toNat - 32 := spNat room
++  have slot15 : (sp + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have slot24 : (sp + 24).toNat = top.toNat - 32 + 24 := slot room 24 (by decide)
++  have slot15' : (allocatedSP top + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have kept : mem1[(sp + 15).toNat]? = some total := by
++    rw [storeWordOutside _ _ _ _ (by omega)]
++    exact stored
++  have t38 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s152) (sync base { entry with mem := mem1 } s156) :=
++    c1.lbu (imm := 15) (pointer := sp) (value := total) (src := reg 2) (dst := reg 10)
++      ⟨38, by change 38 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s152 (index := 2) (by decide)) (Or.inl span15)
++      (bytePermission premises room span15 rfl false) kept (by decide) (by advance [mainPC])
++      (inside room s152 rfl) (inside room s156 rfl)
++  have t39 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s156) (sync base { entry with mem := mem1 } s160) := by
++    obtain ⟨fetched, decoded⟩ := c1.fetched s156 ⟨39, by change 39 < MainCode.instructions.length; decide⟩ rfl
++    refine c1.pureOne ⟨39, by change 39 < MainCode.instructions.length; decide⟩ rfl ?_ (inside room s156 rfl) (inside room s160 rfl) (by rfl)
++    · exact Step.add fetched decoded (syncRead s156 (index := 10) (by decide))
++        (syncRead s156 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let mem2 := storeByte mem1 (sp + 15).toNat ((total.setWidth 32 + swar word).setWidth 8)
++  have agrees2 : Agrees range entry mem2 := agreesByte agrees1 span15 _
++  have c2 := LoopContext.main premises room agrees2
++  have t40 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s160) (sync base { entry with mem := mem2 } s164) :=
++    c1.sb (imm := 15) (pointer := sp) (value := total.setWidth 32 + swar word) (address := reg 2) (src := reg 10)
++      ⟨40, by change 40 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s160 (index := 2) (by decide)) (syncRead s160 (index := 10) (by decide))
++      span15 (bytePermission premises room span15 rfl true) (by advance [mainPC])
++      (inside room s160 rfl) (inside room s164 rfl)
++  have t41 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem2 } s164) (sync base { entry with mem := mem2 } s36) :=
++    c2.jump (imm := 0x1fff80) ⟨41, by change 41 < MainCode.instructions.length; decide⟩ rfl rfl
++      (by change (164#32 + (0x1fff80#21).signExtend 32).toNat % 4 = 0; decide)
++      ⟨by change (36#32 : Word) = 164#32 + (0x1fff80#21).signExtend 32; decide,
++        fun other _ => by fin_cases other <;> rfl⟩
++      (inside room s164 rfl) (inside room s36 rfl)
++  refine ⟨total.setWidth 32 + swar word, a2', lift ?_ c0.stopOutside⟩
++  exact (t12.append (t13.append (t14.append (t15.append (t16.append t17))))).append
++    (block.append (t38.append (t39.append (t40.append t41))))
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 8000000 in
++/-- The iterator is exhausted: store the null result, take the branch, and
++return the byte total through the epilogue. -/
++theorem finish (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory} (agrees : Agrees range entry mem)
++    {ra a1 a2 : Word} {total : BitVec 8}
++    (stored : mem[(allocatedSP top + 15).toNat]? = some total)
++    (saved : WordAt mem (allocatedSP top + 28).toNat resume) :
++    LinkedTrace (program.images base) range (programPolicy range input) resume (3 + 4)
++      (sync base { entry with mem } (⟨48, allocatedSP top, ra, 0, a1, a2⟩ : MainState))
++      (sync base { entry with mem := storeWord mem (allocatedSP top + 24).toNat 0 }
++        (⟨resume - base, top, resume, total.setWidth 32, a1, a2⟩ : MainState)) := by
++  have aligned : top.toNat % 16 = 0 := premises.stackAligned
++  let sp := allocatedSP top
++  have span24 : stackSpan range (sp + 24).toNat 4 := slotSpan room aligned 24 4 (by decide) (by decide) (by decide)
++  have span28 : stackSpan range (sp + 28).toNat 4 := slotSpan room aligned 28 4 (by decide) (by decide) (by decide)
++  have span15 : stackSpan range (sp + 15).toNat 1 := slotSpan room aligned 15 1 (by decide) (by decide) (by decide)
++  let mem1 := storeWord mem (sp + 24).toNat 0
++  have agrees1 : Agrees range entry mem1 := agreesWord agrees span24 0
++  have c0 := LoopContext.main premises room agrees
++  have c1 := LoopContext.main premises room agrees1
++  have spAt : sp.toNat = top.toNat - 32 := spNat room
++  have slot15 : (sp + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have slot24 : (sp + 24).toNat = top.toNat - 32 + 24 := slot room 24 (by decide)
++  have slot28 : (sp + 28).toNat = top.toNat - 32 + 28 := slot room 28 (by decide)
++  have slot15' : (allocatedSP top + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have slot24' : (allocatedSP top + 24).toNat = top.toNat - 32 + 24 := slot room 24 (by decide)
++  have slot28' : (allocatedSP top + 28).toNat = top.toNat - 32 + 28 := slot room 28 (by decide)
++  have kept : mem1[(sp + 15).toNat]? = some total := by
++    rw [storeWordOutside _ _ _ _ (by omega)]
++    exact stored
++  have keptReturn : WordAt mem1 (sp + 28).toNat resume := saved.storeOther (by omega)
++  let s48 : MainState := ⟨48, sp, ra, 0, a1, a2⟩
++  let s52 : MainState := ⟨52, sp, ra, 0, a1, a2⟩
++  let s56 : MainState := ⟨56, sp, ra, 0, a1, a2⟩
++  let s168 : MainState := ⟨168, sp, ra, 0, a1, a2⟩
++  let s172 : MainState := ⟨172, sp, ra, total.setWidth 32, a1, a2⟩
++  let s176 : MainState := ⟨176, sp, resume, total.setWidth 32, a1, a2⟩
++  let s180 : MainState := ⟨180, sp + 32, resume, total.setWidth 32, a1, a2⟩
++  let s184 : MainState := ⟨resume - base, sp + 32, resume, total.setWidth 32, a1, a2⟩
++  have t12 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem } s48) (sync base { entry with mem := mem1 } s52) :=
++    c0.sw (imm := 24) (pointer := sp) (value := 0) (address := reg 2) (src := reg 10)
++      ⟨12, by change 12 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s48 (index := 2) (by decide)) (syncRead s48 (index := 10) (by decide))
++      span24 (by advance [mainPC]) (inside room s48 rfl) (inside room s52 rfl)
++  have t13 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s52) (sync base { entry with mem := mem1 } s56) :=
++    c1.lw (imm := 24) (pointer := sp) (value := 0) (src := reg 2) (dst := reg 10)
++      ⟨13, by change 13 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s52 (index := 2) (by decide)) (Or.inl span24)
++      (wordAtStore _ _ _) (by decide) (by advance [mainPC]) (inside room s52 rfl) (inside room s56 rfl)
++  have t14 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s56) (sync base { entry with mem := mem1 } s168) :=
++    c1.beq (state := s56) (next := s168) (leftValue := 0) (rightValue := 0) ⟨14, by change 14 < MainCode.instructions.length; decide⟩ rfl rfl
++      (syncRead s56 (index := 10) (by decide)) rfl (by change (168#32).toNat % 4 = 0; decide)
++      (by
++        refine ⟨?_, fun other _ => by fin_cases other <;> rfl⟩
++        change 168#32 = if (0#32) = 0#32 then 56#32 + (112#13).signExtend 32 else 56#32 + 4#32
++        rw [if_pos rfl]
++        rfl)
++      (inside room s56 rfl) (inside room s168 rfl)
++  have topAt : sp + 32 = top := restoredSP top
++  have t42 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s168) (sync base { entry with mem := mem1 } s172) :=
++    c1.lbu (imm := 15) (pointer := sp) (value := total) (src := reg 2) (dst := reg 10)
++      ⟨42, by change 42 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s168 (index := 2) (by decide)) (Or.inl span15)
++      (bytePermission premises room span15 rfl false) kept (by decide) (by advance [mainPC])
++      (inside room s168 rfl) (inside room s172 rfl)
++  have t43 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s172) (sync base { entry with mem := mem1 } s176) :=
++    c1.lw (imm := 28) (pointer := sp) (value := resume) (src := reg 2) (dst := reg 1)
++      ⟨43, by change 43 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s172 (index := 2) (by decide)) (Or.inl span28) keptReturn
++      (by decide) (by advance [mainPC]) (inside room s172 rfl) (inside room s176 rfl)
++  have t44 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s176) (sync base { entry with mem := mem1 } s180) :=
++    c1.addi ⟨44, by change 44 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s176 (index := 2) (by decide))
++      (by decide) (by advance [mainPC]) (inside room s176 rfl) (insideTop room s180 topAt)
++  have t45 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := mem1 } s180) (sync base { entry with mem := mem1 } s184) := by
++    obtain ⟨fetched, decoded⟩ := c1.fetched s180 ⟨45, by change 45 < MainCode.instructions.length; decide⟩ rfl
++    obtain ⟨_, misaRead⟩ := c1.platform.misaAt s180
++    obtain ⟨_, cfgRead⟩ := c1.platform.mseccfgAt s180
++    refine c1.pureOne ⟨45, by change 45 < MainCode.instructions.length; decide⟩ rfl ?_ (insideTop room s180 topAt) (insideTop room s184 topAt)
++      rfl
++    refine Step.jalr (imm := 0#12) (sourceValue := resume) fetched decoded
++      (syncRead s180 (index := 1) (by decide)) misaRead (c1.platform.privilegeAt s180) cfgRead ?_ ?_
++      (by advance [mainPC])
++    · simp [c1.mode.returnNext, BitVec.ofBool]
++    · change base + (resume - base) = _
++      rw [BitVec.add_comm base, BitVec.sub_add_cancel]
++      rw [show (0#12).signExtend 32 = 0#32 from rfl, BitVec.add_zero, BitVec.and_comm]
++      have mask : resume &&& 0xfffffffe#32 = resume := c1.mode.returnLow
++      exact mask.symm
++  have trace := lift (t12.append (t13.append (t14.append (t42.append (t43.append (t44.append t45))))))
++    c0.stopOutside
++  have final : s184 = ⟨resume - base, top, resume, total.setWidth 32, a1, a2⟩ := by
++    change (⟨resume - base, sp + 32, resume, total.setWidth 32, a1, a2⟩ : MainState) = _
++    rw [topAt]
++  rw [← final]
++  exact trace
++
++end Routines.Popcount128.Interprocedural.LoopBody
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopCall.lean b/proof/Routines/Popcount128/Interprocedural/LoopCall.lean
+new file mode 100644
+index 0000000..05a7653
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopCall.lean
+@@ -0,0 +1,139 @@
++import Routines.Popcount128.Interprocedural.LoopSteps
++import Routines.Popcount128.Interprocedural.Next
++
++/-! From the loop head through the actual `Iterator::next` call and back to
++the caller's continuation, with the helper's memory effects. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopCall
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame LoopContext LoopSteps
++
++variable {base resume input top : Word} {stack range : StackRange} {memory : Word → Word} {entry : Machine}
++
++theorem iteratorNat (room : Room stack range top) :
++    (allocatedSP top + 16).toNat = (allocatedSP top).toNat + 16 := by
++  have slot16 : (allocatedSP top + 16).toNat = top.toNat - 32 + 16 := slot room 16 (by decide)
++  rw [slot16, spNat room]
++
++theorem limitNat (room : Room stack range top) :
++    (allocatedSP top + 16 + 4).toNat = (allocatedSP top).toNat + 20 := by
++  have slot20 : (allocatedSP top + 20).toNat = top.toNat - 32 + 20 := slot room 20 (by decide)
++  rw [BitVec.add_assoc]
++  change (allocatedSP top + 20).toNat = _
++  rw [slot20, spNat room]
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 4000000 in
++theorem toNext (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory} (agrees : Agrees range entry mem)
++    {cursor limit ra a0 a1 a2 : Word}
++    (cursorAt : WordAt mem (allocatedSP top + 16).toNat cursor)
++    (limitAt : WordAt mem (allocatedSP top + 20).toNat limit) :
++    ∃ count after a1', LinkedTrace (program.images base) range (programPolicy range input) resume count
++        (sync base { entry with mem } (⟨36, allocatedSP top, ra, a0, a1, a2⟩ : MainState))
++        (sync base { entry with mem := after }
++          (⟨48, allocatedSP top, base + 48, if cursor = limit then 0 else cursor, a1', a2⟩ : MainState)) ∧
++      WordAt after (allocatedSP top + 16).toNat (if cursor = limit then cursor else cursor + 4) ∧
++      WordAt after (allocatedSP top + 20).toNat limit ∧
++      ∀ byte, (¬ range.contains byte 1 ∨ ((allocatedSP top).toNat ≤ byte ∧
++          ¬ ((allocatedSP top).toNat + 16 ≤ byte ∧ byte < (allocatedSP top).toNat + 20))) →
++        after[byte]? = mem[byte]? := by
++  have aligned : top.toNat % 16 = 0 := premises.stackAligned
++  let sp := allocatedSP top
++  have context := LoopContext.main premises room agrees
++  let s0 : MainState := ⟨36, sp, ra, a0, a1, a2⟩
++  let s1 : MainState := ⟨40, sp, ra, sp + 16, a1, a2⟩
++  let s2 : MainState := ⟨(NextCode.image base).base - base, sp, base + 48, sp + 16, a1, a2⟩
++  have t0 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem } s0) (sync base { entry with mem } s1) :=
++    context.addi ⟨9, by change 9 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead s0 (index := 2) (by decide)) (by decide)
++      (by advance [mainPC]) (inside room s0 rfl) (inside room s1 rfl)
++  have t1 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 2
++      (sync base { entry with mem } s1) (sync base { entry with mem } s2) :=
++    pair (callee := (NextCode.image base)) (sp := sp) (ra := ra) (a0 := sp + 16) (a1 := a1) (a2 := a2)
++      context ⟨10, by change 10 < MainCode.instructions.length; decide⟩ ⟨11, by change 11 < MainCode.instructions.length; decide⟩ (imm := 0xf44) rfl rfl rfl
++      (by
++        change base + BitVec.ofInt 32 (-148) = base + (40#32 + (0xf44#12).signExtend 32)
++        rw [show BitVec.ofInt 32 (-148) = 40#32 + (0xf44#12).signExtend 32 by decide])
++      (by change (40#32 + (0xf44#12).signExtend 32).toNat % 4 = 0; decide)
++      (spLow room) (spHigh room)
++  obtain ⟨child, nested, size⟩ := LoopSteps.child room aligned
++  have iterator : (sp + 16).toNat = sp.toNat + 16 := iteratorNat room
++  have limitAddress : (sp + 16 + 4).toNat = sp.toNat + 20 := limitNat room
++  have spBelow : sp.toNat = top.toNat - 32 := spNat room
++  have roomFacts := room.room
++  have topBound := top.isLt
++  have refines : (Next.policy child (sp + 16)).refines (programPolicy range input) := by
++    have toRange {address width : Nat} (span : alignedStack child address width) :
++        stackSpan range address width :=
++      ⟨span.1, StackRange.containsParent nested.1 span.2.1, span.2.2⟩
++    have iteratorSpan : stackSpan range (sp + 16).toNat 4 :=
++      slotSpan room aligned 16 4 (by decide) (by decide) (by decide)
++    have limitSpan : stackSpan range (sp + 16 + 4).toNat 4 := by
++      rw [BitVec.add_assoc]
++      exact slotSpan room aligned 20 4 (by decide) (by decide) (by decide)
++    constructor
++    · intro address width allow
++      rcases allow with own | ⟨rfl, first | second⟩
++      · exact Or.inl (toRange own)
++      · exact Or.inl (first ▸ iteratorSpan)
++      · exact Or.inl (second ▸ limitSpan)
++    · intro address width allow
++      rcases allow with own | ⟨rfl, first⟩
++      · exact toRange own
++      · exact first ▸ iteratorSpan
++  have linkBits := alignedBits (base + 48)
++    (alignedOffset base 48 context.loaded.aligned (by decide))
++  have calleeContext : WordContext (NextCode.image base) (Next.policy child (sp + 16)) (base + 48)
++      (sync base { entry with mem } s2) :=
++    LoopContext.callee premises room agrees (NextCode.image base) (nextMember base)
++      NextCode.linkedWordsDecode (by change ∀ entry ∈ NextCode.instructions, _; decide)
++      (continuationOutside (by decide) (by decide)) (by rw [BitVec.and_comm]; exact maskEven _ linkBits.1) linkBits.2 refines s2 rfl
++  obtain ⟨final, call, _, updated, preserved, after, a1', shape⟩ :=
++    Next.sailExact (range := child) (sp := sp) (iterator := sp + 16) (initialA1 := a1)
++      (cursor := cursor) (limit := limit) calleeContext
++      (by rw [size]; exact nested.2.1.le) nested.2.1 nested.2.2 (by omega) (by omega)
++      (by rw [syncMem]; exact cursorAt)
++      (by rw [syncMem, BitVec.add_assoc]; exact limitAt)
++  let s3 : MainState := ⟨48, sp, base + 48, if cursor = limit then 0 else cursor, a1', a2⟩
++  have startEq : sync (NextCode.image base).base (sync base { entry with mem } s2)
++      ({pc := 0, sp, a0 := sp + 16, a1} : LeafState) = sync base { entry with mem } s2 :=
++    enter (NextCode.image base) _ sp _ _ _ _
++  have finalEq : final = sync base { entry with mem := after } s3 := by
++    rw [shape, syncWithMem]
++    exact leave (NextCode.image base) _ 48 sp (base + 48) (sp + 16) a1 a2 sp _ a1'
++  have body := call.trace
++  rw [startEq] at body
++  have bodyWide := body.weaken (other := (program.images base)) (outer := range)
++    (larger := programPolicy range input) (newStop := resume) (fun _ member => List.mem_singleton.mp member ▸ nextMember base)
++    nested.1 refines
++    (by simpa using avoidsResume premises (target := (NextCode.image base)) (nextMember base))
++  have callerWide := lift (t0.append t1) context.stopOutside
++  refine ⟨1 + 2 + (if cursor = limit then 17 else 22), after, a1', ?_, ?_, ?_, ?_⟩
++  · rw [← finalEq]
++    exact callerWide.append bodyWide
++  · rw [finalEq, syncMem] at updated
++    exact updated
++  · rw [finalEq, syncMem, BitVec.add_assoc] at preserved
++    exact preserved
++  · intro byte allowed
++    have kept := call.memory byte ?_
++    · rw [finalEq, syncMem, syncMem] at kept
++      exact kept
++    intro address width writes low high
++    have childLow := nested.1.1
++    have childTop := nested.2.1
++    have rangeTop := room.atTop
++    have spAt : (allocatedSP top).toNat = top.toNat - 32 := spNat room
++    have iteratorAt : (allocatedSP top + 16).toNat = (allocatedSP top).toNat + 16 := iteratorNat room
++    rcases writes with own | ⟨rfl, first⟩
++    · have own := own.2.1
++      unfold StackRange.contains at own allowed
++      omega
++    · rw [first, iterator] at low high
++      unfold StackRange.contains at allowed
++      have := room.room
++      omega
++
++end Routines.Popcount128.Interprocedural.LoopCall
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopContext.lean b/proof/Routines/Popcount128/Interprocedural/LoopContext.lean
+new file mode 100644
+index 0000000..a77893d
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopContext.lean
+@@ -0,0 +1,208 @@
++import Riscfree.RV32.ByteCalls
++import Riscfree.RV32.CallFrames
++import Riscfree.RV32.LinkedCalls
++import Routines.Popcount128.Interprocedural.MainState
++import Routines.Popcount128.Interprocedural.MainCode
++import Routines.Popcount128.Interprocedural.MainFrame
++import Routines.Popcount128.Interprocedural.LoopData
++
++/-! Proof contexts for the caller and its helpers, derived from the experimental
++root premises, for any stack contents that agree with the entry state outside
++a stack range `range` lying in the caller's stack interval. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopContext
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame
++
++/-- The range used for frames and the trace: it ends at the entry SP, lies in
++the premise interval, and leaves 48 bytes for the caller and one helper. -/
++structure Room (stack range : StackRange) (top : Word) : Prop where
++  atTop : range.high = top.toNat
++  inside : stack.low ≤ range.low
++  room : range.low + 48 ≤ top.toNat
++
++/-- Every byte outside the frame range holds its entry value. -/
++def Agrees (range : StackRange) (entry : Machine) (memory : ByteMemory) : Prop :=
++  ∀ byte, ¬ range.contains byte 1 → memory[byte]? = entry.mem[byte]?
++
++theorem bytesWord {b0 b1 b2 b3 : BitVec 8} :
++    (b3 ++ b2 ++ b1 ++ b0).extractLsb' 0 8 = b0 ∧ (b3 ++ b2 ++ b1 ++ b0).extractLsb' 8 8 = b1 ∧
++    (b3 ++ b2 ++ b1 ++ b0).extractLsb' 16 8 = b2 ∧ (b3 ++ b2 ++ b1 ++ b0).extractLsb' 24 8 = b3 := by
++  have h0 := b0.isLt; have h1 := b1.isLt; have h2 := b2.isLt; have h3 := b3.isLt
++  refine ⟨?_, ?_, ?_, ?_⟩ <;> apply BitVec.eq_of_toNat_eq <;>
++    simp only [BitVec.extractLsb'_toNat, ArithmeticIdentity.appendNat, Nat.shiftRight_eq_div_pow] <;> omega
++
++variable {base resume input top : Word} {stack range : StackRange} {memory : Word → Word} {entry : Machine}
++
++theorem stackOf (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {address width : Nat} (inside : range.contains address width) :
++    stack.contains address width := by
++  have := premises.stackTop
++  have := room.inside
++  have := room.atTop
++  unfold StackRange.contains at *
++  omega
++
++theorem textOutside (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {callee : LinkedImage} (member : callee ∈ (program.images base))
++    {byte : Nat} (low : callee.base.toNat ≤ byte) (high : byte < callee.base.toNat + 4 * callee.code.length) :
++    ¬ range.contains byte 1 := fun inside =>
++  premises.textOutside byte ⟨callee, member, low, high⟩ (stackOf premises room inside)
++
++theorem inputWord (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory} (agrees : Agrees range entry mem)
++    {address : Word} (member : address ∈ inputAddresses input) :
++    WordAt mem address.toNat (memory address) := by
++  obtain ⟨_, _, b0, b1, b2, b3, _, _, _, aligned, s0, s1, s2, s3, value⟩ :=
++    premises.inputWords address member
++  have fits := premises.inputFits
++  have away (offset : Nat) (small : offset < 4) : ¬ range.contains (address.toNat + offset) 1 :=
++    fun inside => premises.inputOutside address member offset small (stackOf premises room inside)
++  have bytes := bytesWord (b0 := b0) (b1 := b1) (b2 := b2) (b3 := b3)
++  rw [value]
++  intro index
++  fin_cases index
++  · rw [agrees _ (by simpa using away 0 (by decide))]; simpa [bytes.1] using s0
++  · rw [agrees _ (away 1 (by decide))]; simpa [bytes.2.1] using s1
++  · rw [agrees _ (away 2 (by decide))]; simpa [bytes.2.2.1] using s2
++  · rw [agrees _ (away 3 (by decide))]; simpa [bytes.2.2.2] using s3
++
++theorem inputPermission (premises : ProofEntry base resume input top stack memory entry)
++    {address : Word} (span : inputSpan input address.toNat 4) {frame : Machine}
++    (regions : frame.regs.get? Register.pma_regions = entry.regs.get? Register.pma_regions) :
++    WordPermission frame address false := by
++  have asPointer (offset : Nat) (bound : offset ≤ 12)
++      (atAddress : address.toNat = input.toNat + offset) : address = input + BitVec.ofNat 32 offset := by
++    have fits := premises.inputFits
++    apply BitVec.eq_of_toNat_eq
++    rw [atAddress, BitVec.toNat_add, BitVec.toNat_ofNat,
++      Nat.mod_eq_of_lt (by omega : offset < 2 ^ 32), Nat.mod_eq_of_lt (by omega)]
++  have member : address ∈ inputAddresses input := by
++    rcases span.2 with first | second | third | fourth
++    · have same : address = input := BitVec.eq_of_toNat_eq first
++      simp [inputAddresses, same]
++    · have same : address = input + 4 := asPointer 4 (by decide) second
++      simp [inputAddresses, same]
++    · have same : address = input + 8 := asPointer 8 (by decide) third
++      simp [inputAddresses, same]
++    · have same : address = input + 12 := asPointer 12 (by decide) fourth
++      simp [inputAddresses, same]
++  obtain ⟨found, region, _, _, _, _, stored, matched, readable, aligned, _⟩ :=
++    premises.inputWords address member
++  exact ⟨found, region, regions.trans (readReg_succ.mp stored), matched, readable, aligned⟩
++
++theorem stackPermission (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {address : Word} {width : Nat}
++    (span : stackSpan range address.toNat width) {frame : Machine}
++    (regions : frame.regs.get? Register.pma_regions = entry.regs.get? Register.pma_regions) :
++    ∃ found region, frame.regs.get? Register.pma_regions = some found ∧
++      matching_pma found (.Physaddr (address.setWidth 34)) width = some region ∧
++      region.attributes.readable = true ∧ region.attributes.writable = true := by
++  obtain ⟨found, region, read, matched, readable, writable⟩ :=
++    premises.permissions address width ⟨span.1, stackOf premises room span.2.1, span.2.2⟩
++  exact ⟨found, region, regions.trans (readReg_succ.mp read), matched, readable, writable⟩
++
++theorem bytePermission (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {address : Word}
++    (span : stackSpan range address.toNat 1) {frame : Machine}
++    (regions : frame.regs.get? Register.pma_regions = entry.regs.get? Register.pma_regions)
++    (write : Bool) : BytePermission frame address write := by
++  obtain ⟨found, region, read, matched, readable, writable⟩ := stackPermission premises room span regions
++  exact ⟨found, region, read, matched, by cases write <;> simp [readable, writable]⟩
++
++/-- The caller's context over any memory that agrees outside the frame range. -/
++theorem main (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory} (agrees : Agrees range entry mem) :
++    WordContext (MainCode.image base) (programPolicy range input) resume { entry with mem } where
++  mode := premises.mode.withMemory mem
++  multiply := by
++    obtain ⟨misa, stored, ext⟩ := premises.multiply
++    have register : entry.regs.get? Register.misa = some misa := readReg_succ.mp stored
++    exact ⟨misa, readReg_succ.mpr register, ext⟩
++  loaded := (premises.text (MainCode.image base) (program.mainMember base)).withMemory mem
++    fun byte low high => agrees byte (textOutside premises room (program.mainMember base) low high)
++  decodeWords := MainCode.linkedWordsDecode
++  uncompressed := by change ∀ entry ∈ MainCode.instructions, _; decide
++  stopOutside := by
++    intro index isStop
++    have loaded := premises.text (MainCode.image base) (program.mainMember base)
++    have fits := loaded.fits
++    have within := index.isLt
++    have addr : ((MainCode.image base).address index).toNat = (MainCode.image base).base.toNat + index.val * 4 := by
++      rw [LinkedImage.address, BitVec.toNat_add, BitVec.toNat_ofNat,
++        Nat.mod_eq_of_lt (by omega : index.val * 4 < 2 ^ 32), Nat.mod_eq_of_lt (by omega)]
++    apply premises.resumeOutside
++    rw [← isStop, addr]
++    exact ⟨MainCode.image base, program.mainMember base, by omega, by omega⟩
++  readable := by
++    intro address allow
++    rcases allow with stackRead | inputRead
++    · obtain ⟨found, region, read, matched, readable, _⟩ := stackPermission premises room stackRead rfl
++      exact ⟨found, region, read, matched, readable, stackRead.2.2⟩
++    · exact inputPermission premises inputRead rfl
++  writable := by
++    intro address allowed
++    obtain ⟨found, region, read, matched, _, writable⟩ := stackPermission premises room allowed rfl
++    exact ⟨found, region, read, matched, writable, allowed.2.2⟩
++  immutable := by
++    intro address allowed byte lo hi
++    by_contra! overlap
++    have inside : range.contains address 4 := allowed.2.1
++    apply textOutside premises room (callee := MainCode.image base) (program.mainMember base) lo hi
++    unfold StackRange.contains at *
++    omega
++
++theorem syncRegions (base : Word) (frame : Machine) (state : MainState) :
++    (sync base frame state).regs.get? Register.pma_regions = frame.regs.get? Register.pma_regions :=
++  syncFrame state _ (by decide) (by decide) (fun _ _ => reg_of_fin_neq_pma_regions)
++
++/-- A helper's context at its entry: the caller's registers with `ra` holding
++the link address, and an access policy within the caller's. -/
++theorem callee (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory} (agrees : Agrees range entry mem)
++    (target : LinkedImage) (member : target ∈ (program.images base)) (decodes : TableDecodes target.code)
++    (uncompressed : ∀ entry ∈ target.code, isRVC (entry.1.extractLsb' 0 16) = false)
++    {link : Word} (linkOutside : ∀ index, target.address index ≠ link)
++    (linkLow : link &&& 0xfffffffe = link) (linkNext : link[1] = false)
++    {policy : AccessPolicy} (refines : policy.refines (programPolicy range input))
++    (state : MainState) (linked : state.ra = link) :
++    WordContext target policy link (sync base { entry with mem } state) where
++  mode := {
++    toMachineState := ((premises.mode.withMemory mem).toMachineState).atSync base state
++    returnLow := linkLow
++    returnNext := linkNext
++    ra := readReg_succ.mpr (linked ▸ readReg_succ.mp (syncRead state (index := 1) (by decide))) }
++  multiply := by
++    obtain ⟨misa, stored, ext⟩ := premises.multiply
++    have register : entry.regs.get? Register.misa = some misa := readReg_succ.mp stored
++    refine ⟨misa, readReg_succ.mpr ?_, ext⟩
++    rw [syncFrame state _ (by decide) (by decide) (by decide)]
++    exact register
++  loaded := ((premises.text target member).withMemory mem
++    fun byte low high => agrees byte (textOutside premises room member low high)).atSync base state
++  decodeWords := decodes
++  uncompressed := uncompressed
++  stopOutside := linkOutside
++  readable := by
++    intro address allow
++    rcases refines.1 _ _ allow with stackRead | inputRead
++    · obtain ⟨found, region, read, matched, readable, _⟩ :=
++        stackPermission premises room stackRead (syncRegions _ _ state)
++      exact ⟨found, region, read, matched, readable, stackRead.2.2⟩
++    · exact inputPermission premises inputRead (syncRegions _ _ state)
++  writable := by
++    intro address allowed
++    have span := refines.2 _ _ allowed
++    obtain ⟨found, region, read, matched, _, writable⟩ :=
++      stackPermission premises room span (syncRegions _ _ state)
++    exact ⟨found, region, read, matched, writable, span.2.2⟩
++  immutable := by
++    intro address allowed byte lo hi
++    by_contra! overlap
++    have inside : range.contains address 4 := (refines.2 _ _ allowed).2.1
++    apply textOutside premises room member lo hi
++    unfold StackRange.contains at *
++    omega
++
++end Routines.Popcount128.Interprocedural.LoopContext
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopData.lean b/proof/Routines/Popcount128/Interprocedural/LoopData.lean
+new file mode 100644
+index 0000000..74680ea
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopData.lean
+@@ -0,0 +1,103 @@
++import Routines.Popcount128.Interprocedural.ProofEntry
++import Routines.Popcount128.Interprocedural.ArithmeticIdentity
++
++/-! The cursor and byte-accumulator arithmetic used by the caller loop. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopData
++
++open ArithmeticIdentity
++
++def cursor (input : Word) (index : Nat) : Word :=
++  input + BitVec.ofNat 32 (4 * index)
++
++theorem cursorAddress {input : Word} {index : Nat}
++    (fits : input.toNat + 16 < 2 ^ 32) (bound : index ≤ 4) :
++    (cursor input index).toNat = input.toNat + 4 * index := by
++  unfold cursor
++  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 4 * index < 2 ^ 32)]
++  exact Nat.mod_eq_of_lt (by omega)
++
++theorem cursorAdvance {input : Word} {index : Nat}
++    (fits : input.toNat + 16 < 2 ^ 32) (bound : index < 4) :
++    cursor input index + 4#32 = cursor input (index + 1) := by
++  apply BitVec.eq_of_toNat_eq
++  rw [BitVec.toNat_add, cursorAddress fits (by omega : index ≤ 4),
++    cursorAddress fits (by omega : index + 1 ≤ 4)]
++  change (input.toNat + 4 * index + 4) % 2 ^ 32 = input.toNat + 4 * (index + 1)
++  rw [Nat.mod_eq_of_lt (by omega)]
++  omega
++
++theorem cursorNonzero {input : Word} {index : Nat}
++    (fits : input.toNat + 16 < 2 ^ 32) (nonzero : input ≠ 0) (bound : index ≤ 4) :
++    cursor input index ≠ 0 := by
++  intro zero
++  have positive : 0 < input.toNat := by
++    by_contra! notPositive
++    apply nonzero
++    apply BitVec.eq_of_toNat_eq
++    change input.toNat = 0
++    omega
++  have eq := congrArg BitVec.toNat zero
++  rw [cursorAddress fits bound] at eq
++  change input.toNat + 4 * index = 0 at eq
++  omega
++
++theorem cursorAtEnd {input : Word} {index : Nat}
++    (fits : input.toNat + 16 < 2 ^ 32) (bound : index ≤ 4) :
++    cursor input index = input + 16 ↔ index = 4 := by
++  change cursor input index = cursor input 4 ↔ index = 4
++  constructor
++  · intro eq
++    have addr := congrArg BitVec.toNat eq
++    rw [cursorAddress fits bound, cursorAddress fits (by decide : 4 ≤ 4)] at addr
++    omega
++  · rintro rfl
++    rfl
++
++def countPrefix (memory : Word → Word) (input : Word) : Nat → Nat
++  | 0 => 0
++  | i + 1 => countPrefix memory input i + (memory (cursor input i)).cpop.toNat
++
++theorem countPrefixBound (memory : Word → Word) (input : Word) (index : Nat) :
++    countPrefix memory input index ≤ 32 * index := by
++  induction index with
++  | zero => exact Nat.le_refl 0
++  | succ i ih =>
++    have count := BitVec.toNat_cpop_le (memory (cursor input i))
++    simp [countPrefix]
++    omega
++
++theorem countPrefixFitsByte (memory : Word → Word) (input : Word) {index : Nat} (bound : index ≤ 4) :
++    countPrefix memory input index < 2 ^ 8 := by
++  have count := countPrefixBound memory input index
++  omega
++
++/-- Reloading the accumulator as a word, adding one SWAR count, then
++spilling its low byte gives the next accumulator representation. -/
++theorem accumulatorStep (memory : Word → Word) (input : Word) (index : Nat) :
++    ((BitVec.ofNat 8 (countPrefix memory input index)).setWidth 32 +
++      swar (memory (cursor input index))).setWidth 8 =
++      BitVec.ofNat 8 (countPrefix memory input (index + 1)) := by
++  rw [BitVec.setWidth_add _ _ (by decide), BitVec.setWidth_setWidth_of_le _ (by decide : 8 ≤ 32)]
++  have unchanged : (BitVec.ofNat 8 (countPrefix memory input index)).setWidth 8 =
++      BitVec.ofNat 8 (countPrefix memory input index) := by simp
++  rw [unchanged]
++  have shrunk : (swar (memory (cursor input index))).setWidth 8 =
++      BitVec.ofNat 8 (memory (cursor input index)).cpop.toNat := by
++    change BitVec.ofNat 8 (swar (memory (cursor input index))).toNat = _
++    rw [swarCpop]
++  rw [shrunk]
++  apply BitVec.eq_of_toNat_eq
++  simp only [BitVec.toNat_add, BitVec.toNat_ofNat, countPrefix]
++  omega
++
++theorem countPrefixFinal (memory : Word → Word) (input : Word) :
++    countPrefix memory input 4 = (inputBits memory input).cpop.toNat := by
++  have start : cursor input 0 = input := BitVec.add_zero _
++  have second : cursor input 1 = input + 4 := rfl
++  have third : cursor input 2 = input + 8 := rfl
++  have fourth : cursor input 3 = input + 12 := rfl
++  simp only [countPrefix, start, second, third, fourth, inputBits, BitVec.toNat_cpop_append]
++  omega
++
++end Routines.Popcount128.Interprocedural.LoopData
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopEntry.lean b/proof/Routines/Popcount128/Interprocedural/LoopEntry.lean
+new file mode 100644
+index 0000000..8283c00
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopEntry.lean
+@@ -0,0 +1,181 @@
++import Routines.Popcount128.Interprocedural.LoopHead
++import Routines.Popcount128.Interprocedural.IntoIter
++import Riscfree.RV32.Entry
++
++/-! From the root entry through the prologue, the actual `into_iter` call,
++and the iterator spills to the loop head with no element counted. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopEntry
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame LoopContext LoopSteps LoopData LoopBody LoopHead
++
++variable {base resume input top : Word} {stack range : StackRange} {memory : Word → Word} {entry : Machine}
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 8000000 in
++theorem start (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) :
++    ∃ count mem ra a0 a1 a2, Head range entry resume input top memory 0 mem ∧
++      LinkedTrace (program.images base) range (programPolicy range input) resume count entry
++        (sync base { entry with mem } (⟨36, allocatedSP top, ra, a0, a1, a2⟩ : MainState)) := by
++  have aligned : top.toNat % 16 = 0 := premises.stackAligned
++  obtain ⟨a1, a1Stored⟩ := premises.registers 11 (by decide)
++  obtain ⟨a2, a2Stored⟩ := premises.registers 12 (by decide)
++  let sp := allocatedSP top
++  let p0 : MainState := ⟨0, top, resume, input, a1, a2⟩
++  have entryEq : sync base { entry with mem := entry.mem } p0 = entry := by
++    refine syncSelf base _ p0 ?_ ?_ ?_
++    · intro index member
++      change index ∈ ([1, 2, 10, 11, 12] : List (Fin 32)) at member
++      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
++      rcases member with rfl | rfl | rfl | rfl | rfl
++      · exact premises.mode.ra
++      · exact readReg_succ.mpr premises.spRead
++      · exact readReg_succ.mpr premises.argument
++      · exact readReg_succ.mpr a1Stored
++      · exact readReg_succ.mpr a2Stored
++    · change entry.regs.get? Register.PC = some (base + 0#32)
++      rw [BitVec.add_zero]
++      exact premises.pc
++    · change entry.regs.get? Register.nextPC = some (base + 0#32)
++      rw [BitVec.add_zero]
++      exact premises.nextPC
++  have span15 : stackSpan range (sp + 15).toNat 1 := slotSpan room aligned 15 1 (by decide) (by decide) (by decide)
++  have span16 : stackSpan range (sp + 16).toNat 4 := slotSpan room aligned 16 4 (by decide) (by decide) (by decide)
++  have span20 : stackSpan range (sp + 20).toNat 4 := slotSpan room aligned 20 4 (by decide) (by decide) (by decide)
++  have span28 : stackSpan range (sp + 28).toNat 4 := slotSpan room aligned 28 4 (by decide) (by decide) (by decide)
++  have agrees0 : Agrees range entry entry.mem := fun _ _ => rfl
++  let m1 := storeWord entry.mem (sp + 28).toNat resume
++  have agrees1 : Agrees range entry m1 := agreesWord agrees0 span28 resume
++  let m2 := storeByte m1 (sp + 15).toNat ((0 : Word).setWidth 8)
++  have agrees2 : Agrees range entry m2 := agreesByte agrees1 span15 _
++  have c0 := LoopContext.main premises room agrees0
++  have c1 := LoopContext.main premises room agrees1
++  have c2 := LoopContext.main premises room agrees2
++  let p1 : MainState := ⟨4, sp, resume, input, a1, a2⟩
++  let p2 : MainState := ⟨8, sp, resume, input, a1, a2⟩
++  let p3 : MainState := ⟨12, sp, resume, input, 0, a2⟩
++  let p4 : MainState := ⟨16, sp, resume, input, 0, a2⟩
++  let p6 : MainState := ⟨(IntoIterCode.image base).base - base, sp, base + 24, input, 0, a2⟩
++  have t0 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := entry.mem } p0) (sync base { entry with mem := entry.mem } p1) :=
++    c0.addi ⟨0, by change 0 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead p0 (index := 2) (by decide))
++      (by decide) (by advance [mainPC]) (insideTop room p0 rfl) (inside room p1 rfl)
++  have t1 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := entry.mem } p1) (sync base { entry with mem := m1 } p2) :=
++    c0.sw (imm := 28) (pointer := sp) (value := resume) (address := reg 2) (src := reg 1)
++      ⟨1, by change 1 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead p1 (index := 2) (by decide)) (syncRead p1 (index := 1) (by decide))
++      span28 (by advance [mainPC]) (inside room p1 rfl) (inside room p2 rfl)
++  have t2 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := m1 } p2) (sync base { entry with mem := m1 } p3) :=
++    c1.addi ⟨2, by change 2 < MainCode.instructions.length; decide⟩ rfl rfl rfl (by decide) (by advance [mainPC])
++      (inside room p2 rfl) (inside room p3 rfl)
++  have t3 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := m1 } p3) (sync base { entry with mem := m2 } p4) :=
++    c1.sb (imm := 15) (pointer := sp) (value := 0) (address := reg 2) (src := reg 11)
++      ⟨3, by change 3 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead p3 (index := 2) (by decide)) (syncRead p3 (index := 11) (by decide))
++      span15 (bytePermission premises room span15 rfl true) (by advance [mainPC])
++      (inside room p3 rfl) (inside room p4 rfl)
++  have t4 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 2
++      (sync base { entry with mem := m2 } p4) (sync base { entry with mem := m2 } p6) :=
++    pair (callee := (IntoIterCode.image base)) (sp := sp) (ra := resume) (a0 := input) (a1 := 0) (a2 := a2)
++      c2 ⟨4, by change 4 < MainCode.instructions.length; decide⟩ ⟨5, by change 5 < MainCode.instructions.length; decide⟩ (imm := 0xfc4) rfl rfl rfl
++      (by
++        change base + BitVec.ofInt 32 (-44) = base + (16#32 + (0xfc4#12).signExtend 32)
++        rw [show BitVec.ofInt 32 (-44) = 16#32 + (0xfc4#12).signExtend 32 by decide])
++      (by change (16#32 + (0xfc4#12).signExtend 32).toNat % 4 = 0; decide)
++      (spLow room) (spHigh room)
++  obtain ⟨child, nested, size⟩ := LoopSteps.child room aligned
++  have refines : (privatePolicy child).refines (programPolicy range input) := by
++    have toRange {address width : Nat} (span : alignedStack child address width) :
++        stackSpan range address width :=
++      ⟨span.1, StackRange.containsParent nested.1 span.2.1, span.2.2⟩
++    exact ⟨fun _ _ own => Or.inl (toRange own), fun _ _ own => toRange own⟩
++  have linkBits := alignedBits (base + 24)
++    (alignedOffset base 24 c2.loaded.aligned (by decide))
++  have calleeContext : WordContext (IntoIterCode.image base) (privatePolicy child) (base + 24)
++      (sync base { entry with mem := m2 } p6) :=
++    LoopContext.callee premises room agrees2 (IntoIterCode.image base) (intoIterMember base)
++      IntoIterCode.linkedWordsDecode (by change ∀ entry ∈ IntoIterCode.instructions, _; decide)
++      (continuationOutside (by decide) (by decide)) (by rw [BitVec.and_comm]; exact maskEven _ linkBits.1) linkBits.2 refines p6 rfl
++  obtain ⟨final, call, _, _, after, shape⟩ :=
++    IntoIter.sailExact (range := child) (sp := sp) (input := input) (initialA1 := 0) calleeContext
++      (by rw [size]; exact nested.2.1.le) nested.2.1 nested.2.2
++  let p24 : MainState := ⟨24, sp, base + 24, input, input + 16, a2⟩
++  have startEq : sync (IntoIterCode.image base).base (sync base { entry with mem := m2 } p6)
++      ({pc := 0, sp, a0 := input, a1 := 0} : LeafState) = sync base { entry with mem := m2 } p6 :=
++    enter (IntoIterCode.image base) _ sp _ _ _ _
++  have finalEq : final = sync base { entry with mem := after } p24 := by
++    rw [shape, syncWithMem]
++    exact leave (IntoIterCode.image base) _ 24 sp (base + 24) input 0 a2 sp input (input + 16)
++  have body := call.trace
++  rw [startEq, finalEq] at body
++  have bodyWide := body.weaken (other := (program.images base)) (outer := range)
++    (larger := programPolicy range input) (newStop := resume) (fun _ member => List.mem_singleton.mp member ▸ intoIterMember base)
++    nested.1 refines
++    (by simpa using avoidsResume premises (target := (IntoIterCode.image base)) (intoIterMember base))
++  have spAt : sp.toNat = top.toNat - 32 := spNat room
++  have slot15 : (sp + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have slot16 : (sp + 16).toNat = top.toNat - 32 + 16 := slot room 16 (by decide)
++  have slot20 : (sp + 20).toNat = top.toNat - 32 + 20 := slot room 20 (by decide)
++  have slot28 : (sp + 28).toNat = top.toNat - 32 + 28 := slot room 28 (by decide)
++  have kept (byte : Nat) (allowed : ¬ range.contains byte 1 ∨ sp.toNat ≤ byte) :
++      after[byte]? = m2[byte]? := by
++    have frame := call.memory byte ?_
++    · rw [finalEq, syncMem, syncMem] at frame
++      exact frame
++    intro address width writes low high
++    have childLow := nested.1.1
++    have childTop := nested.2.1
++    have own := writes.2.1
++    have spEq : sp.toNat = (allocatedSP top).toNat := rfl
++    have rangeTop := room.atTop
++    unfold StackRange.contains at own allowed
++    omega
++  have agreesAfter : Agrees range entry after := fun byte outside =>
++    (kept byte (Or.inl outside)).trans (agrees2 byte outside)
++  let m3 := storeWord after (sp + 16).toNat input
++  have agrees3 : Agrees range entry m3 := agreesWord agreesAfter span16 input
++  let m4 := storeWord m3 (sp + 20).toNat (input + 16)
++  have agrees4 : Agrees range entry m4 := agreesWord agrees3 span20 (input + 16)
++  have cAfter := LoopContext.main premises room agreesAfter
++  have c3 := LoopContext.main premises room agrees3
++  have c4 := LoopContext.main premises room agrees4
++  let p28 : MainState := ⟨28, sp, base + 24, input, input + 16, a2⟩
++  let p32 : MainState := ⟨32, sp, base + 24, input, input + 16, a2⟩
++  let p36 : MainState := ⟨36, sp, base + 24, input, input + 16, a2⟩
++  have t6 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := after } p24) (sync base { entry with mem := m3 } p28) :=
++    cAfter.sw (imm := 16) (pointer := sp) (value := input) (address := reg 2) (src := reg 10)
++      ⟨6, by change 6 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead p24 (index := 2) (by decide)) (syncRead p24 (index := 10) (by decide))
++      span16 (by advance [mainPC]) (inside room p24 rfl) (inside room p28 rfl)
++  have t7 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := m3 } p28) (sync base { entry with mem := m4 } p32) :=
++    c3.sw (imm := 20) (pointer := sp) (value := input + 16) (address := reg 2) (src := reg 11)
++      ⟨7, by change 7 < MainCode.instructions.length; decide⟩ rfl rfl (syncRead p28 (index := 2) (by decide)) (syncRead p28 (index := 11) (by decide))
++      span20 (by advance [mainPC]) (inside room p28 rfl) (inside room p32 rfl)
++  have t8 : LinkedTrace [(MainCode.image base)] range (programPolicy range input) resume 1
++      (sync base { entry with mem := m4 } p32) (sync base { entry with mem := m4 } p36) :=
++    c4.jump ⟨8, by change 8 < MainCode.instructions.length; decide⟩ rfl rfl (by change (36#32).toNat % 4 = 0; decide) (by advance [mainPC])
++      (inside room p32 rfl) (inside room p36 rfl)
++  have before := lift (t0.append (t1.append (t2.append (t3.append t4)))) c0.stopOutside
++  have afterCall := lift (t6.append (t7.append t8)) c0.stopOutside
++  have whole := (before.append bodyWide).append afterCall
++  rw [entryEq] at whole
++  refine ⟨_, m4, base + 24, input, input + 16, a2, ⟨agrees4, ?_, ?_, ?_, ?_⟩, whole⟩
++  · have stored : WordAt m1 (sp + 28).toNat resume := wordAtStore _ _ _
++    have onFrame : WordAt m2 (sp + 28).toNat resume := stored.storeByteOther (by omega)
++    have kept' : WordAt after (sp + 28).toNat resume :=
++      onFrame.congr fun byte low high => kept byte (Or.inr (by omega))
++    exact (kept'.storeOther (by omega)).storeOther (by omega)
++  · have zero : BitVec.ofNat 8 (countPrefix memory input 0) = (0 : Word).setWidth 8 := rfl
++    rw [zero]
++    change (storeWord (storeWord after (sp + 16).toNat input) (sp + 20).toNat (input + 16))[(sp + 15).toNat]? = _
++    rw [storeWordOutside _ _ _ _ (by omega), storeWordOutside _ _ _ _ (by omega), kept _ (Or.inr (by omega))]
++    exact storeByteSame _ _ _
++  · rw [cursorZero]
++    exact (wordAtStore _ _ _).storeOther (by omega)
++  · exact wordAtStore _ _ _
++
++end Routines.Popcount128.Interprocedural.LoopEntry
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopHead.lean b/proof/Routines/Popcount128/Interprocedural/LoopHead.lean
+new file mode 100644
+index 0000000..a5da071
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopHead.lean
+@@ -0,0 +1,110 @@
++import Routines.Popcount128.Interprocedural.LoopCall
++import Routines.Popcount128.Interprocedural.LoopBody
++
++/-! The caller's loop invariant at the loop head (offset 36), its
++establishment from the root entry, its preservation by one iteration, and
++the exit through the epilogue. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopHead
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame LoopContext LoopSteps LoopData LoopBody LoopCall
++
++variable {base resume input top : Word} {stack range : StackRange} {memory : Word → Word} {entry : Machine}
++
++/-- At the loop head after `index` elements: bytes outside the frame range are
++the entry bytes, the saved return address is in its slot, the byte total holds
++the count of the first `index` words, and the iterator object holds the
++cursor to element `index` and the end pointer. -/
++structure Head (range : StackRange) (entry : Machine) (resume input top : Word)
++    (memory : Word → Word) (index : Nat) (mem : ByteMemory) : Prop where
++  agrees : Agrees range entry mem
++  saved : WordAt mem (allocatedSP top + 28).toNat resume
++  total : mem[(allocatedSP top + 15).toNat]? = some (BitVec.ofNat 8 (countPrefix memory input index))
++  cursorWord : WordAt mem (allocatedSP top + 16).toNat (cursor input index)
++  limitWord : WordAt mem (allocatedSP top + 20).toNat (input + 16)
++
++theorem cursorZero (input : Word) : cursor input 0 = input := BitVec.add_zero _
++
++theorem cursorMember {index : Nat} (bound : index < 4) : cursor input index ∈ inputAddresses input := by
++  interval_cases index
++  · simp [inputAddresses, cursorZero]
++  · exact List.mem_cons_of_mem _ (List.mem_cons_self ..)
++  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
++  · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 8000000 in
++/-- One loop iteration over a present element. -/
++theorem step (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {index : Nat} (bound : index < 4) {mem : ByteMemory}
++    (head : Head range entry resume input top memory index mem) (ra a0 a1 a2 : Word) :
++    ∃ count mem' ra' a0' a1' a2', Head range entry resume input top memory (index + 1) mem' ∧
++      LinkedTrace (program.images base) range (programPolicy range input) resume count
++        (sync base { entry with mem } (⟨36, allocatedSP top, ra, a0, a1, a2⟩ : MainState))
++        (sync base { entry with mem := mem' } (⟨36, allocatedSP top, ra', a0', a1', a2'⟩ : MainState)) := by
++  have fits := premises.inputFits
++  have notEnd : cursor input index ≠ input + 16 := fun same =>
++    absurd ((cursorAtEnd fits bound.le).mp same) (by omega)
++  obtain ⟨n1, after, a1', called, cursorAfter, limitAfter, kept⟩ :=
++    toNext premises room head.agrees (ra := ra) (a0 := a0) (a1 := a1) (a2 := a2)
++      head.cursorWord head.limitWord
++  rw [if_neg notEnd] at called cursorAfter
++  have spAt : (allocatedSP top).toNat = top.toNat - 32 := spNat room
++  have slot15 : (allocatedSP top + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have slot16 : (allocatedSP top + 16).toNat = top.toNat - 32 + 16 := slot room 16 (by decide)
++  have slot20 : (allocatedSP top + 20).toNat = top.toNat - 32 + 20 := slot room 20 (by decide)
++  have slot24 : (allocatedSP top + 24).toNat = top.toNat - 32 + 24 := slot room 24 (by decide)
++  have slot28 : (allocatedSP top + 28).toNat = top.toNat - 32 + 28 := slot room 28 (by decide)
++  have agreesAfter : Agrees range entry after := fun byte outside =>
++    (kept byte (Or.inl outside)).trans (head.agrees byte outside)
++  have totalAfter : after[(allocatedSP top + 15).toNat]? =
++      some (BitVec.ofNat 8 (countPrefix memory input index)) := by
++    rw [kept _ (Or.inr (by omega))]
++    exact head.total
++  have savedAfter : WordAt after (allocatedSP top + 28).toNat resume :=
++    head.saved.congr fun byte low high => kept byte (Or.inr (by omega))
++  obtain ⟨a0', a2', body⟩ := advance premises room agreesAfter (ra := base + 48) (a1 := a1') (a2 := a2)
++    (cursorNonzero fits premises.nonnull bound.le) (cursorMember bound) totalAfter
++  rw [accumulatorStep] at body
++  have aligned : top.toNat % 16 = 0 := premises.stackAligned
++  refine ⟨_, _, _, _, _, _, ⟨?_, ?_, ?_, ?_, ?_⟩, called.append body⟩
++  · exact agreesByte (agreesWord agreesAfter (slotSpan room aligned 24 4 (by decide) (by decide) (by decide)) _)
++      (slotSpan room aligned 15 1 (by decide) (by decide) (by decide)) _
++  · exact (savedAfter.storeOther (by omega)).storeByteOther (by omega)
++  · exact storeByteSame _ _ _
++  · rw [← cursorAdvance fits bound]
++    exact (cursorAfter.storeOther (by omega)).storeByteOther (by omega)
++  · exact (limitAfter.storeOther (by omega)).storeByteOther (by omega)
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 8000000 in
++/-- The fifth `next` call finds the iterator exhausted; the caller returns. -/
++theorem stop (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) {mem : ByteMemory}
++    (head : Head range entry resume input top memory 4 mem) (ra a0 a1 a2 : Word) :
++    ∃ count mem' a1' a2', LinkedTrace (program.images base) range (programPolicy range input) resume count
++        (sync base { entry with mem } (⟨36, allocatedSP top, ra, a0, a1, a2⟩ : MainState))
++        (sync base { entry with mem := mem' } (⟨resume - base, top, resume,
++          (BitVec.ofNat 8 (countPrefix memory input 4)).setWidth 32, a1', a2'⟩ : MainState)) := by
++  have fits := premises.inputFits
++  have atEnd : cursor input 4 = input + 16 := (cursorAtEnd fits (by decide)).mpr rfl
++  obtain ⟨n1, after, a1', called, _, _, kept⟩ :=
++    toNext premises room head.agrees (ra := ra) (a0 := a0) (a1 := a1) (a2 := a2)
++      head.cursorWord head.limitWord
++  rw [if_pos atEnd] at called
++  have slot15 : (allocatedSP top + 15).toNat = top.toNat - 32 + 15 := slot room 15 (by decide)
++  have slot28 : (allocatedSP top + 28).toNat = top.toNat - 32 + 28 := slot room 28 (by decide)
++  have spAt : (allocatedSP top).toNat = top.toNat - 32 := spNat room
++  have agreesAfter : Agrees range entry after := fun byte outside =>
++    (kept byte (Or.inl outside)).trans (head.agrees byte outside)
++  have totalAfter : after[(allocatedSP top + 15).toNat]? =
++      some (BitVec.ofNat 8 (countPrefix memory input 4)) := by
++    rw [kept _ (Or.inr (by omega))]
++    exact head.total
++  have savedAfter : WordAt after (allocatedSP top + 28).toNat resume :=
++    head.saved.congr fun byte low high => kept byte (Or.inr (by omega))
++  exact ⟨_, _, a1', a2, called.append (finish premises room agreesAfter (ra := base + 48)
++    totalAfter savedAfter)⟩
++
++end Routines.Popcount128.Interprocedural.LoopHead
+diff --git a/proof/Routines/Popcount128/Interprocedural/LoopSteps.lean b/proof/Routines/Popcount128/Interprocedural/LoopSteps.lean
+new file mode 100644
+index 0000000..87cb8e9
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/LoopSteps.lean
+@@ -0,0 +1,198 @@
++import Routines.Popcount128.Interprocedural.LoopContext
++
++/-! Shared steps of the caller: slot arithmetic, the actual call pairs in the
++full register view, and the switch into and out of a helper's view. -/
++
++namespace Routines.Popcount128.Interprocedural.LoopSteps
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame LoopContext
++
++variable {stack range : StackRange} {top base : Word}
++
++theorem room32 (room : Room stack range top) : 32 ≤ top.toNat := by
++  have := room.room; omega
++
++theorem spNat (room : Room stack range top) : (allocatedSP top).toNat = top.toNat - 32 :=
++  allocatedNat top (room32 room)
++
++theorem slot (room : Room stack range top) (offset : Nat) (small : offset < 32) :
++    (allocatedSP top + BitVec.ofNat 32 offset).toNat = top.toNat - 32 + offset :=
++  MainFrame.slotNat top (room32 room) offset small
++
++theorem slotSpan (room : Room stack range top) (aligned : top.toNat % 16 = 0)
++    (offset width : Nat) (fits : offset + width ≤ 32) (supported : width ∈ [1, 4])
++    (offsetAligned : offset % width = 0) :
++    stackSpan range (allocatedSP top + BitVec.ofNat 32 offset).toNat width := by
++  rw [slot room offset (by simp at supported; omega)]
++  have := room.room
++  have := room.atTop
++  refine ⟨supported, ⟨?_, ?_, ?_⟩, ?_⟩
++  · simp at supported; omega
++  · omega
++  · omega
++  · simp at supported
++    rcases supported with rfl | rfl <;> omega
++
++theorem spLow (room : Room stack range top) : range.low ≤ (allocatedSP top).toNat := by
++  rw [spNat room]; have := room.room; omega
++
++theorem spHigh (room : Room stack range top) : (allocatedSP top).toNat ≤ range.high := by
++  rw [spNat room]; have := room.atTop; omega
++
++theorem topLow (room : Room stack range top) : range.low ≤ top.toNat := by
++  have := room.room; omega
++
++theorem topHigh (room : Room stack range top) : top.toNat ≤ range.high := room.atTop.ge
++
++theorem spAligned (room : Room stack range top) (aligned : top.toNat % 16 = 0) :
++    (allocatedSP top).toNat % 16 = 0 := by
++  rw [spNat room]; have := room32 room; omega
++
++/-- A 16-byte helper range directly below the caller's frame. -/
++theorem child (room : Room stack range top) (aligned : top.toNat % 16 = 0) :
++    ∃ child : StackRange, child.childAt range (allocatedSP top) ∧ child.low + 16 = child.high :=
++  range.reserve _ 16 (by rw [spNat room]; have := room.room; omega) (spHigh room) (spAligned room aligned)
++
++theorem inside {frame : Machine} {base : Word} (room : Room stack range top) (state : MainState)
++    (atSP : state.sp = allocatedSP top) : range.spWithin (sync base frame state) :=
++  mainSpWithin state (atSP ▸ spLow room) (atSP ▸ spHigh room)
++
++theorem insideTop {frame : Machine} {base : Word} (room : Room stack range top) (state : MainState)
++    (atSP : state.sp = top) : range.spWithin (sync base frame state) :=
++  mainSpWithin state (atSP ▸ topLow room) (atSP ▸ topHigh room)
++
++theorem alignedOffset (base offset : Word) (baseAligned : base.toNat % 4 = 0)
++    (offsetAligned : offset.toNat % 4 = 0) : (base + offset).toNat % 4 = 0 := by
++  rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ (by decide)]
++  omega
++
++theorem continuationOutside {base helperOffset continuation : Word} {code : Code}
++    (length : 4 * code.length < 2 ^ 32)
++    (outside : (continuation - helperOffset).toNat ≥ 4 * code.length) :
++    ∀ index, (LinkedImage.mk (base + helperOffset) code).address index ≠ base + continuation := by
++  intro index same
++  change base + helperOffset + BitVec.ofNat 32 (index.val * 4) = base + continuation at same
++  rw [BitVec.add_assoc] at same
++  have relative := congrArg (fun address : Word => address - base) same
++  dsimp only at relative
++  rw [BitVec.add_comm base, BitVec.add_comm base continuation, BitVec.add_sub_cancel,
++    BitVec.add_sub_cancel] at relative
++  have distance := congrArg (fun address : Word => address - helperOffset) relative
++  dsimp only at distance
++  rw [BitVec.add_comm helperOffset, BitVec.add_sub_cancel] at distance
++  have number := congrArg BitVec.toNat distance
++  have within := index.isLt
++  change index.val < code.length at within
++  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at number
++  omega
++
++set_option maxRecDepth 10000 in
++theorem pair {frame : Machine} {policy : AccessPolicy} {stop sp ra a0 a1 a2 : Word} {callee : LinkedImage}
++    (context : WordContext (MainCode.image base) policy stop frame) (index linkIndex : Fin (MainCode.image base).code.length)
++    {imm : BitVec 12} (auipc : (MainCode.image base).code[index.val].2 = .UTYPE (0, reg 1, .AUIPC))
++    (jalr : (MainCode.image base).code[linkIndex.val].2 = .JALR (imm, reg 1, reg 1))
++    (adjacent : BitVec.ofNat 32 (index.val * 4) + 4#32 = BitVec.ofNat 32 (linkIndex.val * 4))
++    (destination : callee.base =
++      base + (BitVec.ofNat 32 (index.val * 4) + imm.signExtend 32))
++    (aligned : (BitVec.ofNat 32 (index.val * 4) + imm.signExtend 32).toNat % 4 = 0)
++    (low : range.low ≤ sp.toNat) (high : sp.toNat ≤ range.high) :
++    LinkedTrace [(MainCode.image base)] range policy stop 2
++      (sync base frame (⟨BitVec.ofNat 32 (index.val * 4), sp, ra, a0, a1, a2⟩ : MainState))
++      (sync base frame (⟨callee.base - base, sp,
++        base + (BitVec.ofNat 32 (linkIndex.val * 4) + 4#32), a0, a1, a2⟩ : MainState)) := by
++  let before : MainState := ⟨BitVec.ofNat 32 (index.val * 4), sp, ra, a0, a1, a2⟩
++  let linked : MainState := ⟨BitVec.ofNat 32 (linkIndex.val * 4), sp,
++    base + BitVec.ofNat 32 (index.val * 4) + (0#20 ++ 0#12), a0, a1, a2⟩
++  let entered : MainState := ⟨callee.base - base, sp,
++    base + (BitVec.ofNat 32 (linkIndex.val * 4) + 4#32), a0, a1, a2⟩
++  have beforeStep : LinkedTrace [(MainCode.image base)] range policy stop 1
++      (sync base frame before) (sync base frame linked) :=
++    context.auipc index auipc rfl (by decide)
++      (⟨adjacent.symm, fun other _ => by fin_cases other <;> rfl⟩)
++      (mainSpWithin before low high) (mainSpWithin linked low high)
++  have inputRA : linked.ra = base + BitVec.ofNat 32 (index.val * 4) := by
++    change base + BitVec.ofNat 32 (index.val * 4) + 0#32 = _
++    rw [BitVec.add_zero]
++  have bits := alignedBits callee.base
++    (destination.symm ▸ alignedOffset base _ context.loaded.aligned aligned)
++  have afterStep : LinkedTrace [(MainCode.image base)] range policy stop 1
++      (sync base frame linked) (sync base frame entered) := by
++    refine context.jalrLink linkIndex jalr rfl (syncRead linked (index := 1) (by decide)) ?_ ?_
++      (by decide) rfl ?_ (mainSpWithin linked low high) (mainSpWithin entered low high)
++    · change BitVec.ofBool (linked.ra + imm.signExtend 32)[1] = _
++      rw [inputRA, BitVec.add_assoc, ← destination, bits.2]
++      rfl
++    · change base + (callee.base - base) = 0xfffffffe#32 &&& (linked.ra + imm.signExtend 32)
++      rw [inputRA, BitVec.add_comm base, BitVec.sub_add_cancel]
++      rw [BitVec.add_assoc, ← destination, maskEven _ bits.1]
++    · intro other _
++      fin_cases other <;> try rfl
++      change base + (BitVec.ofNat 32 (linkIndex.val * 4) + 4#32) =
++        base + BitVec.ofNat 32 (linkIndex.val * 4) + 4#32
++      rw [BitVec.add_assoc]
++  exact beforeStep.append afterStep
++
++private theorem leafInside : ∀ index ∈ tracked LeafState, index ∈ tracked MainState := by
++  intro index member
++  change index ∈ ([1, 2, 10, 11, 12] : List (Fin 32))
++  change index ∈ ([2, 10, 11] : List (Fin 32)) at member
++  simp only [List.mem_cons, List.not_mem_nil, or_false] at *
++  rcases member with rfl | rfl | rfl <;> decide
++
++/-- A helper starts from the caller's synchronized state. -/
++theorem enter (callee : LinkedImage) (frame : Machine) (sp ra a0 a1 a2 : Word) :
++    sync callee.base (sync base frame
++        (⟨callee.base - base, sp, ra, a0, a1, a2⟩ : MainState))
++      ({pc := 0, sp, a0, a1} : LeafState) =
++      sync base frame (⟨callee.base - base, sp, ra, a0, a1, a2⟩ : MainState) := by
++  apply syncInside _ _ _ _ _ leafInside
++  · intro index _
++    fin_cases index <;> rfl
++  · change base + (callee.base - base) = callee.base + 0#32
++    rw [BitVec.add_zero, BitVec.add_comm base, BitVec.sub_add_cancel]
++
++/-- A helper's final state, in the caller's view at the continuation. -/
++theorem leave (callee : LinkedImage) (frame : Machine) (offset sp ra a0 a1 a2 sp' a0' a1' : Word) :
++    sync callee.base (sync base frame
++        (⟨callee.base - base, sp, ra, a0, a1, a2⟩ : MainState))
++      ({pc := base + offset - callee.base, sp := sp', a0 := a0', a1 := a1'} : LeafState) =
++      sync base frame (⟨offset, sp', ra, a0', a1', a2⟩ : MainState) := by
++  apply syncInside _ _ _ _ _ leafInside
++  · intro index _
++    fin_cases index <;> rfl
++  · change base + offset = callee.base + (base + offset - callee.base)
++    rw [BitVec.add_comm callee.base, BitVec.sub_add_cancel]
++
++/-- Every word of a mapped image differs from the caller's return address. -/
++theorem avoidsResume {base resume input top : Word} {memory : Word → Word} {entry : Machine}
++    (premises : ProofEntry base resume input top stack memory entry)
++    {target : LinkedImage} (member : target ∈ (program.images base)) :
++    ∀ index, target.address index ≠ resume := by
++  intro index isStop
++  have loaded := premises.text target member
++  have fits := loaded.fits
++  have within := index.isLt
++  have addr : (target.address index).toNat = target.base.toNat + index.val * 4 := by
++    rw [LinkedImage.address, BitVec.toNat_add, BitVec.toNat_ofNat,
++      Nat.mod_eq_of_lt (by omega : index.val * 4 < 2 ^ 32), Nat.mod_eq_of_lt (by omega)]
++  apply premises.resumeOutside
++  rw [← isStop, addr]
++  exact ⟨target, member, by omega, by omega⟩
++
++theorem positive {images : List LinkedImage} {policy : AccessPolicy} {stop : Word}
++    {count : Nat} {start final : Machine}
++    (trace : LinkedTrace images range policy stop count start final) (moved : start ≠ final) :
++    0 < count := by
++  cases trace with
++  | done => exact absurd rfl moved
++  | next => omega
++
++theorem lift {policy : AccessPolicy} {stop : Word} {count : Nat} {start final : Machine}
++    (trace : LinkedTrace [(MainCode.image base)] range policy stop count start final)
++    (avoids : ∀ index, (MainCode.image base).address index ≠ stop) :
++    LinkedTrace (program.images base) range policy stop count start final :=
++  trace.weaken (fun _ member => List.mem_singleton.mp member ▸ program.mainMember base) ⟨le_rfl, le_rfl⟩
++    ⟨fun _ _ h => h, fun _ _ h => h⟩ (by simpa using avoids)
++
++end Routines.Popcount128.Interprocedural.LoopSteps
+diff --git a/proof/Routines/Popcount128/Interprocedural/MainArith.lean b/proof/Routines/Popcount128/Interprocedural/MainArith.lean
+new file mode 100644
+index 0000000..e2e4c88
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/MainArith.lean
+@@ -0,0 +1,167 @@
++import Riscfree.RV32.WordCalls
++import Routines.Popcount128.Interprocedural.MainState
++import Routines.Popcount128.Interprocedural.MainCode
++import Routines.Popcount128.Interprocedural.ArithmeticIdentity
++
++/-! The exact 20-instruction SWAR block in the caller's full register view. -/
++
++namespace Routines.Popcount128.Interprocedural.MainArith
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode ArithmeticIdentity
++
++private def orderedSwar (word : Word) : Word :=
++  let pairs := word - ((word >>> (1 : Nat)) &&& 0x55555555#32)
++  let nibbles := (pairs &&& 0x33333333#32) + ((pairs >>> (2 : Nat)) &&& 0x33333333#32)
++  let bytes := (nibbles + (nibbles >>> (4 : Nat))) &&& 0x0f0f0f0f#32
++  (bytes * 0x01010101#32) >>> (24 : Nat)
++
++private theorem orderedSwar_eq (word : Word) : orderedSwar word = swar word := by
++  simp only [orderedSwar, swar]
++  rw [BitVec.add_comm (_ &&& 0x33333333#32)]
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 8000000 in
++theorem execute {base : Word} {range : StackRange} {policy : AccessPolicy} {stop : Word} {frame : Machine}
++    (context : WordContext (MainCode.image base) policy stop frame) {sp ra : Word}
++    (low : range.low ≤ sp.toNat) (high : sp.toNat ≤ range.high)
++    (word initialA1 initialA2 : Word) :
++    ∃ a0 a2, LinkedTrace [(MainCode.image base)] range policy stop 20
++        (sync base frame (⟨72, sp, ra, word, initialA1, initialA2⟩ : MainState))
++        (sync base frame (⟨152, sp, ra, a0, swar word, a2⟩ : MainState)) := by
++  have inRange (state : MainState) (same : state.sp = sp) : range.spWithin (sync base frame state) :=
++    mainSpWithin state (same ▸ low) (same ▸ high)
++  let s18 : MainState := ⟨72, sp, ra, word, initialA1, initialA2⟩
++  let v18 : Word := word >>> (1 : Nat)
++  let s19 : MainState := ⟨76, sp, ra, word, v18, initialA2⟩
++  have t18 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s18) (sync base frame s19) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s18 ⟨18, by change 18 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨18, by change 18 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s18 rfl) (inRange s19 rfl) (by rfl)
++    · exact Step.srli fetched decoded (syncRead s18 (index := 10) (by decide)) (by decide) (by advance [mainPC])
++  let v19 : Word := 0x55555000
++  let s20 : MainState := ⟨80, sp, ra, word, v18, v19⟩
++  have t19 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s19) (sync base frame s20) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s19 ⟨19, by change 19 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨19, by change 19 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s19 rfl) (inRange s20 rfl) (by rfl)
++    · exact Step.lui fetched decoded  (by decide) (by advance [mainPC])
++  let v20 : Word := v19 + 0x555
++  let s21 : MainState := ⟨84, sp, ra, word, v18, v20⟩
++  have t20 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s20) (sync base frame s21) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s20 ⟨20, by change 20 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨20, by change 20 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s20 rfl) (inRange s21 rfl) (by rfl)
++    · exact Step.addi fetched decoded (syncRead s20 (index := 12) (by decide)) (by decide) (by advance [mainPC])
++  let v21 : Word := v18 &&& v20
++  let s22 : MainState := ⟨88, sp, ra, word, v21, v20⟩
++  have t21 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s21) (sync base frame s22) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s21 ⟨21, by change 21 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨21, by change 21 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s21 rfl) (inRange s22 rfl) (by rfl)
++    · exact Step.and fetched decoded (syncRead s21 (index := 11) (by decide)) (syncRead s21 (index := 12) (by decide)) (by decide) (by advance [mainPC])
++  let v22 : Word := word - v21
++  let s23 : MainState := ⟨92, sp, ra, word, v22, v20⟩
++  have t22 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s22) (sync base frame s23) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s22 ⟨22, by change 22 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨22, by change 22 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s22 rfl) (inRange s23 rfl) (by rfl)
++    · exact Step.sub fetched decoded (syncRead s22 (index := 10) (by decide)) (syncRead s22 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v23 : Word := 0x33333000
++  let s24 : MainState := ⟨96, sp, ra, v23, v22, v20⟩
++  have t23 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s23) (sync base frame s24) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s23 ⟨23, by change 23 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨23, by change 23 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s23 rfl) (inRange s24 rfl) (by rfl)
++    · exact Step.lui fetched decoded  (by decide) (by advance [mainPC])
++  let v24 : Word := v23 + 0x333
++  let s25 : MainState := ⟨100, sp, ra, v23, v22, v24⟩
++  have t24 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s24) (sync base frame s25) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s24 ⟨24, by change 24 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨24, by change 24 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s24 rfl) (inRange s25 rfl) (by rfl)
++    · exact Step.addi fetched decoded (syncRead s24 (index := 10) (by decide)) (by decide) (by advance [mainPC])
++  let v25 : Word := v22 &&& v24
++  let s26 : MainState := ⟨104, sp, ra, v25, v22, v24⟩
++  have t25 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s25) (sync base frame s26) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s25 ⟨25, by change 25 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨25, by change 25 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s25 rfl) (inRange s26 rfl) (by rfl)
++    · exact Step.and fetched decoded (syncRead s25 (index := 11) (by decide)) (syncRead s25 (index := 12) (by decide)) (by decide) (by advance [mainPC])
++  let v26 : Word := v22 >>> (2 : Nat)
++  let s27 : MainState := ⟨108, sp, ra, v25, v26, v24⟩
++  have t26 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s26) (sync base frame s27) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s26 ⟨26, by change 26 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨26, by change 26 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s26 rfl) (inRange s27 rfl) (by rfl)
++    · exact Step.srli fetched decoded (syncRead s26 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v27 : Word := v26 &&& v24
++  let s28 : MainState := ⟨112, sp, ra, v25, v27, v24⟩
++  have t27 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s27) (sync base frame s28) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s27 ⟨27, by change 27 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨27, by change 27 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s27 rfl) (inRange s28 rfl) (by rfl)
++    · exact Step.and fetched decoded (syncRead s27 (index := 11) (by decide)) (syncRead s27 (index := 12) (by decide)) (by decide) (by advance [mainPC])
++  let v28 : Word := v25 + v27
++  let s29 : MainState := ⟨116, sp, ra, v28, v27, v24⟩
++  have t28 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s28) (sync base frame s29) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s28 ⟨28, by change 28 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨28, by change 28 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s28 rfl) (inRange s29 rfl) (by rfl)
++    · exact Step.add fetched decoded (syncRead s28 (index := 10) (by decide)) (syncRead s28 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v29 : Word := v28 >>> (4 : Nat)
++  let s30 : MainState := ⟨120, sp, ra, v28, v29, v24⟩
++  have t29 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s29) (sync base frame s30) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s29 ⟨29, by change 29 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨29, by change 29 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s29 rfl) (inRange s30 rfl) (by rfl)
++    · exact Step.srli fetched decoded (syncRead s29 (index := 10) (by decide)) (by decide) (by advance [mainPC])
++  let v30 : Word := v28 + v29
++  let s31 : MainState := ⟨124, sp, ra, v30, v29, v24⟩
++  have t30 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s30) (sync base frame s31) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s30 ⟨30, by change 30 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨30, by change 30 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s30 rfl) (inRange s31 rfl) (by rfl)
++    · exact Step.add fetched decoded (syncRead s30 (index := 10) (by decide)) (syncRead s30 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v31 : Word := 0xf0f1000
++  let s32 : MainState := ⟨128, sp, ra, v30, v31, v24⟩
++  have t31 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s31) (sync base frame s32) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s31 ⟨31, by change 31 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨31, by change 31 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s31 rfl) (inRange s32 rfl) (by rfl)
++    · exact Step.lui fetched decoded  (by decide) (by advance [mainPC])
++  let v32 : Word := v31 + 0xffffff0f
++  let s33 : MainState := ⟨132, sp, ra, v30, v32, v24⟩
++  have t32 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s32) (sync base frame s33) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s32 ⟨32, by change 32 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨32, by change 32 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s32 rfl) (inRange s33 rfl) (by rfl)
++    · exact Step.addi fetched decoded (syncRead s32 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v33 : Word := v30 &&& v32
++  let s34 : MainState := ⟨136, sp, ra, v33, v32, v24⟩
++  have t33 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s33) (sync base frame s34) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s33 ⟨33, by change 33 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨33, by change 33 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s33 rfl) (inRange s34 rfl) (by rfl)
++    · exact Step.and fetched decoded (syncRead s33 (index := 10) (by decide)) (syncRead s33 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v34 : Word := 0x1010000
++  let s35 : MainState := ⟨140, sp, ra, v33, v34, v24⟩
++  have t34 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s34) (sync base frame s35) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s34 ⟨34, by change 34 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨34, by change 34 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s34 rfl) (inRange s35 rfl) (by rfl)
++    · exact Step.lui fetched decoded  (by decide) (by advance [mainPC])
++  let v35 : Word := v34 + 0x101
++  let s36 : MainState := ⟨144, sp, ra, v33, v35, v24⟩
++  have t35 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s35) (sync base frame s36) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s35 ⟨35, by change 35 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨35, by change 35 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s35 rfl) (inRange s36 rfl) (by rfl)
++    · exact Step.addi fetched decoded (syncRead s35 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v36 : Word := v33 * v35
++  let s37 : MainState := ⟨148, sp, ra, v36, v35, v24⟩
++  have t36 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s36) (sync base frame s37) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s36 ⟨36, by change 36 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨36, by change 36 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s36 rfl) (inRange s37 rfl) (by rfl)
++    · exact Step.mul fetched decoded (syncRead s36 (index := 10) (by decide)) (syncRead s36 (index := 11) (by decide)) (by decide) (by advance [mainPC])
++  let v37 : Word := v36 >>> (24 : Nat)
++  let s38 : MainState := ⟨152, sp, ra, v36, v37, v24⟩
++  have t37 : LinkedTrace [(MainCode.image base)] range policy stop 1 (sync base frame s37) (sync base frame s38) := by
++    obtain ⟨fetched, decoded⟩ := context.fetched s37 ⟨37, by change 37 < MainCode.instructions.length; decide⟩ rfl
++    refine context.pureOne ⟨37, by change 37 < MainCode.instructions.length; decide⟩ rfl ?_ (inRange s37 rfl) (inRange s38 rfl) (by rfl)
++    · exact Step.srli fetched decoded (syncRead s37 (index := 10) (by decide)) (by decide) (by advance [mainPC])
++  have trace := t18.append (t19.append (t20.append (t21.append (t22.append (t23.append (t24.append (t25.append (t26.append (t27.append (t28.append (t29.append (t30.append (t31.append (t32.append (t33.append (t34.append (t35.append (t36.append (t37)))))))))))))))))))
++  have pairs : v20 = 0x55555555#32 := rfl
++  have nibbles : v24 = 0x33333333#32 := rfl
++  have bytes : v32 = 0x0f0f0f0f#32 := by decide
++  have multiplier : v35 = 0x01010101#32 := rfl
++  have value : v37 = swar word := by
++    rw [← orderedSwar_eq]
++    simp only [v37, v36, v33, v30, v29, v28, v27, v26, v25, v22, v21, v18, orderedSwar, pairs, nibbles, bytes, multiplier]
++  refine ⟨v36, v24, ?_⟩
++  rw [← value]
++  exact trace
++
++end Routines.Popcount128.Interprocedural.MainArith
+diff --git a/proof/Routines/Popcount128/Interprocedural/MainCode.lean b/proof/Routines/Popcount128/Interprocedural/MainCode.lean
+new file mode 100644
+index 0000000..4aa4cb5
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/MainCode.lean
+@@ -0,0 +1,79 @@
++import Routines.Popcount128.Interprocedural.IntoIterCode
++import Routines.Popcount128.Interprocedural.NextCode
++import Riscfree.RV32.Decode
++import Riscfree.RV32.ABI
++
++namespace Routines.Popcount128.Interprocedural.MainCode
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++
++def symbol : String := "popcount128"
++
++def instructions : List (BitVec 32 × instruction) :=
++  [ (0xfe010113, .ITYPE (0xfe0, reg 2, reg 2, .ADDI))  --   0: addi sp, sp, -0x20
++  , (0x00112e23, .STORE (28, reg 1, reg 2, 4))  --   4: sw ra, 0x1c(sp)
++  , (0x00000593, .ITYPE (0, reg 0, reg 11, .ADDI))  --   8: li a1, 0x0
++  , (0x00b107a3, .STORE (15, reg 11, reg 2, 1))  --  12: sb a1, 0xf(sp)
++  , (0x00000097, .UTYPE (0, reg 1, .AUIPC))  --  16: auipc ra, 0x0
++  , (0xfc4080e7, .JALR (0xfc4, reg 1, reg 1))  --  20: jalr -0x3c(ra) <_RNvXsb_NtCsfdHVUBLYipf_4core5arrayRAmj4_NtNtNtNtB7_4iter6traits7collect12IntoIterator9into_iterCs6Y8RcmcRrf7_16riscfree_starter>
++  , (0x00a12823, .STORE (16, reg 10, reg 2, 4))  --  24: sw a0, 0x10(sp)
++  , (0x00b12a23, .STORE (20, reg 11, reg 2, 4))  --  28: sw a1, 0x14(sp)
++  , (0x0040006f, .JAL (4, reg 0))  --  32: j 0x80001cb4 <popcount128+0x24>
++  , (0x01010513, .ITYPE (16, reg 2, reg 10, .ADDI))  --  36: addi a0, sp, 0x10
++  , (0x00000097, .UTYPE (0, reg 1, .AUIPC))  --  40: auipc ra, 0x0
++  , (0xf44080e7, .JALR (0xf44, reg 1, reg 1))  --  44: jalr -0xbc(ra) <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter>
++  , (0x00a12c23, .STORE (24, reg 10, reg 2, 4))  --  48: sw a0, 0x18(sp)
++  , (0x01812503, .LOAD (24, reg 2, reg 10, false, 4))  --  52: lw a0, 0x18(sp)
++  , (0x06050863, .BTYPE (112, reg 0, reg 10, .BEQ))  --  56: beqz a0, 0x80001d38 <popcount128+0xa8>
++  , (0x0040006f, .JAL (4, reg 0))  --  60: j 0x80001cd0 <popcount128+0x40>
++  , (0x01812503, .LOAD (24, reg 2, reg 10, false, 4))  --  64: lw a0, 0x18(sp)
++  , (0x00052503, .LOAD (0, reg 10, reg 10, false, 4))  --  68: lw a0, 0x0(a0)
++  , (0x00155593, .SHIFTIOP (1, reg 10, reg 11, .SRLI))  --  72: srli a1, a0, 0x1
++  , (0x55555637, .UTYPE (0x55555, reg 12, .LUI))  --  76: lui a2, 0x55555
++  , (0x55560613, .ITYPE (0x555, reg 12, reg 12, .ADDI))  --  80: addi a2, a2, 0x555
++  , (0x00c5f5b3, .RTYPE (reg 12, reg 11, reg 11, .AND))  --  84: and a1, a1, a2
++  , (0x40b505b3, .RTYPE (reg 11, reg 10, reg 11, .SUB))  --  88: sub a1, a0, a1
++  , (0x33333537, .UTYPE (0x33333, reg 10, .LUI))  --  92: lui a0, 0x33333
++  , (0x33350613, .ITYPE (0x333, reg 10, reg 12, .ADDI))  --  96: addi a2, a0, 0x333
++  , (0x00c5f533, .RTYPE (reg 12, reg 11, reg 10, .AND))  -- 100: and a0, a1, a2
++  , (0x0025d593, .SHIFTIOP (2, reg 11, reg 11, .SRLI))  -- 104: srli a1, a1, 0x2
++  , (0x00c5f5b3, .RTYPE (reg 12, reg 11, reg 11, .AND))  -- 108: and a1, a1, a2
++  , (0x00b50533, .RTYPE (reg 11, reg 10, reg 10, .ADD))  -- 112: add a0, a0, a1
++  , (0x00455593, .SHIFTIOP (4, reg 10, reg 11, .SRLI))  -- 116: srli a1, a0, 0x4
++  , (0x00b50533, .RTYPE (reg 11, reg 10, reg 10, .ADD))  -- 120: add a0, a0, a1
++  , (0x0f0f15b7, .UTYPE (0xf0f1, reg 11, .LUI))  -- 124: lui a1, 0xf0f1
++  , (0xf0f58593, .ITYPE (0xf0f, reg 11, reg 11, .ADDI))  -- 128: addi a1, a1, -0xf1
++  , (0x00b57533, .RTYPE (reg 11, reg 10, reg 10, .AND))  -- 132: and a0, a0, a1
++  , (0x010105b7, .UTYPE (0x1010, reg 11, .LUI))  -- 136: lui a1, 0x1010
++  , (0x10158593, .ITYPE (0x101, reg 11, reg 11, .ADDI))  -- 140: addi a1, a1, 0x101
++  , (0x02b50533, .MUL (reg 11, reg 10, reg 10, { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  -- 144: mul a0, a0, a1
++  , (0x01855593, .SHIFTIOP (24, reg 10, reg 11, .SRLI))  -- 148: srli a1, a0, 0x18
++  , (0x00f14503, .LOAD (15, reg 2, reg 10, true, 1))  -- 152: lbu a0, 0xf(sp)
++  , (0x00b50533, .RTYPE (reg 11, reg 10, reg 10, .ADD))  -- 156: add a0, a0, a1
++  , (0x00a107a3, .STORE (15, reg 10, reg 2, 1))  -- 160: sb a0, 0xf(sp)
++  , (0xf81ff06f, .JAL (0x1fff80, reg 0))  -- 164: j 0x80001cb4 <popcount128+0x24>
++  , (0x00f14503, .LOAD (15, reg 2, reg 10, true, 1))  -- 168: lbu a0, 0xf(sp)
++  , (0x01c12083, .LOAD (28, reg 2, reg 1, false, 4))  -- 172: lw ra, 0x1c(sp)
++  , (0x02010113, .ITYPE (32, reg 2, reg 2, .ADDI))  -- 176: addi sp, sp, 0x20
++  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 180: ret
++  ]
++
++def image (base : BitVec 32) : LinkedImage := ⟨base, instructions⟩
++
++def program : Program := ⟨instructions, [IntoIterCode.helper, NextCode.helper]⟩
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 16000000 in
++theorem linkedWordsDecode : TableDecodes instructions := by
++  intro state privilege landingPad misa misaRead multiply
++  decode_table instructions [privilege, landingPad, misaRead, multiply]
++
++theorem programDecodes : ProgramDecodes program := by
++  refine ⟨linkedWordsDecode, ?_⟩
++  intro helper member
++  simp only [program, List.mem_cons, List.not_mem_nil, or_false] at member
++  rcases member with rfl | rfl
++  · exact IntoIterCode.linkedWordsDecode
++  · exact NextCode.linkedWordsDecode
++
++end Routines.Popcount128.Interprocedural.MainCode
+diff --git a/proof/Routines/Popcount128/Interprocedural/MainFrame.lean b/proof/Routines/Popcount128/Interprocedural/MainFrame.lean
+new file mode 100644
+index 0000000..9902d0c
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/MainFrame.lean
+@@ -0,0 +1,35 @@
++import Riscfree.RV32.ByteCalls
++import Riscfree.RV32.CallFrames
++import Routines.Popcount128.Interprocedural.MainCode
++
++/-! The caller's exact stack prologue and return sequence. -/
++
++namespace Routines.Popcount128.Interprocedural.MainFrame
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode
++
++def allocatedSP (top : BitVec 32) : BitVec 32 := top + 0xffffffe0#32
++
++theorem allocatedNat (top : BitVec 32) (room : 32 ≤ top.toNat) :
++    (allocatedSP top).toNat = top.toNat - 32 := by
++  have bound : top.toNat < 4294967296 := top.isLt
++  rw [allocatedSP, BitVec.toNat_add]
++  change (top.toNat + 4294967264) % 4294967296 = top.toNat - 32
++  rw [Nat.mod_eq_sub_mod (by omega)]
++  rw [Nat.mod_eq_of_lt (by omega)]
++  omega
++
++theorem slotNat (top : BitVec 32) (room : 32 ≤ top.toNat) (offset : Nat) (small : offset < 32) :
++    (allocatedSP top + BitVec.ofNat 32 offset).toNat = top.toNat - 32 + offset := by
++  have bound := top.isLt
++  rw [BitVec.toNat_add, allocatedNat _ room, BitVec.toNat_ofNat,
++    Nat.mod_eq_of_lt (by omega : offset < 2 ^ 32)]
++  exact Nat.mod_eq_of_lt (by omega)
++
++theorem restoredSP (top : BitVec 32) : allocatedSP top + 32 = top := by
++  rw [allocatedSP, BitVec.add_assoc]
++  have cancellation : 0xffffffe0#32 + 32 = 0#32 := by decide
++  rw [cancellation, BitVec.add_zero]
++
++end Routines.Popcount128.Interprocedural.MainFrame
+diff --git a/proof/Routines/Popcount128/Interprocedural/MainState.lean b/proof/Routines/Popcount128/Interprocedural/MainState.lean
+new file mode 100644
+index 0000000..287c893
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/MainState.lean
+@@ -0,0 +1,39 @@
++import Riscfree.RV32.WordCalls
++import Routines.Popcount128.Interprocedural.Leaf
++
++/-! One register view for every instruction of the caller: ra, sp, a0, a1, a2. -/
++
++namespace Routines.Popcount128.Interprocedural
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++
++structure MainState where
++  pc : Word
++  sp : Word
++  ra : Word
++  a0 : Word
++  a1 : Word
++  a2 : Word
++
++instance : RegisterView MainState where
++  tracked := [1, 2, 10, 11, 12]
++  pc state := state.pc
++  value state register :=
++    match register.val with
++    | 1 => state.ra
++    | 2 => state.sp
++    | 10 => state.a0
++    | 11 => state.a1
++    | 12 => state.a2
++    | _ => 0
++  distinct := by decide
++  nonzero := by decide
++
++@[simp] theorem mainPC (state : MainState) : RegisterView.pc state = state.pc := rfl
++
++theorem mainSpWithin {range : StackRange} {base : Word} {frame : Machine} (state : MainState)
++    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
++    range.spWithin (sync base frame state) :=
++  ⟨state.sp, readReg_succ.mp (syncRead state (index := 2) (by decide)), low, high⟩
++
++end Routines.Popcount128.Interprocedural
+diff --git a/proof/Routines/Popcount128/Interprocedural/Next.lean b/proof/Routines/Popcount128/Interprocedural/Next.lean
+new file mode 100644
+index 0000000..9e66b02
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/Next.lean
+@@ -0,0 +1,423 @@
++import Routines.Popcount128.Interprocedural.Leaf
++import Routines.Popcount128.Interprocedural.NextCode
++
++/-!
++The slice iterator returns NULL when exhausted. Otherwise it returns the
++previous cursor and increments the cursor word in the caller's iterator
++object. The one-past pointer is preserved in both cases.
++-/
++
++namespace Routines.Popcount128.Interprocedural.Next
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open NextCode
++
++def policy (range : StackRange) (iterator : Word) : AccessPolicy :=
++  ⟨fun address width => alignedStack range address width ∨
++      (width = 4 ∧ (address = iterator.toNat ∨ address = (iterator + 4).toNat)),
++    fun address width => alignedStack range address width ∨
++      (width = 4 ∧ address = iterator.toNat)⟩
++
++set_option maxHeartbeats 8000000 in
++set_option maxRecDepth 32768 in
++theorem sailExact {base : Word} {range : StackRange} {frame : Machine}
++    {resume sp iterator initialA1 cursor limit : Word}
++    (context : WordContext (NextCode.image base) (policy range iterator) resume frame)
++    (room : range.low + 16 ≤ sp.toNat)
++    (atTop : range.high = sp.toNat) (aligned : sp.toNat % 16 = 0)
++    (iteratorAbove : sp.toNat ≤ iterator.toNat) (iteratorFits : iterator.toNat + 8 ≤ 2 ^ 32)
++    (cursorAt : WordAt frame.mem iterator.toNat cursor)
++    (limitAt : WordAt frame.mem (iterator + 4).toNat limit) :
++    ∃ final, CallResult [(NextCode.image base)] range (policy range iterator) resume (if cursor = limit then 17 else 22)
++      (sync (NextCode.image base).base frame ({pc := 0, sp, a0 := iterator, a1 := initialA1} : LeafState)) final ∧
++      final.regs.get? Register.x10 = some (if cursor = limit then 0 else cursor) ∧
++      WordAt final.mem iterator.toNat (if cursor = limit then cursor else cursor + 4) ∧
++      WordAt final.mem (iterator + 4).toNat limit ∧
++      ∃ memory a1, final = sync (NextCode.image base).base { frame with mem := memory }
++        ({pc := resume - (NextCode.image base).base, sp, a0 := if cursor = limit then 0 else cursor, a1} : LeafState) := by
++  have room16 : 16 ≤ sp.toNat := by omega
++  let stk := scratch sp
++  have insideTop {memoryFrame : Machine} (s : LeafState) (same : s.sp = sp) :
++      range.spWithin (sync (NextCode.image base).base memoryFrame s) :=
++    spWithin s (by rw [same]; omega) (by rw [same, atTop])
++  have inside {memoryFrame : Machine} (s : LeafState) (same : s.sp = stk) :
++      range.spWithin (sync (NextCode.image base).base memoryFrame s) :=
++    spWithin s (by rw [same, scratchNat _ room16]; omega)
++      (by rw [same, scratchNat _ room16, atTop]; omega)
++  have iteratorNat : (iterator + 0).toNat = iterator.toNat := by
++    change (iterator + 0#32).toNat = iterator.toNat
++    rw [BitVec.add_zero]
++  have limitNat : (iterator + 4).toNat = iterator.toNat + 4 := by
++    rw [BitVec.toNat_add]
++    change (iterator.toNat + 4) % 2 ^ 32 = iterator.toNat + 4
++    exact Nat.mod_eq_of_lt (by omega)
++  have writeCursor : (policy range iterator).write (iterator + 0).toNat 4 :=
++    Or.inr ⟨rfl, iteratorNat⟩
++  have readCursor : (policy range iterator).read (iterator + 0).toNat 4 :=
++    Or.inr ⟨rfl, Or.inl iteratorNat⟩
++  have readLimit : (policy range iterator).read (iterator + 4).toNat 4 :=
++    Or.inr ⟨rfl, Or.inr rfl⟩
++  have bytesCursor : WordAt frame.mem (iterator + 0).toNat cursor := iteratorNat.symm ▸ cursorAt
++  let p0 : LeafState := ⟨0, sp, iterator, initialA1⟩
++  have slot0 : (stk + 0).toNat = sp.toNat - 16 + 0 := slotNat sp room16 0 (by decide)
++  have allow0 := slotAllowed range sp room atTop aligned 0 (by decide) (by decide)
++  have slot4 : (stk + 4).toNat = sp.toNat - 16 + 4 := slotNat sp room16 4 (by decide)
++  have allow4 := slotAllowed range sp room atTop aligned 4 (by decide) (by decide)
++  have slot8 : (stk + 8).toNat = sp.toNat - 16 + 8 := slotNat sp room16 8 (by decide)
++  have allow8 := slotAllowed range sp room atTop aligned 8 (by decide) (by decide)
++  have slot12 : (stk + 12).toNat = sp.toNat - 16 + 12 := slotNat sp room16 12 (by decide)
++  have allow12 := slotAllowed range sp room atTop aligned 12 (by decide) (by decide)
++  let p1 : LeafState := ⟨4, stk, iterator, initialA1⟩
++  have t0 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base frame p0) (sync (NextCode.image base).base frame p1) :=
++    context.addi (state := p0) (next := p1) ⟨0, by change 0 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p0 (index := 2) (by decide)) (by decide) (by advance [leafPC])
++      (insideTop p0 rfl) (inside p1 rfl)
++  let p2 : LeafState := ⟨8, stk, iterator, initialA1⟩
++  let m1 := setWord frame (stk + 0).toNat (iterator)
++  have c1 : WordContext (NextCode.image base) (policy range iterator) resume m1 :=
++    context.afterStore (iterator) (Or.inl allow0)
++  have written1 : WordAt m1.mem (stk + 0).toNat (iterator) := wordAtStore _ _ _
++  have t1 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base frame p1) (sync (NextCode.image base).base m1 p2) :=
++    context.sw (state := p1) (next := p2) (address := reg 2) (src := reg 10)
++    (pointer := stk) (imm := 0) (value := iterator) ⟨1, by change 1 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p1 (index := 2) (by decide)) (syncRead p1 (index := 10) (by decide))
++    (Or.inl allow0) (by advance [leafPC])
++      (inside p1 rfl) (inside p2 rfl)
++  let p3 : LeafState := ⟨12, stk, iterator, cursor⟩
++  have readWord2 : WordAt m1.mem (iterator + 0).toNat (cursor) := by
++    have keepreadWord21 : WordAt m1.mem (iterator + 0).toNat (cursor) :=
++      (bytesCursor).storeOther (written := (stk + 0).toNat) (data := iterator)
++      (Or.inr (by rw [iteratorNat, slot0]; omega))
++    exact keepreadWord21
++  have t2 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m1 p2) (sync (NextCode.image base).base m1 p3) :=
++    c1.lw (state := p2) (next := p3) (src := reg 10) (dst := reg 11)
++    (pointer := iterator) (imm := 0) (value := cursor) ⟨2, by change 2 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p2 (index := 10) (by decide))
++    readCursor readWord2 (by decide) (by advance [leafPC])
++      (inside p2 rfl) (inside p3 rfl)
++  let p4 : LeafState := ⟨16, stk, iterator, cursor⟩
++  let m3 := setWord m1 (stk + 4).toNat (cursor)
++  have c3 : WordContext (NextCode.image base) (policy range iterator) resume m3 :=
++    c1.afterStore (cursor) (Or.inl allow4)
++  have written3 : WordAt m3.mem (stk + 4).toNat (cursor) := wordAtStore _ _ _
++  have t3 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m1 p3) (sync (NextCode.image base).base m3 p4) :=
++    c1.sw (state := p3) (next := p4) (address := reg 2) (src := reg 11)
++    (pointer := stk) (imm := 4) (value := cursor) ⟨3, by change 3 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p3 (index := 2) (by decide)) (syncRead p3 (index := 11) (by decide))
++    (Or.inl allow4) (by advance [leafPC])
++      (inside p3 rfl) (inside p4 rfl)
++  let p5 : LeafState := ⟨20, stk, limit, cursor⟩
++  have readWord4 : WordAt m3.mem (iterator + 4).toNat (limit) := by
++    have keepreadWord41 : WordAt m1.mem (iterator + 4).toNat (limit) :=
++      (limitAt).storeOther (written := (stk + 0).toNat) (data := iterator)
++      (Or.inr (by rw [limitNat, slot0]; omega))
++    have keepreadWord43 : WordAt m3.mem (iterator + 4).toNat (limit) :=
++      (keepreadWord41).storeOther (written := (stk + 4).toNat) (data := cursor)
++      (Or.inr (by rw [limitNat, slot4]; omega))
++    exact keepreadWord43
++  have t4 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m3 p4) (sync (NextCode.image base).base m3 p5) :=
++    c3.lw (state := p4) (next := p5) (src := reg 10) (dst := reg 10)
++    (pointer := iterator) (imm := 4) (value := limit) ⟨4, by change 4 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p4 (index := 10) (by decide))
++    readLimit readWord4 (by decide) (by advance [leafPC])
++      (inside p4 rfl) (inside p5 rfl)
++  let p6 : LeafState := ⟨24, stk, limit, cursor⟩
++  let m5 := setWord m3 (stk + 8).toNat (limit)
++  have c5 : WordContext (NextCode.image base) (policy range iterator) resume m5 :=
++    c3.afterStore (limit) (Or.inl allow8)
++  have written5 : WordAt m5.mem (stk + 8).toNat (limit) := wordAtStore _ _ _
++  have t5 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m3 p5) (sync (NextCode.image base).base m5 p6) :=
++    c3.sw (state := p5) (next := p6) (address := reg 2) (src := reg 10)
++    (pointer := stk) (imm := 8) (value := limit) ⟨5, by change 5 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p5 (index := 2) (by decide)) (syncRead p5 (index := 10) (by decide))
++    (Or.inl allow8) (by advance [leafPC])
++      (inside p5 rfl) (inside p6 rfl)
++  let p7 : LeafState := ⟨28, stk, limit, cursor⟩
++  have t6 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m5 p6) (sync (NextCode.image base).base m5 p7) :=
++    c5.jump (state := p6) (next := p7) ⟨6, by change 6 < NextCode.instructions.length; decide⟩ rfl rfl (by change (28#32).toNat % 4 = 0; decide) (by advance [leafPC])
++      (inside p6 rfl) (inside p7 rfl)
++  let p8 : LeafState := ⟨32, stk, cursor, cursor⟩
++  have readWord7 : WordAt m5.mem (stk + 4).toNat (cursor) := by
++    have keepreadWord75 : WordAt m5.mem (stk + 4).toNat (cursor) :=
++      (written3).storeOther (written := (stk + 8).toNat) (data := limit)
++      (Or.inl (by rw [slot4, slot8]))
++    exact keepreadWord75
++  have t7 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m5 p7) (sync (NextCode.image base).base m5 p8) :=
++    c5.lw (state := p7) (next := p8) (src := reg 2) (dst := reg 10)
++    (pointer := stk) (imm := 4) (value := cursor) ⟨7, by change 7 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p7 (index := 2) (by decide))
++    (Or.inl allow4) readWord7 (by decide) (by advance [leafPC])
++      (inside p7 rfl) (inside p8 rfl)
++  let p9 : LeafState := ⟨36, stk, cursor, limit⟩
++  have readWord8 : WordAt m5.mem (stk + 8).toNat (limit) := by
++    exact written5
++  have t8 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++      (sync (NextCode.image base).base m5 p8) (sync (NextCode.image base).base m5 p9) :=
++    c5.lw (state := p8) (next := p9) (src := reg 2) (dst := reg 11)
++    (pointer := stk) (imm := 8) (value := limit) ⟨8, by change 8 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p8 (index := 2) (by decide))
++    (Or.inl allow8) readWord8 (by decide) (by advance [leafPC])
++      (inside p8 rfl) (inside p9 rfl)
++  by_cases atEnd : cursor = limit
++  · simp only [if_pos atEnd]
++    let p10 : LeafState := ⟨64, stk, cursor, limit⟩
++    have t9 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p9) (sync (NextCode.image base).base m5 p10) :=
++      c5.beq (state := p9) (next := p10) ⟨9, by change 9 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p9 (index := 10) (by decide)) (syncRead p9 (index := 11) (by decide)) (by change (64#32).toNat % 4 = 0; decide) (by
++        refine ⟨?_, fun other _ => by fin_cases other <;> rfl⟩
++        change 64#32 = if cursor = limit then 64#32 else 40#32
++        rw [if_pos atEnd])
++        (inside p9 rfl) (inside p10 rfl)
++    let p11 : LeafState := ⟨68, stk, 0, limit⟩
++    have t10 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p10) (sync (NextCode.image base).base m5 p11) :=
++      c5.addi ⟨16, by change 16 < NextCode.instructions.length; decide⟩ rfl rfl rfl (by decide) (by advance [leafPC])
++        (inside p10 rfl) (inside p11 rfl)
++    let p12 : LeafState := ⟨72, stk, 0, limit⟩
++    let m17 := setWord m5 (stk + 12).toNat (0)
++    have c17 : WordContext (NextCode.image base) (policy range iterator) resume m17 :=
++      c5.afterStore (0) (Or.inl allow12)
++    have written17 : WordAt m17.mem (stk + 12).toNat (0) := wordAtStore _ _ _
++    have t11 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p11) (sync (NextCode.image base).base m17 p12) :=
++      c5.sw (state := p11) (next := p12) (address := reg 2) (src := reg 10)
++      (pointer := stk) (imm := 12) (value := 0) ⟨17, by change 17 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p11 (index := 2) (by decide)) (syncRead p11 (index := 10) (by decide))
++      (Or.inl allow12) (by advance [leafPC])
++        (inside p11 rfl) (inside p12 rfl)
++    let p13 : LeafState := ⟨100, stk, 0, limit⟩
++    have t12 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m17 p12) (sync (NextCode.image base).base m17 p13) :=
++      c17.jump (state := p12) (next := p13) ⟨18, by change 18 < NextCode.instructions.length; decide⟩ rfl rfl (by change (100#32).toNat % 4 = 0; decide) (by advance [leafPC])
++        (inside p12 rfl) (inside p13 rfl)
++    let p14 : LeafState := ⟨88, stk, 0, limit⟩
++    have t13 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m17 p13) (sync (NextCode.image base).base m17 p14) :=
++      c17.jump (state := p13) (next := p14) (imm := 0x1ffff4) ⟨25, by change 25 < NextCode.instructions.length; decide⟩ rfl rfl (by change (100#32 + (0x1ffff4#21).signExtend 32).toNat % 4 = 0; decide) (by
++        refine ⟨?_, fun other _ => by fin_cases other <;> rfl⟩
++        change 88#32 = 100#32 + (0x1ffff4#21).signExtend 32
++        decide)
++        (inside p13 rfl) (inside p14 rfl)
++    let p15 : LeafState := ⟨92, stk, 0, limit⟩
++    have readWord22 : WordAt m17.mem (stk + 12).toNat (0) := by
++      exact written17
++    have t14 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m17 p14) (sync (NextCode.image base).base m17 p15) :=
++      c17.lw (state := p14) (next := p15) (src := reg 2) (dst := reg 10)
++      (pointer := stk) (imm := 12) (value := 0) ⟨22, by change 22 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p14 (index := 2) (by decide))
++      (Or.inl allow12) readWord22 (by decide) (by advance [leafPC])
++        (inside p14 rfl) (inside p15 rfl)
++    let p16 : LeafState := ⟨96, stk + 16, 0, limit⟩
++    have t15 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m17 p15) (sync (NextCode.image base).base m17 p16) :=
++      c17.addi (state := p15) (next := p16) ⟨23, by change 23 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p15 (index := 2) (by decide)) (by decide) (by advance [leafPC])
++        (inside p15 rfl) (insideTop p16 (scratchRestore _))
++    let p17 : LeafState := ⟨resume - (NextCode.image base).base, stk + 16, 0, limit⟩
++    have t16 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m17 p16) (sync (NextCode.image base).base m17 p17) :=
++      c17.ret (state := p16) (next := p17) ⟨24, by change 24 < NextCode.instructions.length; decide⟩ rfl rfl (by decide) (by advance [leafPC])
++        (insideTop p16 (scratchRestore _)) (insideTop p17 (scratchRestore _))
++    have cursorFinal : WordAt m17.mem (iterator + 0).toNat (cursor) := by
++      have keepcursorFinal1 : WordAt m1.mem (iterator + 0).toNat (cursor) :=
++        (bytesCursor).storeOther (written := (stk + 0).toNat) (data := iterator)
++        (Or.inr (by rw [iteratorNat, slot0]; omega))
++      have keepcursorFinal3 : WordAt m3.mem (iterator + 0).toNat (cursor) :=
++        (keepcursorFinal1).storeOther (written := (stk + 4).toNat) (data := cursor)
++        (Or.inr (by rw [iteratorNat, slot4]; omega))
++      have keepcursorFinal5 : WordAt m5.mem (iterator + 0).toNat (cursor) :=
++        (keepcursorFinal3).storeOther (written := (stk + 8).toNat) (data := limit)
++        (Or.inr (by rw [iteratorNat, slot8]; omega))
++      have keepcursorFinal17 : WordAt m17.mem (iterator + 0).toNat (cursor) :=
++        (keepcursorFinal5).storeOther (written := (stk + 12).toNat) (data := 0)
++        (Or.inr (by rw [iteratorNat, slot12]; omega))
++      exact keepcursorFinal17
++    have limitFinal : WordAt m17.mem (iterator + 4).toNat (limit) := by
++      have keeplimitFinal1 : WordAt m1.mem (iterator + 4).toNat (limit) :=
++        (limitAt).storeOther (written := (stk + 0).toNat) (data := iterator)
++        (Or.inr (by rw [limitNat, slot0]; omega))
++      have keeplimitFinal3 : WordAt m3.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal1).storeOther (written := (stk + 4).toNat) (data := cursor)
++        (Or.inr (by rw [limitNat, slot4]; omega))
++      have keeplimitFinal5 : WordAt m5.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal3).storeOther (written := (stk + 8).toNat) (data := limit)
++        (Or.inr (by rw [limitNat, slot8]; omega))
++      have keeplimitFinal17 : WordAt m17.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal5).storeOther (written := (stk + 12).toNat) (data := 0)
++        (Or.inr (by rw [limitNat, slot12]; omega))
++      exact keeplimitFinal17
++    have trace := t0.append (t1.append (t2.append (t3.append (t4.append (t5.append (t6.append (t7.append (t8.append (t9.append (t10.append (t11.append (t12.append (t13.append (t14.append (t15.append (t16))))))))))))))))
++    refine ⟨sync (NextCode.image base).base m17 p17, returned trace (by decide) rfl (scratchRestore _) rfl, ?_, ?_, ?_, ?_⟩
++    rotate_left 3
++    · refine ⟨m17.mem, limit, ?_⟩
++      show sync (NextCode.image base).base m17 ({pc := resume - (NextCode.image base).base, sp := scratch sp + 16, a0 := _, a1 := limit} : LeafState) = _
++      rw [scratchRestore]
++      rfl
++    · exact readReg_succ.mp (syncRead p17 (index := 10) (by decide))
++    · rw [syncMem, ← iteratorNat]
++      exact cursorFinal
++    · rw [syncMem]
++      exact limitFinal
++  · simp only [if_neg atEnd]
++    let p10 : LeafState := ⟨40, stk, cursor, limit⟩
++    have t9 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p9) (sync (NextCode.image base).base m5 p10) :=
++      c5.beq (state := p9) (next := p10) ⟨9, by change 9 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p9 (index := 10) (by decide)) (syncRead p9 (index := 11) (by decide)) (by change (64#32).toNat % 4 = 0; decide) (by
++        refine ⟨?_, fun other _ => by fin_cases other <;> rfl⟩
++        change 40#32 = if cursor = limit then 64#32 else 40#32
++        rw [if_neg atEnd])
++        (inside p9 rfl) (inside p10 rfl)
++    let p11 : LeafState := ⟨44, stk, cursor, limit⟩
++    have t10 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p10) (sync (NextCode.image base).base m5 p11) :=
++      c5.jump (state := p10) (next := p11) ⟨10, by change 10 < NextCode.instructions.length; decide⟩ rfl rfl (by change (44#32).toNat % 4 = 0; decide) (by advance [leafPC])
++        (inside p10 rfl) (inside p11 rfl)
++    let p12 : LeafState := ⟨48, stk, cursor, iterator⟩
++    have readWord11 : WordAt m5.mem (stk + 0).toNat (iterator) := by
++      have keepreadWord113 : WordAt m3.mem (stk + 0).toNat (iterator) :=
++        (written1).storeOther (written := (stk + 4).toNat) (data := cursor)
++        (Or.inl (by rw [slot0, slot4]))
++      have keepreadWord115 : WordAt m5.mem (stk + 0).toNat (iterator) :=
++        (keepreadWord113).storeOther (written := (stk + 8).toNat) (data := limit)
++        (Or.inl (by rw [slot0, slot8]; omega))
++      exact keepreadWord115
++    have t11 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p11) (sync (NextCode.image base).base m5 p12) :=
++      c5.lw (state := p11) (next := p12) (src := reg 2) (dst := reg 11)
++      (pointer := stk) (imm := 0) (value := iterator) ⟨11, by change 11 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p11 (index := 2) (by decide))
++      (Or.inl allow0) readWord11 (by decide) (by advance [leafPC])
++        (inside p11 rfl) (inside p12 rfl)
++    let p13 : LeafState := ⟨52, stk, cursor, iterator⟩
++    have readWord12 : WordAt m5.mem (stk + 4).toNat (cursor) := by
++      have keepreadWord125 : WordAt m5.mem (stk + 4).toNat (cursor) :=
++        (written3).storeOther (written := (stk + 8).toNat) (data := limit)
++        (Or.inl (by rw [slot4, slot8]))
++      exact keepreadWord125
++    have t12 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p12) (sync (NextCode.image base).base m5 p13) :=
++      c5.lw (state := p12) (next := p13) (src := reg 2) (dst := reg 10)
++      (pointer := stk) (imm := 4) (value := cursor) ⟨12, by change 12 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p12 (index := 2) (by decide))
++      (Or.inl allow4) readWord12 (by decide) (by advance [leafPC])
++        (inside p12 rfl) (inside p13 rfl)
++    let p14 : LeafState := ⟨56, stk, cursor + 4, iterator⟩
++    have t13 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p13) (sync (NextCode.image base).base m5 p14) :=
++      c5.addi (state := p13) (next := p14) ⟨13, by change 13 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p13 (index := 10) (by decide)) (by decide) (by advance [leafPC])
++        (inside p13 rfl) (inside p14 rfl)
++    let p15 : LeafState := ⟨60, stk, cursor + 4, iterator⟩
++    let m14 := setWord m5 (iterator + 0).toNat (cursor + 4)
++    have c14 : WordContext (NextCode.image base) (policy range iterator) resume m14 :=
++      c5.afterStore (cursor + 4) writeCursor
++    have written14 : WordAt m14.mem (iterator + 0).toNat (cursor + 4) := wordAtStore _ _ _
++    have t14 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m5 p14) (sync (NextCode.image base).base m14 p15) :=
++      c5.sw (state := p14) (next := p15) (address := reg 11) (src := reg 10)
++      (pointer := iterator) (imm := 0) (value := cursor + 4) ⟨14, by change 14 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p14 (index := 11) (by decide)) (syncRead p14 (index := 10) (by decide))
++      writeCursor (by advance [leafPC])
++        (inside p14 rfl) (inside p15 rfl)
++    let p16 : LeafState := ⟨76, stk, cursor + 4, iterator⟩
++    have t15 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m14 p15) (sync (NextCode.image base).base m14 p16) :=
++      c14.jump (state := p15) (next := p16) ⟨15, by change 15 < NextCode.instructions.length; decide⟩ rfl rfl (by change (76#32).toNat % 4 = 0; decide) (by advance [leafPC])
++        (inside p15 rfl) (inside p16 rfl)
++    let p17 : LeafState := ⟨80, stk, cursor, iterator⟩
++    have readWord19 : WordAt m14.mem (stk + 4).toNat (cursor) := by
++      have keepreadWord195 : WordAt m5.mem (stk + 4).toNat (cursor) :=
++        (written3).storeOther (written := (stk + 8).toNat) (data := limit)
++        (Or.inl (by rw [slot4, slot8]))
++      have keepreadWord1914 : WordAt m14.mem (stk + 4).toNat (cursor) :=
++        (keepreadWord195).storeOther (written := (iterator + 0).toNat) (data := cursor + 4)
++        (Or.inl (by rw [slot4, iteratorNat]; omega))
++      exact keepreadWord1914
++    have t16 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m14 p16) (sync (NextCode.image base).base m14 p17) :=
++      c14.lw (state := p16) (next := p17) (src := reg 2) (dst := reg 10)
++      (pointer := stk) (imm := 4) (value := cursor) ⟨19, by change 19 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p16 (index := 2) (by decide))
++      (Or.inl allow4) readWord19 (by decide) (by advance [leafPC])
++        (inside p16 rfl) (inside p17 rfl)
++    let p18 : LeafState := ⟨84, stk, cursor, iterator⟩
++    let m20 := setWord m14 (stk + 12).toNat (cursor)
++    have c20 : WordContext (NextCode.image base) (policy range iterator) resume m20 :=
++      c14.afterStore (cursor) (Or.inl allow12)
++    have written20 : WordAt m20.mem (stk + 12).toNat (cursor) := wordAtStore _ _ _
++    have t17 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m14 p17) (sync (NextCode.image base).base m20 p18) :=
++      c14.sw (state := p17) (next := p18) (address := reg 2) (src := reg 10)
++      (pointer := stk) (imm := 12) (value := cursor) ⟨20, by change 20 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p17 (index := 2) (by decide)) (syncRead p17 (index := 10) (by decide))
++      (Or.inl allow12) (by advance [leafPC])
++        (inside p17 rfl) (inside p18 rfl)
++    let p19 : LeafState := ⟨88, stk, cursor, iterator⟩
++    have t18 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m20 p18) (sync (NextCode.image base).base m20 p19) :=
++      c20.jump (state := p18) (next := p19) ⟨21, by change 21 < NextCode.instructions.length; decide⟩ rfl rfl (by change (88#32).toNat % 4 = 0; decide) (by advance [leafPC])
++        (inside p18 rfl) (inside p19 rfl)
++    let p20 : LeafState := ⟨92, stk, cursor, iterator⟩
++    have readWord22 : WordAt m20.mem (stk + 12).toNat (cursor) := by
++      exact written20
++    have t19 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m20 p19) (sync (NextCode.image base).base m20 p20) :=
++      c20.lw (state := p19) (next := p20) (src := reg 2) (dst := reg 10)
++      (pointer := stk) (imm := 12) (value := cursor) ⟨22, by change 22 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p19 (index := 2) (by decide))
++      (Or.inl allow12) readWord22 (by decide) (by advance [leafPC])
++        (inside p19 rfl) (inside p20 rfl)
++    let p21 : LeafState := ⟨96, stk + 16, cursor, iterator⟩
++    have t20 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m20 p20) (sync (NextCode.image base).base m20 p21) :=
++      c20.addi (state := p20) (next := p21) ⟨23, by change 23 < NextCode.instructions.length; decide⟩ rfl rfl (syncRead p20 (index := 2) (by decide)) (by decide) (by advance [leafPC])
++        (inside p20 rfl) (insideTop p21 (scratchRestore _))
++    let p22 : LeafState := ⟨resume - (NextCode.image base).base, stk + 16, cursor, iterator⟩
++    have t21 : LinkedTrace [(NextCode.image base)] range (policy range iterator) resume 1
++        (sync (NextCode.image base).base m20 p21) (sync (NextCode.image base).base m20 p22) :=
++      c20.ret (state := p21) (next := p22) ⟨24, by change 24 < NextCode.instructions.length; decide⟩ rfl rfl (by decide) (by advance [leafPC])
++        (insideTop p21 (scratchRestore _)) (insideTop p22 (scratchRestore _))
++    have cursorFinal : WordAt m20.mem (iterator + 0).toNat (cursor + 4) := by
++      have keepcursorFinal20 : WordAt m20.mem (iterator + 0).toNat (cursor + 4) :=
++        (written14).storeOther (written := (stk + 12).toNat) (data := cursor)
++        (Or.inr (by rw [iteratorNat, slot12]; omega))
++      exact keepcursorFinal20
++    have limitFinal : WordAt m20.mem (iterator + 4).toNat (limit) := by
++      have keeplimitFinal1 : WordAt m1.mem (iterator + 4).toNat (limit) :=
++        (limitAt).storeOther (written := (stk + 0).toNat) (data := iterator)
++        (Or.inr (by rw [limitNat, slot0]; omega))
++      have keeplimitFinal3 : WordAt m3.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal1).storeOther (written := (stk + 4).toNat) (data := cursor)
++        (Or.inr (by rw [limitNat, slot4]; omega))
++      have keeplimitFinal5 : WordAt m5.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal3).storeOther (written := (stk + 8).toNat) (data := limit)
++        (Or.inr (by rw [limitNat, slot8]; omega))
++      have keeplimitFinal14 : WordAt m14.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal5).storeOther (written := (iterator + 0).toNat) (data := cursor + 4)
++        (Or.inr (by rw [limitNat, iteratorNat]))
++      have keeplimitFinal20 : WordAt m20.mem (iterator + 4).toNat (limit) :=
++        (keeplimitFinal14).storeOther (written := (stk + 12).toNat) (data := cursor)
++        (Or.inr (by rw [limitNat, slot12]; omega))
++      exact keeplimitFinal20
++    have trace := t0.append (t1.append (t2.append (t3.append (t4.append (t5.append (t6.append (t7.append (t8.append (t9.append (t10.append (t11.append (t12.append (t13.append (t14.append (t15.append (t16.append (t17.append (t18.append (t19.append (t20.append (t21)))))))))))))))))))))
++    refine ⟨sync (NextCode.image base).base m20 p22, returned trace (by decide) rfl (scratchRestore _) rfl, ?_, ?_, ?_, ?_⟩
++    rotate_left 3
++    · refine ⟨m20.mem, iterator, ?_⟩
++      show sync (NextCode.image base).base m20 ({pc := resume - (NextCode.image base).base, sp := scratch sp + 16, a0 := _, a1 := iterator} : LeafState) = _
++      rw [scratchRestore]
++      rfl
++    · exact readReg_succ.mp (syncRead p22 (index := 10) (by decide))
++    · rw [syncMem, ← iteratorNat]
++      exact cursorFinal
++    · rw [syncMem]
++      exact limitFinal
++
++theorem sailCorrect {base : Word} {range : StackRange} {frame : Machine}
++    {resume sp iterator initialA1 cursor limit : Word}
++    (context : WordContext (NextCode.image base) (policy range iterator) resume frame)
++    (room : range.low + 16 ≤ sp.toNat)
++    (atTop : range.high = sp.toNat) (aligned : sp.toNat % 16 = 0)
++    (iteratorAbove : sp.toNat ≤ iterator.toNat) (iteratorFits : iterator.toNat + 8 ≤ 2 ^ 32)
++    (cursorAt : WordAt frame.mem iterator.toNat cursor)
++    (limitAt : WordAt frame.mem (iterator + 4).toNat limit) :
++    ∃ final, CallResult [(NextCode.image base)] range (policy range iterator) resume (if cursor = limit then 17 else 22)
++      (sync (NextCode.image base).base frame ({pc := 0, sp, a0 := iterator, a1 := initialA1} : LeafState)) final ∧
++      final.regs.get? Register.x10 = some (if cursor = limit then 0 else cursor) ∧
++      WordAt final.mem iterator.toNat (if cursor = limit then cursor else cursor + 4) ∧
++      WordAt final.mem (iterator + 4).toNat limit := by
++  obtain ⟨final, call, result, updated, preserved, _⟩ := sailExact (initialA1 := initialA1) context room
++    atTop aligned iteratorAbove iteratorFits cursorAt limitAt
++  exact ⟨final, call, result, updated, preserved⟩
++
++end Routines.Popcount128.Interprocedural.Next
+diff --git a/proof/Routines/Popcount128/Interprocedural/NextCode.lean b/proof/Routines/Popcount128/Interprocedural/NextCode.lean
+new file mode 100644
+index 0000000..1e0e3c8
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/NextCode.lean
+@@ -0,0 +1,50 @@
++import Riscfree.RV32.Decode
++import Riscfree.RV32.ABI
++
++namespace Routines.Popcount128.Interprocedural.NextCode
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++
++def symbol : String := "_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter"
++
++def instructions : List (BitVec 32 × instruction) :=
++  [ (0xff010113, .ITYPE (0xff0, reg 2, reg 2, .ADDI))  --   0: addi sp, sp, -0x10
++  , (0x00a12023, .STORE (0, reg 10, reg 2, 4))  --   4: sw a0, 0x0(sp)
++  , (0x00052583, .LOAD (0, reg 10, reg 11, false, 4))  --   8: lw a1, 0x0(a0)
++  , (0x00b12223, .STORE (4, reg 11, reg 2, 4))  --  12: sw a1, 0x4(sp)
++  , (0x00452503, .LOAD (4, reg 10, reg 10, false, 4))  --  16: lw a0, 0x4(a0)
++  , (0x00a12423, .STORE (8, reg 10, reg 2, 4))  --  20: sw a0, 0x8(sp)
++  , (0x0040006f, .JAL (4, reg 0))  --  24: j 0x80001c18 <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x1c>
++  , (0x00412503, .LOAD (4, reg 2, reg 10, false, 4))  --  28: lw a0, 0x4(sp)
++  , (0x00812583, .LOAD (8, reg 2, reg 11, false, 4))  --  32: lw a1, 0x8(sp)
++  , (0x00b50e63, .BTYPE (28, reg 11, reg 10, .BEQ))  --  36: beq a0, a1, 0x80001c3c <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x40>
++  , (0x0040006f, .JAL (4, reg 0))  --  40: j 0x80001c28 <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x2c>
++  , (0x00012583, .LOAD (0, reg 2, reg 11, false, 4))  --  44: lw a1, 0x0(sp)
++  , (0x00412503, .LOAD (4, reg 2, reg 10, false, 4))  --  48: lw a0, 0x4(sp)
++  , (0x00450513, .ITYPE (4, reg 10, reg 10, .ADDI))  --  52: addi a0, a0, 0x4
++  , (0x00a5a023, .STORE (0, reg 10, reg 11, 4))  --  56: sw a0, 0x0(a1)
++  , (0x0100006f, .JAL (16, reg 0))  --  60: j 0x80001c48 <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x4c>
++  , (0x00000513, .ITYPE (0, reg 0, reg 10, .ADDI))  --  64: li a0, 0x0
++  , (0x00a12623, .STORE (12, reg 10, reg 2, 4))  --  68: sw a0, 0xc(sp)
++  , (0x01c0006f, .JAL (28, reg 0))  --  72: j 0x80001c60 <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x64>
++  , (0x00412503, .LOAD (4, reg 2, reg 10, false, 4))  --  76: lw a0, 0x4(sp)
++  , (0x00a12623, .STORE (12, reg 10, reg 2, 4))  --  80: sw a0, 0xc(sp)
++  , (0x0040006f, .JAL (4, reg 0))  --  84: j 0x80001c54 <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x58>
++  , (0x00c12503, .LOAD (12, reg 2, reg 10, false, 4))  --  88: lw a0, 0xc(sp)
++  , (0x01010113, .ITYPE (16, reg 2, reg 2, .ADDI))  --  92: addi sp, sp, 0x10
++  , (0x00008067, .JALR (0, reg 1, reg 0))  --  96: ret
++  , (0xff5ff06f, .JAL (0x1ffff4, reg 0))  -- 100: j 0x80001c54 <_RNvXs2J_NtNtCsfdHVUBLYipf_4core5slice4iterINtB6_4ItermENtNtNtNtBa_4iter6traits8iterator8Iterator4nextCs6Y8RcmcRrf7_16riscfree_starter+0x58>
++  ]
++
++def helper : Image := ⟨-148, instructions⟩
++
++def image (base : BitVec 32) : LinkedImage :=
++  ⟨base + BitVec.ofInt 32 helper.offset, instructions⟩
++
++set_option maxRecDepth 32768 in
++set_option maxHeartbeats 16000000 in
++theorem linkedWordsDecode : TableDecodes instructions := by
++  intro state privilege landingPad misa misaRead multiply
++  decode_table instructions [privilege, landingPad, misaRead, multiply]
++
++end Routines.Popcount128.Interprocedural.NextCode
+diff --git a/proof/Routines/Popcount128/Interprocedural/ProofEntry.lean b/proof/Routines/Popcount128/Interprocedural/ProofEntry.lean
+new file mode 100644
+index 0000000..2a68a41
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/ProofEntry.lean
+@@ -0,0 +1,123 @@
++import Routines.Popcount128.Spec
++import Routines.Popcount128.Interprocedural.MainCode
++
++/-! Entry facts and narrower permissions used by the level-0 proof.
++`ProofEntry.ofPremises` obtains the facts directly from the reviewed
++routine's premises, and `policyRefines` maps the proof's accesses back to
++the routine's policy. -/
++
++namespace Routines.Popcount128.Interprocedural
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++
++open MainCode
++
++theorem intoIterMember (base : BitVec 32) : IntoIterCode.image base ∈ program.images base :=
++  List.mem_cons_of_mem _ List.mem_cons_self
++
++theorem nextMember (base : BitVec 32) : NextCode.image base ∈ program.images base :=
++  List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
++
++def inputSpan (input : BitVec 32) (address width : Nat) : Prop :=
++  width = 4 ∧ (address = input.toNat ∨ address = input.toNat + 4 ∨
++    address = input.toNat + 8 ∨ address = input.toNat + 12)
++
++def stackSpan (stack : StackRange) (address width : Nat) : Prop :=
++  width ∈ [1, 4] ∧ stack.contains address width ∧ address % width = 0
++
++def programPolicy (stack : StackRange) (input : BitVec 32) : AccessPolicy :=
++  ⟨fun address width => stackSpan stack address width ∨ inputSpan input address width, stackSpan stack⟩
++
++def StackPermissions (stack : StackRange) (machine : Machine) : Prop :=
++  ∀ address : BitVec 32, ∀ width, stackSpan stack address.toNat width →
++    ∃ regions region, Sail.readReg Register.pma_regions machine = .ok regions machine ∧
++      matching_pma regions (.Physaddr (address.setWidth 34)) width = some region ∧
++      region.attributes.readable = true ∧ region.attributes.writable = true
++
++/-- Entry facts for the caller and both helpers over a single stack range. -/
++structure ProofEntry (base resume input sp : BitVec 32) (stack : StackRange)
++    (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
++  pc : machine.regs.get? Register.PC = some base
++  nextPC : machine.regs.get? Register.nextPC = some base
++  mode : MachineMode machine resume
++  multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
++  registers : IntegerRegistersPresent machine
++  text : ∀ image ∈ program.images base, image.loaded machine
++  resumeOutside : ¬ program.text base resume.toNat
++  spRead : machine.regs.get? Register.x2 = some sp
++  stackTop : stack.high = sp.toNat
++  stackAligned : sp.toNat % 16 = 0
++  permissions : StackPermissions stack machine
++  textOutside : ∀ address, program.text base address → ¬ stack.contains address 1
++  argument : machine.regs.get? Register.x10 = some input
++  nonnull : input ≠ 0
++  inputFits : input.toNat + 16 < 2 ^ 32
++  inputWords : InputWords machine input memory
++  inputOutside : ∀ address ∈ inputAddresses input, ∀ offset < 4,
++    ¬ stack.contains (address.toNat + offset) 1
++
++def ProofEntry.ofPremises {base resume input sp : BitVec 32} {bytes : Nat}
++    {memory : BitVec 32 → BitVec 32} {machine : Machine}
++    (entry : Premises program base resume input sp bytes memory machine) :
++    ProofEntry base resume input sp (StackRange.below sp bytes) memory machine where
++  pc := entry.entry.pc
++  nextPC := entry.entry.nextPC
++  mode := entry.entry.mode
++  multiply := entry.multiply
++  registers := entry.entry.registers
++  text := entry.entry.loaded
++  resumeOutside := entry.entry.resumeOutside
++  spRead := entry.entry.sp
++  stackTop := rfl
++  stackAligned := entry.entry.stackAligned
++  permissions := fun address width allowed =>
++    entry.entry.stackAccessible address width (by have widths := allowed.1; simp at widths ⊢; rcases widths with rfl | rfl <;> simp) allowed.2.2 allowed.2.1
++  textOutside := entry.entry.textOutsideStack
++  argument := entry.argument
++  nonnull := entry.nonnull
++  inputFits := entry.endRepresentable
++  inputWords := entry.words
++  inputOutside := entry.inputOutsideStack
++
++-- The proof uses natural alignment and only the four word-sized input loads.
++-- Its access policy is a subset of the approved routine's policy.
++theorem policyRefines {stack : StackRange} {input : BitVec 32}
++    (fits : input.toNat + 16 < 2 ^ 32) : (programPolicy stack input).refines (Policy stack input) := by
++  have widthAllowed {width : Nat} (widths : width ∈ [1, 4]) : width ∈ [1, 2, 4] := by
++    simp at widths ⊢
++    rcases widths with rfl | rfl <;> simp
++  constructor
++  · intro address width allowed
++    rcases allowed with stackRead | ⟨rfl, fromInput⟩
++    · refine ⟨widthAllowed stackRead.1, fun byte low high => Or.inl ?_⟩
++      have inside := stackRead.2.1
++      unfold StackRange.contains at *
++      omega
++    · refine ⟨by simp, fun byte low high => Or.inr ?_⟩
++      have word {offset : Nat} (small : offset ≤ 12)
++          (member : input + BitVec.ofNat 32 offset ∈ inputAddresses input)
++          (starts : address = input.toNat + offset) : InputBytes input byte := by
++        have same : (input + BitVec.ofNat 32 offset).toNat = address := by
++          rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
++            Nat.mod_eq_of_lt (by omega), starts]
++        exact ⟨_, member, by omega, by omega⟩
++      rcases fromInput with first | second | third | fourth
++      · exact word (offset := 0) (by decide) (by simp [inputAddresses]) (by omega)
++      · exact word (offset := 4) (by decide) (by simp [inputAddresses]) second
++      · exact word (offset := 8) (by decide) (by simp [inputAddresses]) third
++      · exact word (offset := 12) (by decide) (by simp [inputAddresses]) fourth
++  · intro _ _ allowed
++    exact ⟨widthAllowed allowed.1, allowed.2.1⟩
++
++theorem preservesOutside {stack : StackRange} {input : BitVec 32} {start final : Machine}
++    (effect : MemoryFrame (programPolicy stack input) start final) :
++    ∀ byte, ¬ stack.contains byte 1 → final.mem[byte]? = start.mem[byte]? := by
++  intro byte outside
++  apply effect byte
++  intro address width allowed low high
++  apply outside
++  have inside : stack.contains address width := allowed.2.1
++  unfold StackRange.contains at *
++  omega
++
++end Routines.Popcount128.Interprocedural
+diff --git a/proof/Routines/Popcount128/Interprocedural/Root.lean b/proof/Routines/Popcount128/Interprocedural/Root.lean
+new file mode 100644
+index 0000000..441e247
+--- /dev/null
++++ b/proof/Routines/Popcount128/Interprocedural/Root.lean
+@@ -0,0 +1,100 @@
++import Routines.Popcount128.Interprocedural.LoopEntry
++
++/-! The level-0 caller and its two linked helpers, composed from the root
++entry to the return: correctness under the production contract, and the
++48-byte cumulative stack bound. -/
++
++namespace Routines.Popcount128.Interprocedural.Root
++
++open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
++open MainCode MainFrame LoopContext LoopSteps LoopData LoopHead LoopEntry
++
++variable {base resume input top : Word} {stack range : StackRange} {memory : Word → Word} {entry : Machine}
++
++theorem returns (premises : ProofEntry base resume input top stack memory entry)
++    {count : Nat} {mem : ByteMemory} {total a1 a2 : Word}
++    (trace : LinkedTrace (program.images base) range (programPolicy range input) resume count entry
++      (sync base { entry with mem } (⟨resume - base, top, resume, total, a1, a2⟩ : MainState))) :
++    CallResult (program.images base) range (programPolicy range input) resume count entry
++      (sync base { entry with mem } (⟨resume - base, top, resume, total, a1, a2⟩ : MainState)) := by
++  let last : MainState := ⟨resume - base, top, resume, total, a1, a2⟩
++  have target : base + RegisterView.pc last = resume := by
++    change base + (resume - base) = resume
++    rw [BitVec.add_comm, BitVec.sub_add_cancel]
++  have finalPC : (sync base { entry with mem } last).regs.get? Register.PC = some resume :=
++    readReg_succ.mp (target ▸ syncReadPC last)
++  refine ⟨positive trace ?_, trace, finalPC, ?_, ?_⟩
++  · intro same
++    have atEntry := premises.pc
++    rw [same, finalPC] at atEntry
++    apply premises.resumeOutside
++    rw [Option.some.inj atEntry]
++    refine ⟨MainCode.image base, program.mainMember base, le_rfl, ?_⟩
++    change base.toNat < base.toNat + 4 * MainCode.instructions.length
++    have nonempty : 0 < 4 * MainCode.instructions.length := by decide
++    omega
++  · unfold sync
++    rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
++  · intro key saved
++    by_cases isSP : key = .x2
++    · subst key
++      have after : (sync base { entry with mem } last).regs.get? Register.x2 = some top :=
++        readReg_succ.mp (syncRead last (index := 2) (by decide))
++      rw [after, premises.spRead]
++    have pc : key ≠ .PC := fun eq => saved (eq ▸ (by decide))
++    have nextPC : key ≠ .nextPC := fun eq => saved (eq ▸ (by decide))
++    have untracked : ∀ index ∈ tracked MainState, reg_of_fin index ≠ key := by
++      intro index member
++      change index ∈ ([1, 2, 10, 11, 12] : List (Fin 32)) at member
++      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
++      rcases member with rfl | rfl | rfl | rfl | rfl
++      · exact fun same => saved (same ▸ (by decide))
++      · exact fun same => isSP same.symm
++      all_goals exact fun same => saved (same ▸ (by decide))
++    rw [syncFrame last key pc nextPC untracked]
++
++theorem resultValue (memory : Word → Word) (input : Word) :
++    (BitVec.ofNat 8 (countPrefix memory input 4)).setWidth 32 =
++      BitVec.ofNat 32 (inputBits memory input).cpop.toNat := by
++  rw [countPrefixFinal]
++  have bound := BitVec.toNat_cpop_le (inputBits memory input)
++  apply BitVec.eq_of_toNat_eq
++  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
++  omega
++
++set_option maxRecDepth 32768 in
++/-- The linked caller, with both helpers, returns the popcount for every
++frame range of at least 48 bytes that ends at the entry SP. -/
++theorem execute (premises : ProofEntry base resume input top stack memory entry)
++    (room : Room stack range top) :
++    ∃ count final, CallResult (program.images base) range (programPolicy range input) resume count entry final ∧
++      final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) := by
++  obtain ⟨n0, m0, ra0, a00, a10, a20, h0, t0⟩ := start premises room
++  obtain ⟨n1, m1, ra1, a01, a11, a21, h1, t1⟩ := step premises room (by decide) h0 ra0 a00 a10 a20
++  obtain ⟨n2, m2, ra2, a02, a12, a22, h2, t2⟩ := step premises room (by decide) h1 ra1 a01 a11 a21
++  obtain ⟨n3, m3, ra3, a03, a13, a23, h3, t3⟩ := step premises room (by decide) h2 ra2 a02 a12 a22
++  obtain ⟨n4, m4, ra4, a04, a14, a24, h4, t4⟩ := step premises room (by decide) h3 ra3 a03 a13 a23
++  obtain ⟨n5, m5, a15, a25, t5⟩ := stop premises room h4 ra4 a04 a14 a24
++  have trace := t0.append (t1.append (t2.append (t3.append (t4.append t5))))
++  refine ⟨_, _, returns premises trace, ?_⟩
++  rw [← resultValue]
++  exact readReg_succ.mp (syncRead (⟨resume - base, top, resume,
++    (BitVec.ofNat 8 (countPrefix memory input 4)).setWidth 32, a15, a25⟩ : MainState) (index := 10) (by decide))
++
++/-- The production contract holds at every legal placement with a 48-byte
++cumulative stack requirement. -/
++theorem sailCorrect : Correct program 48 := by
++  intro base resume input top memory entry premises
++  let range := StackRange.below top 48
++  have stackFits := premises.entry.stackFits
++  have room : Room range range top := by
++    refine ⟨rfl, le_rfl, ?_⟩
++    change top.toNat - 48 + 48 ≤ top.toNat
++    omega
++  obtain ⟨count, final, call, result⟩ := execute (ProofEntry.ofPremises premises) room
++  have frame := preservesOutside call.memory
++  exact ⟨count, final, { call with
++    trace := call.trace.weaken (fun _ member => member) ⟨le_rfl, le_rfl⟩
++      (policyRefines premises.endRepresentable) (fun _ member => premises.entry.beforeResume member) }, result, frame⟩
++
++end Routines.Popcount128.Interprocedural.Root

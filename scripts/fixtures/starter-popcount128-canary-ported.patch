@@ -1,5 +1,5 @@
 diff --git a/proof/Routines/Popcount128.lean b/proof/Routines/Popcount128.lean
-index d15e6c3..5e4d51b 100644
+index 0b486e5..932b11a 100644
 --- a/proof/Routines/Popcount128.lean
 +++ b/proof/Routines/Popcount128.lean
 @@ -11,7 +11,13 @@ by splitting the word into nibbles: every step either acts on each nibble
@@ -91,25 +91,44 @@ index d15e6c3..5e4d51b 100644
    exact platform.common.ret fetched decoded (by decide) (by advance [viewPc])
  
  end Steps
-@@ -615,13 +664,48 @@ private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
-   refine traceStep platform stack ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
-   exact .done _
+@@ -506,6 +555,18 @@ abbrev Run (base returnAddress input stackPointer : Word) (stackBytes : Nat) :=
+   LinkedTrace (program.images base) (StackRange.below stackPointer stackBytes)
+     (Policy (StackRange.below stackPointer stackBytes) input) returnAddress
+
++-- The policy's stores are all on the stack, so memory outside it is unchanged.
++theorem policyFrame {range : StackRange} {input : Word} {start final : Machine}
++    (frame : MemoryFrame (Policy range input) start final) :
++    ∀ byte, ¬ range.contains byte 1 → final.mem[byte]? = start.mem[byte]? := by
++  intro byte outside
++  apply frame byte
++  intro address width allowed low high
++  apply outside
++  have inside := allowed.2
++  simp only [StackRange.contains] at inside ⊢
++  omega
++
+ section Phases
+
+ variable {base input returnAddress stackPointer : Word} {stackBytes : Nat}
+@@ -626,13 +687,50 @@ private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
+   refine traceStep platform stack fresh ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
+   exact .done _ (syncDepth stack _)
  
 +-- `lui a2`, `zext.b a0`, and `li a1, 42` prepare the result and the store.
 +def tailResult (state : Snapshot) : Snapshot :=
 +  { state with pc := 116, a0 := state.a1 &&& 255#32, a1 := 42, a2 := 0x80002000 }
 +
  private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
--    CodeTrace instructions base stackPointer stackBytes (InputBytes input) 2 (sync base frame state) (sync base frame
+-    Run base returnAddress input stackPointer stackBytes 2 (sync base frame state) (sync base frame
 -      { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
--  refine traceStep platform stack ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
--  refine traceStep platform stack ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
-+    CodeTrace instructions base stackPointer stackBytes (InputBytes input) 3 (sync base frame state)
+-  refine traceStep platform stack fresh ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+-  refine traceStep platform stack fresh ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
++    Run base returnAddress input stackPointer stackBytes 3 (sync base frame state)
 +      (sync base frame (tailResult state)) := by
-+  refine traceStep platform stack ⟨26, by decide⟩ (loadCanaryPage platform state atPC) ?_ atPC
-+  refine traceStep platform stack ⟨27, by decide⟩ (returnByte platform _ rfl) ?_
-+  refine traceStep platform stack ⟨28, by decide⟩ (loadCanaryValue platform _ rfl) ?_
-   exact .done _
++  refine traceStep platform stack fresh ⟨26, by decide⟩ (loadCanaryPage platform state atPC) ?_ atPC
++  refine traceStep platform stack fresh ⟨27, by decide⟩ (returnByte platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨28, by decide⟩ (loadCanaryValue platform _ rfl) ?_
+   exact .done _ (syncDepth stack _)
  
 +-- The store retires only when its footprint lies in the stack region.
 +private theorem storeTrace (state : Snapshot) (atPC : state.pc = 116#32)
@@ -117,11 +136,11 @@ index d15e6c3..5e4d51b 100644
 +    (regionsRead : Sail.readReg Register.pma_regions frame = .ok regions frame)
 +    (matched : matching_pma regions (.Physaddr (canaryAddress.setWidth 34)) 4 = some region)
 +    (writable : region.attributes.writable = true)
-+    (inside : StackContains stackPointer stackBytes canaryAddress.toNat 4)
++    (inside : (StackRange.below stackPointer stackBytes).contains canaryAddress.toNat 4)
 +    {count : Nat} {final : Machine}
-+    (rest : CodeTrace instructions base stackPointer stackBytes (InputBytes input) count
++    (rest : Run base returnAddress input stackPointer stackBytes count
 +      (sync base (setWord frame canaryAddress.toNat state.a1) { state with pc := 120 }) final) :
-+    CodeTrace instructions base stackPointer stackBytes (InputBytes input) (count + 1) (sync base frame state) final := by
++    Run base returnAddress input stackPointer stackBytes (count + 1) (sync base frame state) final := by
 +  have pc := readReg_succ.mp (syncReadPC (base := base) (frame := frame) state)
 +  rw [viewPc, atPC] at pc
 +  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨29, by decide⟩ atPC
@@ -130,12 +149,14 @@ index d15e6c3..5e4d51b 100644
 +      platform.common.landingPad, platform.common.status, platform.common.htif⟩
 +  have effective : state.a2 + (0xf58 : BitVec 12).signExtend 32 = canaryAddress := by
 +    rw [pointer]; exact canaryEffective
-+  refine .next ⟨29, by decide⟩ pc (mode.atSync base state) fetched decoded
-+    (storeCanary platform state atPC pointer regionsRead matched writable) ?_
-+    (syncDepth (frame := setWord frame canaryAddress.toNat state.a1) stack _) rest
-+  show StepAccess stackPointer stackBytes (InputBytes input) (.STORE (0xf58, reg 11, reg 12, 4)) _ _
-+  refine .store (pointer := state.a2) (by decide) (syncRead state (by decide)) ?_ ?_
-+  · rw [effective]; exact inside
++  refine .next ⟨base, instructions⟩ (program.mainMember base) (⟨29, by decide⟩ : Fin instructions.length)
++    pc (fresh _) (syncDepth stack state) (mode.atSync base state) fetched decoded
++    (storeCanary platform state atPC pointer regionsRead matched writable) ?_ rest
++  show StepAccess (Policy (StackRange.below stackPointer stackBytes) input)
++    (.STORE (0xf58, reg 11, reg 12, 4)) _ _
++  refine .store (pointer := state.a2) (syncRead state (by decide)) ?_ ?_
++  · refine ⟨by decide, ?_⟩
++    rw [effective]; exact inside
 +  · intro byte outside
 +    rw [effective] at outside
 +    rw [syncMem, syncMem]
@@ -144,7 +165,7 @@ index d15e6c3..5e4d51b 100644
  end Phases
  
  /-! ## The approved statement -/
-@@ -654,12 +738,24 @@ private theorem integerRead {machine : Machine} (registers : IntegerRegistersPre
+@@ -665,12 +763,24 @@ private theorem integerRead {machine : Machine} (registers : IntegerRegistersPre
    obtain ⟨value, stored⟩ := registers index nonzero
    exact ⟨value, readReg_succ.mpr stored⟩
  
@@ -155,32 +176,32 @@ index d15e6c3..5e4d51b 100644
 +private def stackBytes : Nat := 0x80002000
 +
 +theorem canaryInStack (stackPointer : Word) (fits : stackBytes ≤ stackPointer.toNat) :
-+    StackContains stackPointer stackBytes canaryAddress.toNat 4 := by
++    (StackRange.below stackPointer stackBytes).contains canaryAddress.toNat 4 := by
 +  have bound := stackPointer.isLt
 +  have canary : canaryAddress.toNat = 0x80001f58 := rfl
-+  unfold StackContains
++  simp only [StackRange.below, StackRange.contains]
 +  simp only [stackBytes] at fits ⊢
 +  omega
  
  -- This exact instruction count applies to this linked implementation.
 +set_option maxHeartbeats 1000000 in
  theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
-     (premises : Premises instructions base returnAddress input stackPointer stackBytes memory machine) :
--    ReturnsIn instructions base returnAddress input stackPointer stackBytes memory machine 76 := by
-+    ReturnsIn instructions base returnAddress input stackPointer stackBytes memory machine 79 := by
+     (premises : Premises program base returnAddress input stackPointer stackBytes memory machine) :
+-    ReturnsIn program base returnAddress input stackPointer stackBytes memory machine 76 := by
++    ReturnsIn program base returnAddress input stackPointer stackBytes memory machine 79 := by
    have platform : Platform base machine input returnAddress memory :=
-     ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode premises.entry.image premises.words,
-       premises.multiply⟩
-@@ -696,7 +792,6 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+     ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode
+       (premises.entry.loaded _ (program.mainMember base)) premises.words,
+@@ -708,7 +818,6 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
    let second := wordResult memory first
    let third := wordResult memory second
    let fourth := wordResult memory third
 -  let last : Snapshot := { fourth with pc := returnAddress - base, a0 := fourth.a1 &&& 255#32 }
-   have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp initial rfl
-   have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp seed rfl (by simp [seed, setupResult, initial, inputAddresses])
-   have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp first
-@@ -713,23 +808,60 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
-   have returned := finish (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp fourth
+   have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) initial rfl
+   have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) seed rfl (by simp [seed, setupResult, initial, inputAddresses])
+   have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) first
+@@ -725,24 +834,63 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+   have returned := finish (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) fourth
      (by simp [fourth, third, second, first, seed, setupResult, wordResult, initial,
        BitVec.add_assoc])
 +  let tail := tailResult fourth
@@ -188,21 +209,21 @@ index d15e6c3..5e4d51b 100644
 +  -- The store hits the stack region, so it is writable and every byte outside
 +  -- the stack, including the code and the input words, keeps its value.
 +  have inside := canaryInStack stackPointer premises.entry.stackFits
-+  obtain ⟨regions, region, regionsRead, matched, writable⟩ :=
-+    premises.entry.stackWritable canaryAddress 4 (by simp) (by decide) inside
++  obtain ⟨regions, region, regionsRead, matched, _, writable⟩ :=
++    premises.entry.stackAccessible canaryAddress 4 (by simp) (by decide) inside
 +  let stored := setWord machine canaryAddress.toNat 42
-+  have keeps : ∀ byte, ¬ StackContains stackPointer stackBytes byte 1 →
++  have keeps : ∀ byte, ¬ (StackRange.below stackPointer stackBytes).contains byte 1 →
 +      stored.mem[byte]? = machine.mem[byte]? := by
 +    intro byte outside
-+    unfold StackContains at inside outside
++    simp only [StackRange.below, StackRange.contains] at inside outside
 +    exact storeWordOutside _ _ _ _ (by omega)
 +  -- The store changes only memory.
 +  have storedRegs {key : Register} {value : RegisterType key}
 +      (read : machine.regs.get? key = some value) : stored.regs.get? key = some value := read
 +  have storedPlatform : Platform base stored input returnAddress memory := by
 +    refine ⟨Riscfree.RV32.Platform.ofCodeImage (premises.entry.mode.withMemory _)
-+      (premises.entry.image.withMemory _ fun byte low high =>
-+        keeps byte (premises.entry.codeOutsideStack byte low high)) ?_, ?_⟩
++      ((premises.entry.loaded _ (program.mainMember base)).withMemory _ fun byte low high =>
++        keeps byte (premises.entry.textOutsideStack byte ⟨_, program.mainMember base, low, high⟩)) ?_, ?_⟩
 +    · intro address member
 +      obtain ⟨regions, region, byte0, byte1, byte2, byte3, pma, matched, readable, aligned,
 +        bytes0, bytes1, bytes2, bytes3, word⟩ := premises.words address member
@@ -216,15 +237,16 @@ index d15e6c3..5e4d51b 100644
 +      · rw [outside 3 (by decide)]; exact bytes3
 +    · obtain ⟨misa, misaRead, multiply⟩ := premises.multiply
 +      exact ⟨misa, readReg_succ.mpr (storedRegs (readReg_succ.mp misaRead)), multiply⟩
-+  have returnStep : CodeTrace instructions base stackPointer stackBytes (InputBytes input) 1
++  have returnStep : Run base returnAddress input stackPointer stackBytes 1
 +      (sync base stored { tail with pc := 120 }) (sync base stored last) :=
-+    traceStep storedPlatform (storedRegs premises.entry.sp) ⟨30, by decide⟩ (returnToCaller storedPlatform _ rfl) (.done _)
++    traceStep storedPlatform (storedRegs premises.entry.sp) (premises.entry.beforeResume (program.mainMember base))
++      ⟨30, by decide⟩ (returnToCaller storedPlatform _ rfl) (.done _ (syncDepth (storedRegs premises.entry.sp) _))
 +  have storeStep := storeTrace (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp
-+    tail rfl rfl regionsRead matched writable inside returnStep
++    (premises.entry.beforeResume (program.mainMember base)) tail rfl rfl regionsRead matched writable inside returnStep
    have trace := setupStep.append (firstStep.append
 -    (secondStep.append (thirdStep.append (fourthStep.append returned))))
 +    (secondStep.append (thirdStep.append (fourthStep.append (returned.append storeStep)))))
-+  have trace : CodeTrace instructions base stackPointer stackBytes (InputBytes input) 79 (sync base machine initial)
++  have trace : Run base returnAddress input stackPointer stackBytes 79 (sync base machine initial)
 +      (sync base stored last) := trace
 +  rw [entry] at trace
    have target : base + RegisterView.pc last = returnAddress := by
@@ -233,16 +255,17 @@ index d15e6c3..5e4d51b 100644
 -  have pcRead := syncReadPC (base := base) (frame := machine) last
 +  have pcRead := syncReadPC (base := base) (frame := stored) last
    rw [target] at pcRead
--  refine ⟨sync base machine last, ⟨by decide, ?_, premises.entry.image.fits, premises.entry.returnOutside,
--    readReg_succ.mp pcRead, ?_⟩, ?_, ?_, ?_⟩
--  · have trace : CodeTrace instructions base stackPointer stackBytes (InputBytes input) 76 (sync base machine initial)
+-  refine ⟨sync base machine last, ⟨by decide, ?_, readReg_succ.mp pcRead, ?_, ?_⟩, ?_, ?_⟩
+-  · have trace : Run base returnAddress input stackPointer stackBytes 76 (sync base machine initial)
 -        (sync base machine last) := trace
--    exact Eq.mp (congrArg (fun start => CodeTrace instructions base stackPointer stackBytes (InputBytes input) 76 start
+-    exact Eq.mp (congrArg (fun start => Run base returnAddress input stackPointer stackBytes 76 start
 -      (sync base machine last)) entry) trace
-+  refine ⟨sync base stored last, ⟨by decide, trace, premises.entry.image.fits,
-+    premises.entry.returnOutside, readReg_succ.mp pcRead, ?_⟩, ?_, trace.frame, ?_⟩
++  refine ⟨sync base stored last, ⟨by decide, trace, readReg_succ.mp pcRead, ?_, ?_⟩, ?_,
++    policyFrame trace.frame⟩
    · unfold sync
      rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
+   -- The register frame is proved last, as before.
+   rotate_left
 -  · have read : Sail.readReg Register.x10 (sync base machine last) =
 -        .ok last.a0 (sync base machine last) := syncRead last (index := 10) (by decide)
 +  · have read : Sail.readReg Register.x10 (sync base stored last) =
@@ -250,7 +273,7 @@ index d15e6c3..5e4d51b 100644
      rw [readReg_succ.mp read]
      have firstAddress : seed.a0 = input := rfl
      have secondAddress : first.a0 = input + 4 := rfl
-@@ -759,32 +891,27 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
+@@ -772,32 +920,27 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory
      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt total]
      simp only [inputBits, BitVec.toNat_cpop_append]
      omega
@@ -271,49 +294,51 @@ index d15e6c3..5e4d51b 100644
  
 -/-- The proven stack requirement, in bytes: a bound on every stack byte this
 -implementation reads or writes. The checks report it beside the reviewed budget. -/
--theorem popcount128Stack : Correct instructions 0 := by
-+theorem popcount128SailCorrect : Spec instructions := by
+-theorem popcount128Stack : Correct program 0 := by
++theorem popcount128SailCorrect : Spec program := by
 +  refine ⟨by decide, stackBytes, by decide, ?_, Nonvacuity.coversEveryInput stackBytes (by decide)⟩
    intro base returnAddress input stackPointer memory machine premises
 -  exact ⟨76, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
 -
--theorem popcount128SailCorrect : Spec instructions :=
+-theorem popcount128SailCorrect : Spec program :=
 -  ⟨by decide, 0, by decide, popcount128Stack, Nonvacuity.coversEveryInput 0 (by decide)⟩
 +  exact ⟨79, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
  
  -- The exact-count theorem applies to a concrete call for every four words.
  theorem nonvacuousSteps (w0 w1 w2 w3 : Word) :
-     ReturnsIn instructions Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop
+     ReturnsIn program Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop
 -      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 76 :=
 +      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 79 :=
    popcount128Steps _ _ _ _ _ _ (Nonvacuity.satisfiable stackBytes (by decide) w0 w1 w2 w3)
  
  -- The approved theorem supplies both premises and a successful return for every input.
-@@ -800,40 +927,6 @@ theorem nonvacuous (bits : BitVec 128) :
+@@ -813,42 +956,6 @@ theorem nonvacuous (bits : BitVec 128) :
    exact ⟨stackBytes, base, returnAddress, input, stackPointer, memory, machine, count,
      premises, inputEq, returned⟩
  
 --- A caller that supplies more stack satisfies the premises for less.
--theorem Premises.shrink {code : Code} {base returnAddress input stackPointer : Word}
+-theorem Premises.shrink {program : Program} {base returnAddress input stackPointer : Word}
 -    {small large : Nat} {memory : Word → Word} {machine : Machine} (le : small ≤ large)
--    (premises : Premises code base returnAddress input stackPointer large memory machine) :
--    Premises code base returnAddress input stackPointer small memory machine where
+-    (premises : Premises program base returnAddress input stackPointer large memory machine) :
+-    Premises program base returnAddress input stackPointer small memory machine where
 -  entry := premises.entry.shrink le
 -  argument := premises.argument
 -  words := premises.words
+-  nonnull := premises.nonnull
+-  endRepresentable := premises.endRepresentable
 -  inputOutsideStack := fun address member offset below inside =>
--    premises.inputOutsideStack address member offset below (inside.shrink le)
+-    premises.inputOutsideStack address member offset below (StackRange.belowContains le inside)
 -  multiply := premises.multiply
 -
 -/-- What every caller gets from the approved statement: with `stackBudget`
 -bytes of stack, the call returns the popcount with the register frame
 -preserved, stores only within the implementation's own requirement (at most
 -the budget), and reads data only from that stack and the input words. -/
--theorem forStackBudget {code : Code} (spec : Spec code)
+-theorem forStackBudget {program : Program} (spec : Spec program)
 -    (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
--    (premises : Premises code base returnAddress input stackPointer stackBudget memory machine) :
+-    (premises : Premises program base returnAddress input stackPointer stackBudget memory machine) :
 -    ∃ stackBytes ≤ stackBudget, ∃ count,
--      ReturnsIn code base returnAddress input stackPointer stackBytes memory machine count := by
+-      ReturnsIn program base returnAddress input stackPointer stackBytes memory machine count := by
 -  obtain ⟨_, stackBytes, within, correct, _⟩ := spec
 -  exact ⟨stackBytes, within,
 -    correct base returnAddress input stackPointer memory machine (premises.shrink within)⟩
@@ -321,7 +346,7 @@ index d15e6c3..5e4d51b 100644
 --- The budget corollary applies to a concrete caller with exactly the budget, for every input.
 -theorem forStackBudgetNonvacuous (w0 w1 w2 w3 : Word) :
 -    ∃ stackBytes ≤ stackBudget, ∃ count,
--      ReturnsIn instructions Witness.codeBase Witness.returnTo Nonvacuity.inputBase
+-      ReturnsIn program Witness.codeBase Witness.returnTo Nonvacuity.inputBase
 -        Nonvacuity.stackTop stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3)
 -        (Nonvacuity.witness w0 w1 w2 w3) count :=
 -  forStackBudget popcount128SailCorrect _ _ _ _ _ _
@@ -331,7 +356,7 @@ index d15e6c3..5e4d51b 100644
  
  end Routines.Popcount128
 diff --git a/proof/Routines/Popcount128/Code.lean b/proof/Routines/Popcount128/Code.lean
-index 7b0613f..cc1cb4b 100644
+index 1d95efb..9b469d5 100644
 --- a/proof/Routines/Popcount128/Code.lean
 +++ b/proof/Routines/Popcount128/Code.lean
 @@ -17,7 +17,9 @@ open LeanRV32D LeanRV32D.Functions RV32IM
@@ -360,7 +385,7 @@ index 7b0613f..cc1cb4b 100644
  
  -- Sail decodes `mul` only when `misa.M` is set.
 diff --git a/proof/Routines/Popcount128/Nonvacuity.lean b/proof/Routines/Popcount128/Nonvacuity.lean
-index 17286c2..2de279e 100644
+index 7e1aa87..0d1d6a9 100644
 --- a/proof/Routines/Popcount128/Nonvacuity.lean
 +++ b/proof/Routines/Popcount128/Nonvacuity.lean
 @@ -7,7 +7,8 @@ import Riscfree.RV32.Witness
@@ -389,31 +414,34 @@ index 17286c2..2de279e 100644
 -theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
 +theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0xffff0000)
      (w0 w1 w2 w3 : BitVec 32) :
-     Premises instructions codeBase returnTo inputBase stackTop stackBytes
+     Premises program codeBase returnTo inputBase stackTop stackBytes
        (memoryOf w0 w1 w2 w3) (witness w0 w1 w2 w3) where
-@@ -128,26 +129,26 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
+@@ -140,13 +141,13 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
      sp := argumentRead (arguments.take 1) (arguments.drop 2) ⟨.x2, stackTop⟩
        (by simp [arguments]) _ _
      stackAligned := by decide
 -    stackFits := by change stackBytes ≤ 0x5000; omega
 +    stackFits := by change stackBytes ≤ 0xfffffff0; omega
-     stackWritable := by
+     stackAccessible := by
        intro address width supported _ inside
        refine ⟨[wholeSpaceRegion], wholeSpaceRegion,
-         systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl⟩
+         systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl, rfl⟩
        have smallWidth : width ≤ 4 := by simp at supported; omega
 -      have top : stackTop.toNat = 0x5000 := rfl
 +      have top : stackTop.toNat = 0xfffffff0 := rfl
-       exact wholeSpaceMatches address width smallWidth (by
-         have := inside.2
-         omega)
-     codeOutsideStack := by
-       intro address _ inCode inside
+       simp only [StackRange.below, StackRange.contains] at inside
+       exact wholeSpaceMatches address width smallWidth (by omega)
+     textOutsideStack := by
+@@ -154,7 +155,7 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
+       simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
+       subst member
        have codeEnd : codeBase.toNat + 4 * instructions.length ≤ 0x4000 := by decide
 -      have top : stackTop.toNat = 0x5000 := rfl
 +      have top : stackTop.toNat = 0xfffffff0 := rfl
-       unfold StackContains at inside
+       simp only [LinkedImage.contains] at inCode
+       simp only [StackRange.below, StackRange.contains] at inside
        omega }
+@@ -163,7 +164,7 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
    inputOutsideStack := by
      intro address member offset smallOffset inside
      simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
@@ -421,14 +449,14 @@ index 17286c2..2de279e 100644
 +    have top : stackTop.toNat = 0xfffffff0 := rfl
      have below : address.toNat ≤ 0x300c := by
        rcases member with rfl | rfl | rfl | rfl <;> decide
-     unfold StackContains at inside
-@@ -175,7 +176,7 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
+     simp only [StackRange.below, StackRange.contains] at inside
+@@ -191,7 +192,7 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
      by decide⟩
  
  -- Split an arbitrary 128-bit value into the words at the four input addresses.
 -theorem coversEveryInput (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000) :
 +theorem coversEveryInput (stackBytes : Nat) (smallStack : stackBytes ≤ 0xffff0000) :
-     Coverage instructions stackBytes := by
+     Coverage program stackBytes := by
    refine ⟨codeBase, returnTo, inputBase, stackTop, fun bits => ?_⟩
    let word0 := bits.extractLsb' 0 32
 diff --git a/src/lib.rs b/src/lib.rs

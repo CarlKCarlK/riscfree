@@ -91,9 +91,9 @@ dependency pins.
 `just statement-digest SYMBOL Routines.<Name>.Spec` computes the same
 digest for review.
 
-The linked table is an argument of the reviewed specification. Replacing an
-implementation requires a matching table, Sail decoding, and a proof of
-correctness and coverage for its chosen stack size. The existing approval
+The linked program is an argument of the reviewed specification. Replacing
+an implementation requires matching tables, Sail decoding for every image,
+and a proof of correctness and coverage for its chosen stack size. The existing approval
 applies when the specification and its dependencies have the same digest.
 Changes to shared definitions or the dependency pins require renewed approval.
 
@@ -108,11 +108,12 @@ build in a trusted checkout. Someone with write access to both the workspace
 and its checks can replace those inputs. Keep the approval record under
 human review and compare it to the trusted Git revision during verification.
 
-`FirstReturn` requires a positive, finite trace ending at the caller address.
-Each retired instruction fetches and decodes a word from the linked image.
-Only the callee's stack may receive stores. The trace checks each store's
-full byte range, including a store that leaves the byte values the same.
-The input and image lie outside the stack, so the proof preserves both.
-The stack pointer and all registers outside the specified call-clobbered set
-are restored at return. The current contract covers leaf routines with
-stack-only writes.
+`CallResult` requires a positive, finite trace ending at the caller address.
+Each retired instruction fetches and decodes a word from one of the linked
+program images. For `popcount128`, each data load is within the stack and
+input bytes, and each store is within the stack. The trace checks every
+access across the full byte range, including stores that leave the bytes
+unchanged. The input and program text lie outside the stack, so the proof
+preserves both. The stack pointer stays within the proven stack range
+throughout the call, including helper calls. The routine restores the stack
+pointer and all registers outside the specified call-clobbered set at return.

@@ -299,8 +299,8 @@ Separate what may execute from what may be read or written:
   calling image (which the trace proves) or to the caller.
 - The digest check accepts `Program → Prop` statements. The import rules
   (a specification may not import an implementation) are unchanged.
-- `just draft-table` drafts the tables of the routine and of every helper it
-  calls, transitively.
+- Run `just draft-table <symbol>` for the routine and each linked helper.
+  Declare each reachable helper image in the registry.
 
 ### Assumptions this adds
 
@@ -373,3 +373,51 @@ that `sp` never moves and no stack byte is touched.
 
 Minimality is not proved: the requirement is a sufficient bound (owner's
 decision).
+
+## 12. Candidate for human review
+
+The candidate is [the Lean specification](../starter/proof/Routines/Popcount128/Spec.lean).
+The same predicate accepts a single image or a routine with helper images
+at fixed relative offsets. A code location is legal when its images fit in
+the address space, are four-byte aligned and executable, and are pairwise
+disjoint. The return address is aligned and outside all images. The program
+text and the four input words are disjoint from the supplied stack.
+
+- The shared machine layer defines `LinkedTrace`, per-instruction
+  `StepAccess`, and stack ranges. An execution step fetches and decodes a
+  listed word and carries the exact Sail retirement. A trace tracks the
+  stack pointer in every state. A callee may have a private child range
+  and permissions for named bytes in its caller's live frame.
+- The RV32 integer ABI layer adds entry and return states, alignment rules,
+  and the register frame. The call result is a positive, finite trace
+  reaching the return address for the first time. It commits both
+  `PC` and `nextPC` to that address and restores every modeled register
+  outside the specified clobber set.
+- The routine requires a nonzero, four-byte-aligned input pointer in
+  `x10`, a representable `input + 16`, and readable, initialized
+  little-endian words. The mode and M-extension premises apply to the
+  pinned Sail model. A data load of 1, 2, or 4 bytes may read bytes from
+  the stack or inputs. A store of those widths may write only within the
+  proven stack range, even when its value is unchanged or later restored.
+- Correctness returns the count in `x10`, restores the entry stack pointer,
+  and preserves memory outside the stack. Coverage requires one fixed
+  placement that realizes every 128-bit input at the same stack requirement.
+  The 64-byte budget caps the requirement across the entire call, including
+  helpers. The bound is sufficient for the linked program. It carries no
+  minimality claim.
+- The caller must supply memory it owns as stack. The model checks accessible
+  stack bytes and separation from code and input, and has no independent
+  inventory of a caller's other allocations. The contract proves behavior
+  of the pinned Sail model under its platform assumptions.
+
+The statement's dependency digest is independent of the implementation's
+instruction tables and helper offsets. The registry binds each implementation
+to that statement, its exact images and offsets, and its decoding,
+correctness, stack, and nonvacuity theorems. Approval remains a human decision.
+
+The fixtures cover the distinct `"z"`, unrolled, and level-0 binaries
+alongside the default `"s"` binary. The pinned builds at levels 1, 2, and 3
+share the unrolled table. The level-0 fixture keeps its compiler-generated
+iterator symbols local to the linked routine and verifies both as helper
+images. Its top-level frame is 32 bytes, and its proof bounds the cumulative
+requirement by 48 bytes, including a helper's 16-byte private frame.

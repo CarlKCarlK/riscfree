@@ -1,4 +1,4 @@
-import Riscfree.RV32.FirstReturn
+import Riscfree.RV32.ABI
 
 /-!
 # Reviewed stack budgets
@@ -31,23 +31,23 @@ def WithinStackBudget (budget : Nat) (correct coverage : Nat → Prop) : Prop :=
 /-- Within `maxStackBudget`, every address lies outside some admissible stack. -/
 theorem noCommonStackAddress {budget : Nat} (bounded : budget ≤ maxStackBudget) (address : Nat) :
     ∃ stackPointer : BitVec 32, stackPointer.toNat % 16 = 0 ∧ budget ≤ stackPointer.toNat ∧
-      ¬ StackContains stackPointer budget address 1 := by
+      ¬ (StackRange.below stackPointer budget).contains address 1 := by
   unfold maxStackBudget at bounded
   by_cases low : address < 2 ^ 31
   · -- The highest stack starts above every address below `2^31`.
     refine ⟨BitVec.ofNat 32 (2 ^ 32 - 16), ?_, ?_, ?_⟩ <;>
-      simp only [BitVec.toNat_ofNat, StackContains] <;> omega
+      simp only [BitVec.toNat_ofNat, StackRange.below, StackRange.contains] <;> omega
   · -- The lowest stack that fits the budget ends at or below `2^31`.
     refine ⟨BitVec.ofNat 32 ((budget + 15) / 16 * 16), ?_, ?_, ?_⟩ <;>
-      simp only [BitVec.toNat_ofNat, StackContains] <;> omega
+      simp only [BitVec.toNat_ofNat, StackRange.below, StackRange.contains] <;> omega
 
 /-- Why the budget is capped: every admissible stack of `0x80002000` bytes
 contains the address `0x80001f58`. -/
 theorem largeStackContainsAddress (stackPointer : BitVec 32)
     (fits : 0x80002000 ≤ stackPointer.toNat) :
-    StackContains stackPointer 0x80002000 0x80001f58 1 := by
+    (StackRange.below stackPointer 0x80002000).contains 0x80001f58 1 := by
   have := stackPointer.isLt
-  unfold StackContains
+  simp only [StackRange.below, StackRange.contains]
   omega
 
 /-! ## Monotonicity
@@ -56,34 +56,28 @@ A caller that supplies more stack than a routine needs satisfies the entry
 premises for the smaller requirement, so a routine's theorem for its own
 requirement applies to every caller that supplies the reviewed budget. -/
 
-theorem StackContains.shrink {stackPointer : BitVec 32} {small large address width : Nat}
-    (le : small ≤ large) (inside : StackContains stackPointer small address width) :
-    StackContains stackPointer large address width := by
-  unfold StackContains at *
-  omega
+theorem StackRange.belowContains {top : BitVec 32} {small large address width : Nat}
+    (le : small ≤ large) (inside : (StackRange.below top small).contains address width) :
+    (StackRange.below top large).contains address width :=
+  StackRange.containsParent (StackRange.belowSubrange le) inside
 
-theorem CallEntry.shrink {code : Code} {base returnAddress stackPointer : BitVec 32}
+theorem CallEntry.shrink {program : Program} {base resume stackPointer : BitVec 32}
     {small large : Nat} {machine : Machine} (le : small ≤ large)
-    (entry : CallEntry code base returnAddress stackPointer large machine) :
-    CallEntry code base returnAddress stackPointer small machine where
+    (entry : CallEntry program base resume stackPointer large machine) :
+    CallEntry program base resume stackPointer small machine where
   pc := entry.pc
   nextPC := entry.nextPC
   mode := entry.mode
   registers := entry.registers
-  image := entry.image
-  returnOutside := entry.returnOutside
+  loaded := entry.loaded
+  disjoint := entry.disjoint
+  resumeOutside := entry.resumeOutside
   sp := entry.sp
   stackAligned := entry.stackAligned
   stackFits := Nat.le_trans le entry.stackFits
-  stackWritable := fun address width size aligned inside =>
-    entry.stackWritable address width size aligned (inside.shrink le)
-  codeOutsideStack := fun address low high inside =>
-    entry.codeOutsideStack address low high (inside.shrink le)
-
-/-- Memory outside the smaller stack is also outside the larger one. -/
-theorem StackFrame.grow {stackPointer : BitVec 32} {small large : Nat} {start final : Machine}
-    (le : small ≤ large) (frame : StackFrame stackPointer small start final) :
-    StackFrame stackPointer large start final :=
-  fun address outside => frame address (fun inside => outside (inside.shrink le))
+  stackAccessible := fun address width size aligned inside =>
+    entry.stackAccessible address width size aligned (StackRange.belowContains le inside)
+  textOutsideStack := fun address text inside =>
+    entry.textOutsideStack address text (StackRange.belowContains le inside)
 
 end Riscfree.RV32

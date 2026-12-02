@@ -116,41 +116,57 @@ theorem registersStored (w0 w1 w2 w3 : BitVec 32) :
 
 theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
     (w0 w1 w2 w3 : BitVec 32) :
-    Premises instructions codeBase returnTo inputBase stackTop stackBytes
+    Premises program codeBase returnTo inputBase stackTop stackBytes
       (memoryOf w0 w1 w2 w3) (witness w0 w1 w2 w3) where
   entry := {
     pc := pcRead _ _ argumentsValid
     nextPC := nextPCRead _ _ argumentsValid
     mode := mode _ _ argumentsValid
     registers := registersStored w0 w1 w2 w3
-    image := image _ _ argumentsValid (by decide)
-    returnOutside := by unfold OutsideCode; decide
+    loaded := by
+      intro loadedImage member
+      simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
+      subst member
+      exact image _ _ argumentsValid (by decide)
+    disjoint := by simp [Program.Disjoint, Program.images, program]
+    resumeOutside := by
+      rintro ⟨textImage, member, inside⟩
+      simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
+      subst member
+      have codeEnd : codeBase.toNat + 4 * instructions.length ≤ 0x2000 := by decide
+      have target : returnTo.toNat = 0x2000 := rfl
+      simp only [LinkedImage.contains] at inside
+      omega
     sp := argumentRead (arguments.take 1) (arguments.drop 2) ⟨.x2, stackTop⟩
       (by simp [arguments]) _ _
     stackAligned := by decide
     stackFits := by change stackBytes ≤ 0x5000; omega
-    stackWritable := by
+    stackAccessible := by
       intro address width supported _ inside
       refine ⟨[wholeSpaceRegion], wholeSpaceRegion,
-        systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl⟩
+        systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl, rfl⟩
       have smallWidth : width ≤ 4 := by simp at supported; omega
       have top : stackTop.toNat = 0x5000 := rfl
-      exact wholeSpaceMatches address width smallWidth (by
-        have := inside.2
-        omega)
-    codeOutsideStack := by
-      intro address _ inCode inside
+      simp only [StackRange.below, StackRange.contains] at inside
+      exact wholeSpaceMatches address width smallWidth (by omega)
+    textOutsideStack := by
+      rintro address ⟨textImage, member, inCode⟩ inside
+      simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
+      subst member
       have codeEnd : codeBase.toNat + 4 * instructions.length ≤ 0x4000 := by decide
       have top : stackTop.toNat = 0x5000 := rfl
-      unfold StackContains at inside
+      simp only [LinkedImage.contains] at inCode
+      simp only [StackRange.below, StackRange.contains] at inside
       omega }
+  nonnull := by decide
+  endRepresentable := by decide
   inputOutsideStack := by
     intro address member offset smallOffset inside
     simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
     have top : stackTop.toNat = 0x5000 := rfl
     have below : address.toNat ≤ 0x300c := by
       rcases member with rfl | rfl | rfl | rfl <;> decide
-    unfold StackContains at inside
+    simp only [StackRange.below, StackRange.contains] at inside
     omega
   argument := argumentRead [] (arguments.drop 1) ⟨Register.x10, inputBase⟩ (by simp [arguments]) _ _
   words := by
@@ -176,7 +192,7 @@ theorem satisfiable (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
 
 -- Split an arbitrary 128-bit value into the words at the four input addresses.
 theorem coversEveryInput (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000) :
-    Coverage instructions stackBytes := by
+    Coverage program stackBytes := by
   refine ⟨codeBase, returnTo, inputBase, stackTop, fun bits => ?_⟩
   let word0 := bits.extractLsb' 0 32
   let word1 := bits.extractLsb' 32 32

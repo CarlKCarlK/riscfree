@@ -111,7 +111,7 @@ jobs:
       - name: Install proof tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils time
+          sudo apt-get install -y --no-install-recommends binutils time qemu-system-misc
           scripts/ci/install-tools.sh --lean
       - name: Record runner resources
         run: |
@@ -184,12 +184,12 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/starter"
           /usr/bin/time -v just kernel-check 2
-      - name: Verify both alternative implementations with the original behavioral approval
+      - name: Verify alternative implementations with the same behavioral approval
         run: |
           cd "$RUNNER_TEMP/starter" || exit 1
           approvals=proof/Routines/approved-statements.txt
           cp "$approvals" "$RUNNER_TEMP/starter-original-approval"
-          for variant in seeded stack; do
+          for variant in seeded stack opt-z opt-unrolled opt0; do
             fixture="$GITHUB_WORKSPACE/scripts/fixtures/starter-popcount128-$variant.patch"
             git apply "$fixture"
             just verify

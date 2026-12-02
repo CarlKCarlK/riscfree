@@ -101,10 +101,23 @@ def parseApproved (text : String) : Except String (List Approval) := do
     approved := { symbol, statement := statement.toName, digest := recorded } :: approved
   return approved
 
--- The table constant of each registry entry, read from the elaborated
--- registry: each entry must be a `Routine.mk` whose `instructions` argument is
--- a constant. A registry computed any other way is rejected.
-partial def registryTables (value : Expr) : CoreM (List Name) := do
+-- The helper-image constants of a registry entry's `helpers` literal.
+partial def helperImages (value : Expr) : CoreM (List Name) := do
+  match value.consumeMData.getAppFnArgs with
+  | (``List.nil, _) => return []
+  | (``List.cons, #[_, entry, rest]) =>
+    let (``Prod.mk, #[_, _, _, image]) := entry.consumeMData.getAppFnArgs
+      | throwError "Routines.registry: each helper must be a pair (symbol, image constant)"
+    let .const imageName _ := image.consumeMData
+      | throwError "Routines.registry: a helper's image must name an `Image` constant"
+    return imageName :: (← helperImages rest)
+  | _ => throwError "Routines.registry: an entry's `helpers` must be a literal list"
+
+-- The table constant and helper-image constants of each registry entry, read
+-- from the elaborated registry: each entry must be a `Routine.mk` whose
+-- `instructions` argument is a constant and whose `helpers` argument lists
+-- image constants. A registry computed any other way is rejected.
+partial def registryTables (value : Expr) : CoreM (List (Name × List Name)) := do
   let value := value.consumeMData
   match value.getAppFnArgs with
   | (``List.nil, _) => return []
@@ -115,20 +128,40 @@ partial def registryTables (value : Expr) : CoreM (List Name) := do
     let some (.const table _) := arguments[1]?.map Expr.consumeMData
       | throwError "Routines.registry: an entry's `instructions` must name a table constant, \
           such as `<Name>.instructions`"
-    return table :: (← registryTables rest)
+    let some helpers := arguments[7]?
+      | throwError "Routines.registry: an entry has no `helpers` argument"
+    return (table, ← helperImages helpers) :: (← registryTables rest)
   | _ => throwError "Routines.registry must be a literal list of routines"
 
-def checkContract (routine : Routine) (table : Name) : CoreM String := do
+-- The program constant the correctness theorem is about. It must be defined
+-- as exactly the registry's table and helper images, in order.
+def registeredProgram (routine : Routine) (table : Name) (images : List Name) : CoreM Name := do
   let env ← getEnv
   let some (.thmInfo theoremValue) := env.find? routine.correctness
     | throwError "{routine.symbol}: {routine.correctness} is not a theorem"
-  let expected := mkApp (mkConst routine.statement) (mkConst table)
-  unless theoremValue.type == expected do
-    throwError "{routine.correctness} must state exactly {expected}, but states {theoremValue.type}"
-  let decode := table.getPrefix ++ `linkedWordsDecode
+  let .app (.const statement _) (.const program _) := theoremValue.type.consumeMData
+    | throwError "{routine.correctness} must state exactly {routine.statement} applied to a \
+        program constant, but states {theoremValue.type}"
+  unless statement == routine.statement do
+    throwError "{routine.correctness} must state {routine.statement}, but states {statement}"
+  let some (.defnInfo programInfo) := env.find? program
+    | throwError "{program} must be a definition"
+  let same ← Meta.MetaM.run' do
+    let helpers ← Meta.mkListLit (mkConst ``Riscfree.RV32.Image) (images.map mkConst)
+    let expected := mkApp2 (mkConst ``Riscfree.RV32.Program.mk) (mkConst table) helpers
+    Meta.withReducible (Meta.isDefEq programInfo.value expected)
+  unless same do
+    throwError "{program} must be exactly the registered table {table} and helper images \
+      {images}, but is {programInfo.value}"
+  return program
+
+def checkContract (routine : Routine) (table : Name) (images : List Name) : CoreM (String × Name) := do
+  let env ← getEnv
+  let program ← registeredProgram routine table images
+  let decode := program.getPrefix ++ `programDecodes
   let some (.thmInfo decodeProof) := env.find? decode
-    | throwError "{routine.symbol}: no table decoding theorem {decode}"
-  let expectedDecode := mkApp (mkConst ``Riscfree.RV32.TableDecodes) (mkConst table)
+    | throwError "{routine.symbol}: no program decoding theorem {decode}"
+  let expectedDecode := mkApp (mkConst ``Riscfree.RV32.ProgramDecodes) (mkConst program)
   unless decodeProof.type == expectedDecode do
     throwError "{decode} must state exactly {expectedDecode}"
   if routine.nonvacuity.isEmpty then
@@ -137,9 +170,9 @@ def checkContract (routine : Routine) (table : Name) : CoreM String := do
     let some (.thmInfo info) := env.find? nonvacuity
       | throwError "{nonvacuity} is not a theorem"
     unless (closure env true [nonvacuity] {}).contains routine.correctness &&
-        (closure env false (info.type.getUsedConstants.toList) {}).contains table do
-      throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {table}"
-  StatementDigest.compute routine.symbol routine.statement
+        (closure env false (info.type.getUsedConstants.toList) {}).contains program do
+      throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {program}"
+  return (← StatementDigest.compute routine.symbol routine.statement, program)
 
 def requireApproval (routine : Routine) (computed : String) (approved : List Approval) : CoreM Unit := do
   let some recorded := approved.find? (fun entry => entry.symbol == routine.symbol)
@@ -165,9 +198,9 @@ def prologueFrame (instructions : List (BitVec 32 × instruction)) : Nat :=
     | _ => total) 0
 
 -- The proven stack requirement: the registered theorem must state exactly
--- `Correct table n` for a literal `n` within the reviewed budget, and a
+-- `Correct program n` for a literal `n` within the reviewed budget, and a
 -- registered nonvacuity theorem must use it.
-def stackReport (routine : Routine) (table : Name) : CoreM String := do
+def stackReport (routine : Routine) (program : Name) : CoreM String := do
   let env ← getEnv
   let budgetName := routine.statement.getPrefix ++ `stackBudget
   let some (.defnInfo budgetInfo) := env.find? budgetName
@@ -183,8 +216,8 @@ def stackReport (routine : Routine) (table : Name) : CoreM String := do
   let correct := routine.statement.getPrefix ++ `Correct
   let (function, arguments) := info.type.consumeMData.getAppFnArgs
   let some bytes := (if function == correct && arguments.size == 2 &&
-      arguments[0]!.consumeMData == mkConst table then natLiteral? arguments[1]! else none)
-    | throwError "{theoremName} must state exactly {correct} {table} n for a literal n, but \
+      arguments[0]!.consumeMData == mkConst program then natLiteral? arguments[1]! else none)
+    | throwError "{theoremName} must state exactly {correct} {program} n for a literal n, but \
         states {info.type}"
   unless bytes ≤ budget do
     throwError "{routine.symbol}: the proven stack requirement {bytes} exceeds the reviewed \
@@ -208,12 +241,12 @@ def checkStatements : CoreM Unit := do
   let symbols := Routines.registry.map (·.symbol)
   unless symbols.Nodup do
     throwError "Routines.registry: duplicate symbols"
-  for (routine, table) in Routines.registry.zip tables do
-    let computed ← checkContract routine table
+  for (routine, (table, images)) in Routines.registry.zip tables do
+    let (computed, program) ← checkContract routine table images
     requireApproval routine computed approved
     IO.println s!"{routine.symbol}: {routine.correctness} proves the approved statement \
       {routine.statement}; nonvacuity and input coverage checked"
-    IO.println (← stackReport routine table)
+    IO.println (← stackReport routine program)
   for entry in approved do
     unless symbols.contains entry.symbol do
       throwError "{approvedPath} approves {entry.symbol}, which no registered routine uses"
@@ -327,7 +360,8 @@ def axiomPathArguments : CoreM (List String) := do
     let module := env.header.moduleNames[index.toNat]!
     arguments := arguments ++ ["--module", module.toString, routine.correctness.toString,
       "--block", "LeanRV32D.Functions.execute"] ++
-      (executors routine.instructions).flatMap (fun root => ["--root", root.toString]) ++
+      (executors (routine.images.flatMap fun (_, _, code) => code)).flatMap
+        (fun root => ["--root", root.toString]) ++
       allowedAxioms.flatMap fun name => ["--allow", name]
   return arguments
 
@@ -353,9 +387,11 @@ def run (object executable scratch : String) : CoreM Unit := do
   IO.FS.createDirAll scratch
   checkUncompressed executable scratch
   for routine in Routines.registry do
-    let corrupted := s!"{scratch}/executable-{routine.symbol}.elf"
-    corrupt #["flip", executable, routine.symbol, corrupted]
-    expectRejection s!"{corrupted}" "bytes differ from the Lean proof" (verifyRoutine corrupted routine)
+    for ((symbol, _, _), index) in routine.images.zipIdx do
+      let corrupted := s!"{scratch}/executable-{routine.symbol}-{index}.elf"
+      corrupt #["flip", executable, symbol, corrupted]
+      expectRejection s!"changed bytes in {symbol}" "bytes differ from the Lean proof"
+        (verifyRoutine corrupted routine)
   IO.FS.writeFile s!"{scratch}/axiom-path-arguments" ("\n".intercalate (← axiomPathArguments) ++ "\n")
 
 /-- The infrastructure checks that need no proved routine: the fail-closed

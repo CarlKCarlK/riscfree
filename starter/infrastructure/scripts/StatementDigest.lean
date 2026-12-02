@@ -1,5 +1,5 @@
 import Lean
-import Riscfree.RV32.FirstReturn
+import Riscfree.RV32.StackBudget
 
 /-!
 # Approval digest format
@@ -174,10 +174,10 @@ def codePredicate (env : Environment) (predicate : Name) : CoreM Unit := do
   let some (.defnInfo info) := env.find? predicate
     | throwError "{predicate} must be a definition"
   let .forallE _ domain result .default := info.type
-    | throwError "{predicate} must have type Riscfree.RV32.Code → Prop"
-  unless info.levelParams.isEmpty && domain == mkConst ``Riscfree.RV32.Code &&
+    | throwError "{predicate} must have type Riscfree.RV32.Program → Prop"
+  unless info.levelParams.isEmpty && domain == mkConst ``Riscfree.RV32.Program &&
       result == mkSort levelZero do
-    throwError "{predicate} must have type Riscfree.RV32.Code → Prop"
+    throwError "{predicate} must have type Riscfree.RV32.Program → Prop"
 
 def compute (symbol : String) (statement : Name) : CoreM String := do
   let env ← getEnv

@@ -100,12 +100,12 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
    `lake build Routines.<Name>.Code`.
 5. **Write the statement** in `Spec.lean` as `Premises`, `ReturnsIn`,
    `Correct`, `Coverage`, and `Spec`. Start from the person's English
-   specification. Use `CallEntry` for the ABI entry and code image. State the
+   specification. Use `CallEntry` for the ABI entry and loaded program. State the
    argument registers and the values and permissions for memory the routine
    accesses. Cover every legitimate input.
-   Use `FirstReturn` to describe execution to the caller. Specify the result,
+   Use `CallResult` to describe execution to the caller. Specify the result,
    allowed memory effects, and preserved registers. Keep implementation counts
-   in separate theorems. Parameterize `Spec` by `Code`, without importing the
+   in separate theorems. Parameterize `Spec` by `Program`, without importing the
    implementation table. The proof chooses one stack size for correctness and
    coverage.
 6. **Stop for review.** Show the person `Spec.lean` and the output of
@@ -113,17 +113,17 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
    follows from the English specification. Ask them to run
    `just approve-statement <symbol> Routines.<Name>.Spec`. You may work on
    the proof while review is pending. If the statement changes, ask again.
-7. **Prove** `theorem <name>SailCorrect : Spec instructions` in
+7. **Prove** `theorem <name>SailCorrect : Spec program` in
    `proof/Routines/<Name>.lean`. Use a snapshot of the PC and the registers
    the routine writes, one lemma per instruction, and invariants for loops.
-   Compose the execution with `CodeTrace.append`.
-8. **Prove nonvacuity.** Prove `Coverage instructions stackBytes` as part of
+   Compose the execution with `LinkedTrace.append`.
+8. **Prove nonvacuity.** Prove `Coverage program stackBytes` as part of
    `Spec` and exhibit concrete machines that satisfy the premises on each
    execution path. Apply correctness to the witnesses. Register the theorem
    invoking correctness. See the guide and the `popcount128` proof.
 9. **Register the routine** in `proof/Routines.lean`. Import its proof and add
    its entry to `registry`. Prove its stack requirement as a separate theorem
-   `Correct instructions n` for a literal `n` (the least bound you can prove;
+   `Correct program n` for a literal `n` (the least bound you can prove;
    0 when the routine touches no stack), build `Spec` from it, and register
    it as `stack`. `just verify` reports it beside the reviewed budget.
 10. **Run `just verify`**, and `just kernel-check 2` before calling the work

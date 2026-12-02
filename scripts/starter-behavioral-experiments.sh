@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/starter-behavioral-experiments.sh DEV_COPY SEEDED_PATCH STACK_PATCH [CANARY_PATCH]
+# Usage: scripts/starter-behavioral-experiments.sh DEV_COPY SEEDED_PATCH STACK_PATCH [CANARY_PATCH [OPT0_PATCH]]
 # CANARY_PATCH is the CANARY loophole implementation with its proof ported to
 # the current contract (scripts/fixtures/starter-popcount128-canary-ported.patch).
 # Use absolute paths. The dev copy must contain the current starter export.
@@ -11,6 +11,7 @@ dev=${1:?dev copy}
 seeded=${2:?seeded patch}
 stack=${3:?stack patch}
 canary=${4:-}
+opt0=${5:-}
 cd "$dev" || exit 1
 exec {lock}>"$(git rev-parse --git-path riscfree-behavioral-experiments.lock)"
 flock -n "$lock" || { echo "A behavioral experiment is already running in this dev copy." >&2; exit 1; }
@@ -79,14 +80,14 @@ run_checker() {
   let some (.defnInfo registryValue) := env.find? ``Routines.registry
     | throwError "Routines.registry must be a definition"
   let [routine] := Routines.registry | throwError "expected only popcount128"
-  let [table] ← RoutineChecks.registryTables registryValue.value
+  let [(table, images)] ← RoutineChecks.registryTables registryValue.value
     | throwError "expected one table"
 LEAN
         case "$mode" in
             candidate)
-                printf '  let computed ← RoutineChecks.checkContract routine table\n'
+                printf '  let (computed, program) ← RoutineChecks.checkContract routine table images\n'
                 printf '  unless computed == "%s" do throwError "statement digest changed"\n' "$digest"
-                printf '  IO.println (← RoutineChecks.stackReport routine table)\n'
+                printf '  IO.println (← RoutineChecks.stackReport routine program)\n'
                 printf '  RoutineChecks.checkObject "%s"\n' "$object"
                 printf '  Riscfree.verifyRoutine "%s" routine\n' "$executable"
                 printf '  RoutineChecks.checkUncompressed "%s" "%s"\n' "$executable" "$logs"
@@ -96,11 +97,11 @@ LEAN
                 printf '  Riscfree.verifyRoutine "%s" routine\n' "$executable"
                 ;;
             edited)
-                printf '  let computed ← RoutineChecks.checkContract routine table\n'
+                printf '  let (computed, _) ← RoutineChecks.checkContract routine table images\n'
                 printf '  RoutineChecks.requireApproval routine computed [{ symbol := routine.symbol, statement := routine.statement, digest := "%s" }]\n' "$digest"
                 ;;
             decoy)
-                printf '  discard <| RoutineChecks.checkContract routine table\n'
+                printf '  discard <| RoutineChecks.checkContract routine table images\n'
                 ;;
         esac
     } | lake env lean -DwarningAsError=true --stdin
@@ -145,6 +146,18 @@ for fixture in "$seeded" "$stack"; do
     restore_source
 done
 
+if [[ -n "$opt0" ]]; then
+    git apply "$opt0"
+    active_patch=$opt0
+    check_candidate opt0
+    grep -Fq 'popcount128: proven stack requirement 48 bytes, within the reviewed budget of 64 bytes' \
+        "$logs/opt0.log"
+    # Replay with the fixture applied so the helper proofs are in the build.
+    just kernel-check > "$logs/opt0-kernel.log" 2>&1 || { tail -25 "$logs/opt0-kernel.log"; exit 1; }
+    log "PASS level-0 kernel-check ($(grep -c '^replayed' "$logs/opt0-kernel.log") replays)"
+    restore_source
+fi
+
 backup_source "$source"
 sed -i 's/^    total$/    total + 1/' "$source"
 expect_reject 'bytes differ from the Lean proof' wrong-implementation run_checker linked
@@ -161,7 +174,7 @@ backup_source "$registry"
 sed -i 's|      instructions := Popcount128.instructions|      instructions := Popcount128Alias.instructions|' "$registry"
 sed -i '/^namespace Routines$/a\namespace Popcount128Alias\ndef instructions : Riscfree.RV32.Code := Popcount128.instructions.take 27\nend Popcount128Alias' "$registry"
 lake build Routines > "$logs/decoy-build.log" 2>&1 || { tail -25 "$logs/decoy-build.log"; exit 1; }
-expect_reject 'must state exactly' decoy-table run_checker decoy
+expect_reject 'must be exactly the registered table' decoy-table run_checker decoy
 restore_source
 
 # The CANARY loophole: a volatile store to a global at 0x80001f58 proved the
