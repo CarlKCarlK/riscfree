@@ -369,23 +369,37 @@ def axiomPathArguments : CoreM (List String) := do
 
 -- A copy of `executable` with the compressed-instruction flag set must be
 -- rejected for that reason.
-def checkUncompressed (executable scratch : String) : IO Unit := do
-  verifyUncompressed executable
+def rejectCompressed (executable scratch : String) : IO Unit := do
   let corrupted := s!"{scratch}/executable-rvc.elf"
   corrupt #["rvc", executable, corrupted]
   expectRejection corrupted "EF_RISCV_RVC is set" (verifyUncompressed corrupted)
 
-/-- `object` is the compiled `routines` object, `executable` the QEMU
-executable that links it, and `scratch` receives corrupted copies and the
-axiom-path arguments. -/
-def run (object executable scratch : String) : CoreM Unit := do
-  selfTests
-  checkStatements
+def checkUncompressed (executable scratch : String) : IO Unit := do
+  verifyUncompressed executable
+  rejectCompressed executable scratch
+
+-- Keep diagnostics on Lean's normal output, and send timings separately to
+-- the recipe. A thrown check is timed before the original error propagates.
+def timedStage (scratch stage : String) (check : CoreM Unit) : CoreM Unit := do
+  let start ← IO.monoMsNow
+  let record (status : String) := do
+    let elapsed := (← IO.monoMsNow) - start
+    IO.FS.writeFile s!"{scratch}/{stage}.timing" s!"{status} {elapsed}\n"
+  try check catch error =>
+    record "FAIL"
+    throw error
+  record "PASS"
+
+def checkLinkedBytes (object executable : String) : IO Unit := do
   checkObject object
   for routine in Routines.registry do
     verifyRoutine executable routine
-  IO.FS.createDirAll scratch
-  checkUncompressed executable scratch
+  verifyUncompressed executable
+
+-- Prepare the executed-instruction audit's inputs after all negative checks pass.
+def checkerSelfTests (executable scratch : String) : CoreM Unit := do
+  selfTests
+  rejectCompressed executable scratch
   for routine in Routines.registry do
     for ((symbol, _, _), index) in routine.images.zipIdx do
       let corrupted := s!"{scratch}/executable-{routine.symbol}-{index}.elf"
@@ -393,6 +407,15 @@ def run (object executable scratch : String) : CoreM Unit := do
       expectRejection s!"changed bytes in {symbol}" "bytes differ from the Lean proof"
         (verifyRoutine corrupted routine)
   IO.FS.writeFile s!"{scratch}/axiom-path-arguments" ("\n".intercalate (← axiomPathArguments) ++ "\n")
+
+/-- `object` is the compiled `routines` object, `executable` the QEMU
+executable that links it, and `scratch` receives corrupted copies and the
+axiom-path arguments. -/
+def run (object executable scratch : String) : CoreM Unit := do
+  IO.FS.createDirAll scratch
+  timedStage scratch "statements" checkStatements
+  timedStage scratch "linked-bytes" (checkLinkedBytes object executable)
+  timedStage scratch "self-tests" (checkerSelfTests executable scratch)
 
 /-- The infrastructure checks that need no proved routine: the fail-closed
 self-tests, the compressed-instruction check and its rejection of a corrupted
