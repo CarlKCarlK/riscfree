@@ -25,7 +25,7 @@ image, which takes seconds. Put a `Dockerfile` in an empty folder, for
 example to add the `nano` editor:
 
 ```dockerfile
-FROM ghcr.io/carlkcarlk/riscfree-starter:0.1.1
+FROM ghcr.io/carlkcarlk/riscfree-starter:0.1.2
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends nano \
     && rm -rf /var/lib/apt/lists/*
@@ -75,7 +75,7 @@ final stage (such as the startup script) rebuilds in seconds.
 
 ## Use your image
 
-Replace `ghcr.io/carlkcarlk/riscfree-starter:0.1.1` with your image's name in
+Replace `ghcr.io/carlkcarlk/riscfree-starter:0.1.2` with your image's name in
 the `docker run` or `wslc run` commands of the [Docker](docker.md) and
 [WSL Containers](wsl-containers.md) guides, or in the `"image"` line of
 `.devcontainer/devcontainer.json` for VS Code. If your image's compiled
