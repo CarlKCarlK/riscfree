@@ -88,3 +88,7 @@ USER ubuntu
 WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/riscfree-prepare"]
 CMD ["bash"]
+# Dev container metadata (https://containers.dev): editors that read it run as
+# `ubuntu` and install Lean's and Rust's VS Code extensions. Last, so that
+# changing it rebuilds no layer.
+LABEL devcontainer.metadata='[{"remoteUser": "ubuntu", "customizations": {"vscode": {"extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]}}}]'
