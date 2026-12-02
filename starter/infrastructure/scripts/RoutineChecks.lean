@@ -12,29 +12,12 @@ editing it rebuilds no proof.
 infrastructure and lists the exported functions that are not yet proved. It
 never reports a routine as verified.
 
-For every routine in `Routines.registry`, the checks require that
-
-1. the correctness theorem proves the registered behavioral predicate applied
-   to the exact named table used for the linked-byte checks;
-2. the behavioral predicate and input coverage, with their semantic
-   dependencies, have the digest a reviewer approved for this symbol;
-3. a nonvacuity theorem for that table applies correctness to witnesses;
-4. the `routines` object exports exactly the registered functions, and the
-   registry is not empty, so `just prove` never passes without verifying a
-   routine;
-5. the QEMU executable holds the routine's exact bytes, every control
-   transfer resolves as `Riscfree.Linked` requires, and the executable has
-   no compressed instructions, so every call leaves the word-aligned return
-   address that the statements assume;
-6. a copy of the executable with one bit of the routine flipped, and a copy
-   with the compressed-instruction flag set, are rejected for that reason;
-7. a registered stack theorem states exactly `Correct <table> n` for a literal
-   `n` within the reviewed `stackBudget`, and a nonvacuity theorem uses it.
-   The checks report `n`, the proven stack requirement, beside the budget and
-   the frame the compiler's prologue reserves (which is not proved).
-
-It also runs self-tests showing that unsupported control transfers fail
-closed, and writes the arguments of the axiom-path check.
+Every exported function must register a checked fixed-address image and a
+kernel theorem of exactly `VerifiedCall` for that image and its reviewed
+behavior. The certificate includes universally quantified correctness, a
+reviewed stack bound, an inhabited abstract domain, and typed coverage.
+The checker independently compares code, helper transfers, constant data,
+and load mappings against the ELF and exercises corrupted copies.
 -/
 
 open Lean Riscfree LeanRV32D.Functions RV32IM
@@ -44,45 +27,6 @@ namespace RoutineChecks
 def approvedPath : System.FilePath := "proof/Routines/approved-statements.txt"
 
 /-! ## Statements -/
-
--- The nonvacuity checks follow references through the project's declarations.
--- StatementDigest computes approvals independently over the full dependency closure.
-def ownConstant (env : Environment) (name : Name) : Bool :=
-  match env.getModuleIdxFor? name with
-  | some index =>
-    let module := env.header.moduleNames[index.toNat]!
-    (`Routines).isPrefixOf module || (`Riscfree).isPrefixOf module
-  | none => true
-
--- Constants a declaration mentions. With `proofs`, a theorem's proof counts.
-def uses (info : ConstantInfo) (proofs : Bool) : Array Name :=
-  let value := match info with
-    | .thmInfo theoremValue => if proofs then theoremValue.value.getUsedConstants else #[]
-    | .inductInfo inductiveValue => inductiveValue.ctors.toArray
-    | info => (info.value?.map Expr.getUsedConstants).getD #[]
-  info.type.getUsedConstants ++ value
-
--- Follow the same references as a complete closure. Most witnesses invoke
--- their correctness theorem directly or through a short chain, so visit
--- nearby references first and stop as soon as the required constant is found.
-def reaches (env : Environment) (proofs : Bool) (roots : Array Name) (target : Name) : Bool := Id.run do
-  if roots.contains target then
-    return true
-  let mut seen := roots.foldl NameSet.insert {}
-  let mut pending := roots
-  let mut head := 0
-  while head < pending.size do
-    let name := pending[head]!
-    head := head + 1
-    if ownConstant env name then
-      if let some info := env.find? name then
-        for dependency in uses info proofs do
-          if dependency == target then
-            return true
-          unless seen.contains dependency do
-            seen := seen.insert dependency
-            pending := pending.push dependency
-  return false
 
 structure Approval where
   symbol : String
@@ -108,80 +52,40 @@ def parseApproved (text : String) : Except String (List Approval) := do
     approved := { symbol, statement := statement.toName, digest := recorded } :: approved
   return approved
 
--- The helper-image constants of a registry entry's `helpers` literal.
-partial def helperImages (value : Expr) : CoreM (List Name) := do
+-- Extract the certificate input from the same literal registry evaluated by
+-- the ELF checker. A separately named proof table cannot override this image.
+partial def registryImages (value : Expr) : CoreM (List Name) := do
   match value.consumeMData.getAppFnArgs with
   | (``List.nil, _) => return []
   | (``List.cons, #[_, entry, rest]) =>
-    let (``Prod.mk, #[_, _, _, image]) := entry.consumeMData.getAppFnArgs
-      | throwError "Routines.registry: each helper must be a pair (symbol, image constant)"
-    let .const imageName _ := image.consumeMData
-      | throwError "Routines.registry: a helper's image must name an `Image` constant"
-    return imageName :: (← helperImages rest)
-  | _ => throwError "Routines.registry: an entry's `helpers` must be a literal list"
+    let (``FixedRoutine.mk, #[_, image, _, _, _, _]) := entry.consumeMData.getAppFnArgs
+      | throwError "Routines.registry must contain FixedRoutine literals"
+    let .const name _ := image.consumeMData
+      | throwError "Routines.registry: each image must name an ExecutableImage definition"
+    return name :: (← registryImages rest)
+  | _ => throwError "Routines.registry must be a literal list"
 
--- The table constant and helper-image constants of each registry entry, read
--- from the elaborated registry: each entry must be a `Routine.mk` whose
--- `instructions` argument is a constant and whose `helpers` argument lists
--- image constants. A registry computed any other way is rejected.
-partial def registryTables (value : Expr) : CoreM (List (Name × List Name)) := do
-  let value := value.consumeMData
-  match value.getAppFnArgs with
-  | (``List.nil, _) => return []
-  | (``List.cons, #[_, entry, rest]) =>
-    let entry := entry.consumeMData
-    let (``Routine.mk, arguments) := entry.getAppFnArgs
-      | throwError "Routines.registry: every entry must be a structure literal, not {entry}"
-    let some (.const table _) := arguments[1]?.map Expr.consumeMData
-      | throwError "Routines.registry: an entry's `instructions` must name a table constant, \
-          such as `<Name>.instructions`"
-    let some helpers := arguments[7]?
-      | throwError "Routines.registry: an entry has no `helpers` argument"
-    return (table, ← helperImages helpers) :: (← registryTables rest)
-  | _ => throwError "Routines.registry must be a literal list of routines"
-
--- The program constant the correctness theorem is about. It must be defined
--- as exactly the registry's table and helper images, in order.
-def registeredProgram (routine : Routine) (table : Name) (images : List Name) : CoreM Name := do
+def checkCertificate (routine : FixedRoutine) (image : Name) : CoreM Nat := do
   let env ← getEnv
-  let some (.thmInfo theoremValue) := env.find? routine.correctness
-    | throwError "{routine.symbol}: {routine.correctness} is not a theorem"
-  let .app (.const statement _) (.const program _) := theoremValue.type.consumeMData
-    | throwError "{routine.correctness} must state exactly {routine.statement} applied to a \
-        program constant, but states {theoremValue.type}"
-  unless statement == routine.statement do
-    throwError "{routine.correctness} must state {routine.statement}, but states {statement}"
-  let some (.defnInfo programInfo) := env.find? program
-    | throwError "{program} must be a definition"
-  let same ← Meta.MetaM.run' do
-    let helpers ← Meta.mkListLit (mkConst ``Riscfree.RV32.Image) (images.map mkConst)
-    let expected := mkApp2 (mkConst ``Riscfree.RV32.Program.mk) (mkConst table) helpers
-    Meta.withReducible (Meta.isDefEq programInfo.value expected)
-  unless same do
-    throwError "{program} must be exactly the registered table {table} and helper images \
-      {images}, but is {programInfo.value}"
-  return program
+  let some (.thmInfo certificate) := env.find? routine.theoremName
+    | throwError "{routine.theoremName} must be a theorem"
+  let (``RV32.VerifiedCall, #[_, _, statement, checkedImage, stack]) :=
+      certificate.type.consumeMData.getAppFnArgs
+    | throwError "{routine.theoremName} must prove VerifiedCall for the registered specification and image"
+  unless statement.consumeMData == mkConst routine.statement &&
+      checkedImage.consumeMData == mkConst image do
+    throwError "{routine.theoremName} must use exactly the registered specification and image"
+  let some stack := stack.consumeMData.nat? <|> stack.consumeMData.rawNatLit?
+    | throwError "{routine.theoremName}: the proven stack bound must be a natural-number literal"
+  let some (.thmInfo decoding) := env.find? routine.decoding
+    | throwError "{routine.decoding} must be a theorem"
+  let expected := mkApp (mkConst ``RV32.ProgramDecodes)
+    (mkApp (mkConst ``RV32.ExecutableImage.program) (mkConst image))
+  unless ← Meta.MetaM.run' (Meta.isDefEq decoding.type expected) do
+    throwError "{routine.decoding} must decode exactly the registered image"
+  return stack
 
-def checkContract (routine : Routine) (table : Name) (images : List Name) : CoreM (String × Name) := do
-  let env ← getEnv
-  let program ← registeredProgram routine table images
-  let decode := program.getPrefix ++ `programDecodes
-  let some (.thmInfo decodeProof) := env.find? decode
-    | throwError "{routine.symbol}: no program decoding theorem {decode}"
-  let expectedDecode := mkApp (mkConst ``Riscfree.RV32.ProgramDecodes) (mkConst program)
-  unless decodeProof.type == expectedDecode do
-    throwError "{decode} must state exactly {expectedDecode}"
-  if routine.nonvacuity.isEmpty then
-    throwError "{routine.symbol} must register a witness theorem that uses {routine.correctness}"
-  for nonvacuity in routine.nonvacuity do
-    let some (.thmInfo info) := env.find? nonvacuity
-      | throwError "{nonvacuity} is not a theorem"
-    unless reaches env true #[nonvacuity] routine.correctness &&
-        reaches env false info.type.getUsedConstants program do
-      throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {program}"
-  return (← StatementDigest.compute routine.symbol routine.statement, program)
-
-def requireApproval (routine : Routine) (computed : String) (approved : List Approval) : CoreM Unit := do
+def requireApproval (routine : FixedRoutine) (computed : String) (approved : List Approval) : CoreM Unit := do
   let some recorded := approved.find? (fun entry => entry.symbol == routine.symbol)
     | throwError "{routine.symbol} has no approved digest. A reviewer must read the behavioral \
         statement and input coverage and run `just approve-statement {routine.symbol} \
@@ -190,72 +94,29 @@ def requireApproval (routine : Routine) (computed : String) (approved : List App
     throwError "{routine.symbol}: the approved statement or digest differs (approved \
       {recorded.statement} {recorded.digest}, now {routine.statement} {computed})."
 
--- A natural-number literal, as elaborated (`OfNat.ofNat Nat n _` or a raw literal).
-def natLiteral? (value : Expr) : Option Nat :=
-  value.consumeMData.nat? <|> value.consumeMData.rawNatLit?
-
--- The bytes the routine's own prologue subtracts from `sp`, read from the
--- table (`addi sp, sp, -n`). Informational: the proof does not rely on it.
-def prologueFrame (instructions : List (BitVec 32 × instruction)) : Nat :=
-  instructions.foldl (fun total (_, operation) => match operation with
-    | .ITYPE (immediate, source, destination, .ADDI) =>
-      if source == RV32.reg 2 && destination == RV32.reg 2 && immediate.toInt < 0 then
-        total + immediate.toInt.natAbs
-      else total
-    | _ => total) 0
-
--- The proven stack requirement: the registered theorem must state exactly
--- `Correct program n` for a literal `n` within the reviewed budget, and a
--- registered nonvacuity theorem must use it.
-def stackReport (routine : Routine) (program : Name) : CoreM String := do
+def checkedRegistry : CoreM (List (FixedRoutine × Name × Nat)) := do
   let env ← getEnv
-  let budgetName := routine.statement.getPrefix ++ `stackBudget
-  let some (.defnInfo budgetInfo) := env.find? budgetName
-    | throwError "{routine.symbol}: the statement module has no `stackBudget` definition"
-  let some budget := natLiteral? budgetInfo.value
-    | throwError "{budgetName} must be a natural-number literal"
-  let frame := prologueFrame routine.instructions
-  let some theoremName := routine.stack
-    | return s!"{routine.symbol}: stack requirement not registered (reviewed budget {budget} \
-        bytes; prologue frame {frame} bytes, not proved)"
-  let some (.thmInfo info) := env.find? theoremName
-    | throwError "{theoremName} is not a theorem"
-  let correct := routine.statement.getPrefix ++ `Correct
-  let (function, arguments) := info.type.consumeMData.getAppFnArgs
-  let some bytes := (if function == correct && arguments.size == 2 &&
-      arguments[0]!.consumeMData == mkConst program then natLiteral? arguments[1]! else none)
-    | throwError "{theoremName} must state exactly {correct} {program} n for a literal n, but \
-        states {info.type}"
-  unless bytes ≤ budget do
-    throwError "{routine.symbol}: the proven stack requirement {bytes} exceeds the reviewed \
-      budget {budget}"
-  unless routine.nonvacuity.any (fun witness => reaches env true #[witness] theoremName) do
-    throwError "{routine.symbol}: no registered nonvacuity theorem uses {theoremName}"
-  return s!"{routine.symbol}: proven stack requirement {bytes} bytes, within the reviewed budget \
-    of {budget} bytes (prologue frame {frame} bytes, not proved)"
+  let some (.defnInfo registry) := env.find? ``Routines.registry
+    | throwError "Routines.registry must be a definition"
+  let images ← registryImages registry.value
+  unless images.length == Routines.registry.length do
+    throwError "Routines.registry: could not read every entry's image"
+  unless (Routines.registry.map (·.symbol)).Nodup do
+    throwError "Routines.registry: duplicate symbols"
+  (Routines.registry.zip images).mapM fun (routine, image) => do
+    return (routine, image, ← checkCertificate routine image)
 
 def checkStatements : CoreM Unit := do
-  let env ← getEnv
   let text ← IO.FS.readFile approvedPath
   let approved ← match parseApproved text with
     | .ok entries => pure entries
     | .error reason => throwError "{reason}"
-  let some (.defnInfo registryValue) := env.find? ``Routines.registry
-    | throwError "Routines.registry must be a definition"
-  let tables ← registryTables registryValue.value
-  unless tables.length == Routines.registry.length do
-    throwError "Routines.registry: could not read every entry's table"
-  let symbols := Routines.registry.map (·.symbol)
-  unless symbols.Nodup do
-    throwError "Routines.registry: duplicate symbols"
-  for (routine, (table, images)) in Routines.registry.zip tables do
-    let (computed, program) ← checkContract routine table images
-    requireApproval routine computed approved
-    IO.println s!"{routine.symbol}: {routine.correctness} proves the approved statement \
-      {routine.statement}; nonvacuity and input coverage checked"
-    IO.println (← stackReport routine program)
+  for (routine, _, stack) in ← checkedRegistry do
+    requireApproval routine (← StatementDigest.compute routine.symbol routine.statement) approved
+    IO.println s!"{routine.symbol}: {routine.theoremName}; typed coverage checked, \
+      proven stack requirement {stack} bytes"
   for entry in approved do
-    unless symbols.contains entry.symbol do
+    unless Routines.registry.any (·.symbol == entry.symbol) do
       throwError "{approvedPath} approves {entry.symbol}, which no registered routine uses"
 
 /-! ## Linked code -/
@@ -362,12 +223,12 @@ def axiomPathArguments : CoreM (List String) := do
   let env ← getEnv
   let mut arguments := []
   for routine in Routines.registry do
-    let some index := env.getModuleIdxFor? routine.correctness
-      | throwError "{routine.correctness} is not imported"
+    let some index := env.getModuleIdxFor? routine.theoremName
+      | throwError "{routine.theoremName} is not imported"
     let module := env.header.moduleNames[index.toNat]!
-    arguments := arguments ++ ["--module", module.toString, routine.correctness.toString,
+    arguments := arguments ++ ["--module", module.toString, routine.theoremName.toString,
       "--block", "LeanRV32D.Functions.execute"] ++
-      (executors (routine.images.flatMap fun (_, _, code) => code)).flatMap
+      (executors (routine.linked.images.flatMap fun (_, _, code) => code)).flatMap
         (fun root => ["--root", root.toString]) ++
       allowedAxioms.flatMap fun name => ["--allow", name]
   return arguments
@@ -400,19 +261,40 @@ def timedStage (scratch stage : String) (check : CoreM Unit) : CoreM Unit := do
 def checkLinkedBytes (object executable : String) : IO Unit := do
   checkObject object
   for routine in Routines.registry do
-    verifyRoutine executable routine
+    verifyFixedRoutine executable routine
   verifyUncompressed executable
 
 -- Prepare the executed-instruction audit's inputs after all negative checks pass.
 def checkerSelfTests (executable scratch : String) : CoreM Unit := do
   selfTests
   rejectCompressed executable scratch
+  let movedText := s!"{scratch}/executable-text-mapping.elf"
+  corrupt #["move-text-load", executable, movedText]
   for routine in Routines.registry do
-    for ((symbol, _, _), index) in routine.images.zipIdx do
+    expectRejection "changed executable segment file offset" "ELF LOAD mapping"
+      (verifyFixedRoutine movedText routine)
+    for ((symbol, _, _), index) in routine.linked.images.zipIdx do
       let corrupted := s!"{scratch}/executable-{routine.symbol}-{index}.elf"
       corrupt #["flip", executable, symbol, corrupted]
       expectRejection s!"changed bytes in {symbol}" "bytes differ from the Lean proof"
-        (verifyRoutine corrupted routine)
+        (verifyFixedRoutine corrupted routine)
+    let shifted := { routine with image := { routine.image with entry := routine.image.entry + 4 } }
+    expectRejection "changed proof entry" "fixed entry address differs"
+      (verifyFixedRoutine executable shifted)
+    let missingRanges := { routine with image := { routine.image with reserved := [] } }
+    expectRejection "missing reserved load ranges" "reserved load ranges differ"
+      (verifyFixedRoutine executable missingRanges)
+    if let some data := routine.image.constants then
+      let movedPool := { routine with image := { routine.image with
+        constants := some { data with address := data.address + 4 } } }
+      expectRejection "changed proof pool address" "fixed constant address differs"
+        (verifyFixedRoutine executable movedPool)
+    if let some (_, offset, _) ← constantSection executable then
+      let elf ← IO.FS.readBinFile executable
+      let corrupted := s!"{scratch}/executable-{routine.symbol}-constant.elf"
+      IO.FS.writeBinFile corrupted (elf.set! offset (elf[offset]! ^^^ 1))
+      expectRejection "changed constant bytes" "linked constant bytes differ"
+        (verifyFixedRoutine corrupted routine)
   IO.FS.writeFile s!"{scratch}/axiom-path-arguments" ("\n".intercalate (← axiomPathArguments) ++ "\n")
 
 /-- `object` is the compiled `routines` object, `executable` the QEMU

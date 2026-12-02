@@ -1,5 +1,5 @@
 import Lean
-import Riscfree.RV32.StackBudget
+import Riscfree.RV32.CallContract
 
 /-!
 # Approval digest format
@@ -177,25 +177,24 @@ def sha256 (input : String) : IO String :=
   IO.Process.run { cmd := "python3", args := #["-c",
     "import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())"] } (some input)
 
-def codePredicate (env : Environment) (predicate : Name) : CoreM Unit := do
-  let some (.defnInfo info) := env.find? predicate
-    | throwError "{predicate} must be a definition"
-  let .forallE _ domain result .default := info.type
-    | throwError "{predicate} must have type Riscfree.RV32.Program → Prop"
-  unless info.levelParams.isEmpty && domain == mkConst ``Riscfree.RV32.Program &&
-      result == mkSort levelZero do
-    throwError "{predicate} must have type Riscfree.RV32.Program → Prop"
+def behaviorType (env : Environment) (statement : Name) : CoreM Unit := do
+  let some (.defnInfo info) := env.find? statement
+    | throwError "{statement} must be a definition"
+  let (``Riscfree.RV32.Behavior, #[_, _]) := info.type.consumeMData.getAppFnArgs
+    | throwError "{statement} must have type Riscfree.RV32.Behavior Arguments Input"
+  unless info.levelParams.isEmpty do
+    throwError "{statement}: unexpected universe parameters"
 
 def compute (symbol : String) (statement : Name) : CoreM String := do
   let env ← getEnv
-  codePredicate env statement
+  behaviorType env statement
   let specModule ← moduleOf env statement
   checkImports env specModule [specModule] {}
-  let encoded ← declarations env specModule [statement] {} #[]
+  let encoded ← declarations env specModule [statement, ``Riscfree.RV32.VerifiedCall] {} #[]
   let toolchain ← IO.FS.readFile "lean-toolchain"
   let manifest ← IO.FS.readFile "lake-manifest.json"
   let header := do
-    atom "riscfree-behavioral-approval-v2"
+    atom "riscfree-behavioral-approval-v3"
     atom symbol
     name statement
     atom toolchain

@@ -1,0 +1,120 @@
+import Riscfree.RV32.StackBudget
+
+/-!
+# Fixed-address call verification
+
+The artifact describes a single load image. The behavioral contract interprets
+caller arguments and state independently of that image. All admitted machine
+calls obey the same trace, memory and stack rules.
+-/
+
+namespace Riscfree.RV32
+
+open LeanRV32D LeanRV32D.Functions RV32IM
+
+structure ByteRange where
+  start : Nat
+  size : Nat
+  deriving BEq, Repr
+
+def ByteRange.contains (range : ByteRange) (address width : Nat) : Prop :=
+  0 < width ∧ range.start ≤ address ∧ address + width ≤ range.start + range.size
+
+def ByteRange.disjoint (first second : ByteRange) : Prop :=
+  first.size = 0 ∨ second.size = 0 ∨
+    first.start + first.size ≤ second.start ∨ second.start + second.size ≤ first.start
+
+structure ConstantData where
+  address : Nat
+  bytes : List UInt8
+
+def ConstantData.range (data : ConstantData) : ByteRange := ⟨data.address, data.bytes.length⟩
+
+structure ConstantData.Loaded (data : ConstantData) (machine : Machine) : Prop where
+  fits : data.address + data.bytes.length ≤ 2 ^ 32
+  bytes : ∀ index value, data.bytes[index]? = some value →
+    machine.mem[data.address + index]? = some (BitVec.ofNat 8 value.toNat)
+  readable : ∀ address width, width ∈ [1, 2, 4] → address % width = 0 →
+    data.range.contains address width →
+    ∃ regions region,
+      Sail.readReg Register.pma_regions machine = .ok regions machine ∧
+      matching_pma regions (.Physaddr (BitVec.ofNat 34 address)) width = some region ∧
+      region.attributes.readable = true
+
+/-- Absolute entry, exact code and constant data, and all reserved ELF load
+ranges. The checker independently binds each field to the executable. -/
+structure ExecutableImage where
+  entry : BitVec 32
+  program : Program
+  constants : Option ConstantData
+  reserved : List ByteRange
+
+structure CallerRegion where
+  range : ByteRange
+  read : Bool
+  write : Bool
+
+/-- Contract-owned definitions of the API. `bind` decodes the ABI arguments
+and relates initialized caller memory to the abstract input. `domain`
+describes the abstract inputs the reviewer intends to support. -/
+structure Behavior (Arguments Input : Type) where
+  stackBudget : Nat
+  domain : Input → Prop
+  regions : Arguments → List CallerRegion
+  bind : Machine → Arguments → Input → Prop
+  post : Arguments → Input → Machine → Machine → Prop
+
+def callPolicy (image : ExecutableImage) (stack : StackRange)
+    (regions : List CallerRegion) : AccessPolicy :=
+  ⟨fun address width => width ∈ [1, 2, 4] ∧
+    ((∀ byte, address ≤ byte → byte < address + width →
+        stack.contains byte 1 ∨ ∃ region ∈ regions, region.read = true ∧ region.range.contains byte 1) ∨
+      ∃ data ∈ image.constants, data.range.contains address width),
+    fun address width => width ∈ [1, 2, 4] ∧
+      (stack.contains address width ∨
+        ∃ region ∈ regions, region.write = true ∧ region.range.contains address width)⟩
+
+/-- Runtime, ABI and ownership premises shared by all contracts. An actual
+load or store must also retire in Sail with its effective width and address.
+Read-only views may alias each other. Each API reviews any additional
+argument-to-argument aliasing constraints as part of its binding. -/
+structure MachineEntry (image : ExecutableImage) (resume sp : BitVec 32) (stackBytes : Nat)
+    (regions : List CallerRegion) (machine : Machine) : Prop where
+  call : CallEntry image.program image.entry resume sp stackBytes machine
+  multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
+  constantsLoaded : ∀ data ∈ image.constants, data.Loaded machine
+  stackOwned : ∀ reserved ∈ image.reserved, reserved.disjoint ⟨sp.toNat - stackBytes, stackBytes⟩
+  callerOwned : ∀ region ∈ regions, region.range.start + region.range.size ≤ 2 ^ 32 ∧
+    region.range.disjoint ⟨sp.toNat - stackBytes, stackBytes⟩ ∧
+    (region.write = true → ∀ reserved ∈ image.reserved, reserved.disjoint region.range)
+
+def Admissible {Arguments Input : Type} (behavior : Behavior Arguments Input)
+    (image : ExecutableImage) (stackBytes : Nat) (args : Arguments) (input : Input)
+    (resume sp : BitVec 32) (machine : Machine) : Prop :=
+  behavior.domain input ∧ behavior.bind machine args input ∧
+    MachineEntry image resume sp stackBytes (behavior.regions args) machine
+
+def CorrectCall {Arguments Input : Type} (behavior : Behavior Arguments Input)
+    (image : ExecutableImage) (stackBytes : Nat) : Prop :=
+  ∀ args input resume sp machine, Admissible behavior image stackBytes args input resume sp machine →
+    ∃ count final,
+      CallResult (image.program.images image.entry) (StackRange.below sp stackBytes)
+        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args))
+        resume count machine final ∧ behavior.post args input machine final
+
+def CoversDomain {Arguments Input : Type} (behavior : Behavior Arguments Input)
+    (image : ExecutableImage) (stackBytes : Nat) : Prop :=
+  ∀ input, behavior.domain input →
+    ∃ args resume sp machine, Admissible behavior image stackBytes args input resume sp machine
+
+/-- The checker requires this exact type for the same contract and artifact
+used by the approval and ELF checks and a literal proven stack bound. -/
+structure VerifiedCall {Arguments Input : Type} (behavior : Behavior Arguments Input)
+    (image : ExecutableImage) (stackBytes : Nat) : Prop where
+  budget : stackBytes ≤ behavior.stackBudget
+  boundedBudget : behavior.stackBudget ≤ maxStackBudget
+  correct : CorrectCall behavior image stackBytes
+  inhabited : ∃ input, behavior.domain input
+  coverage : CoversDomain behavior image stackBytes
+
+end Riscfree.RV32

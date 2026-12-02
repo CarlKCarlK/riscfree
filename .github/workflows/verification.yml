@@ -184,21 +184,9 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/starter"
           /usr/bin/time -v just kernel-check 2
-      - name: Verify alternative implementations with the same behavioral approval
+      - name: Verify fixed-address constant data and reject an incorrect implementation
         run: |
-          cd "$RUNNER_TEMP/starter" || exit 1
-          approvals=proof/Routines/approved-statements.txt
-          cp "$approvals" "$RUNNER_TEMP/starter-original-approval"
-          for variant in seeded stack opt-z opt-unrolled opt0; do
-            fixture="$GITHUB_WORKSPACE/scripts/fixtures/starter-popcount128-$variant.patch"
-            git apply "$fixture"
-            just verify
-            if [[ "$variant" == opt-unrolled ]]; then
-              bash "$GITHUB_WORKSPACE/scripts/check-starter-unrolled-levels.sh" "$RUNNER_TEMP"
-            fi
-            cmp "$approvals" "$RUNNER_TEMP/starter-original-approval"
-            git apply --reverse "$fixture"
-          done
+          bash scripts/starter-fixed-regressions.sh "$RUNNER_TEMP/starter" "$RUNNER_TEMP/fixed-regressions"
       # The guardrails must reject a missing or stale approval, and a routine
       # whose proof `just reset-proof` removed.
       - name: Check that the starter rejects unapproved and unproved routines

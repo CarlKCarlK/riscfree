@@ -98,34 +98,21 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
    Large tables need `set_option maxRecDepth 32768 in` and
    `set_option maxHeartbeats 16000000 in`. Build with
    `lake build Routines.<Name>.Code`.
-5. **Write the statement** in `Spec.lean` as `Premises`, `ReturnsIn`,
-   `Correct`, `Coverage`, and `Spec`. Start from the person's English
-   specification. Use `CallEntry` for the ABI entry and loaded program. State the
-   argument registers and the values and permissions for memory the routine
-   accesses. Cover every legitimate input.
-   Use `CallResult` to describe execution to the caller. Specify the result,
-   allowed memory effects, and preserved registers. Keep implementation counts
-   in separate theorems. Parameterize `Spec` by `Program`, without importing the
-   implementation table. The proof chooses one stack size for correctness and
-   coverage.
-6. **Stop for review.** Show the person `Spec.lean` and the output of
-   `just statement Routines.<Name>.Spec`. Explain how each premise and result
-   follows from the English specification. Ask them to run
-   `just approve-statement <symbol> Routines.<Name>.Spec`. You may work on
-   the proof while review is pending. If the statement changes, ask again.
-7. **Prove** `theorem <name>SailCorrect : Spec program` in
-   `proof/Routines/<Name>.lean`. Use a snapshot of the PC and the registers
-   the routine writes, one lemma per instruction, and invariants for loops.
-   Compose the execution with `LinkedTrace.append`.
-8. **Prove nonvacuity.** Prove `Coverage program stackBytes` as part of
-   `Spec` and exhibit concrete machines that satisfy the premises on each
-   execution path. Apply correctness to the witnesses. Register the theorem
-   invoking correctness. See the guide and the `popcount128` proof.
-9. **Register the routine** in `proof/Routines.lean`. Import its proof and add
-   its entry to `registry`. Prove its stack requirement as a separate theorem
-   `Correct program n` for a literal `n` (the least bound you can prove;
-   0 when the routine touches no stack), build `Spec` from it, and register
-   it as `stack`. `just verify` reports it beside the reviewed budget.
+5. **Write the statement** as a `Behavior Arguments Input` in `Spec.lean`.
+   State the abstract input domain, ABI and memory binding, caller memory
+   roles, output and memory effects, and stack budget. The shared
+   `MachineEntry` and `CallResult` govern execution for the concrete image.
+6. **Stop for review.** Show the person `Spec.lean` and
+   `just statement Routines.<Name>.Spec`. Ask them to record any new approval
+   with `just approve-statement <symbol> Routines.<Name>.Spec`. You may work
+   on the proof while review is pending.
+7. **Prove** `VerifiedCall Spec linkedImage stackBytes` by composing actual
+   Sail steps. Keep code, helper and constant data addresses tied to the
+   checked ELF. Prove a stack requirement within the reviewed budget.
+8. **Prove typed coverage.** Exhibit a concrete call for every abstract
+   input, and cover the intended semantic paths and boundary cases.
+9. **Register the routine** in `proof/Routines.lean` using its image,
+   certificate, specification and decoding theorem.
 10. **Run `just verify`**, and `just kernel-check 2` before calling the work
     done.
 
@@ -147,10 +134,11 @@ All of the following, with no change to the preserved files:
   - each correctness theorem proves exactly its registered statement, and the
     statement (with every definition of this project it uses) has the
     approved digest;
-  - each nonvacuity theorem uses the correctness theorem;
+  - the certificate includes an inhabited domain and typed input coverage;
   - the compiled library exports exactly the registered functions, and at
     least one;
-  - the QEMU executable holds each routine's exact bytes, every control
+  - the QEMU executable holds the exact instructions and constant bytes at
+    their checked addresses, every control
     transfer resolves, the executable has no compressed instructions, and
     corrupted copies are rejected;
   - the QEMU cases pass.
@@ -190,7 +178,7 @@ determines. It rejects any other indirect jump, system instructions, and a
 routine whose last instruction could fall through. A rejection is not a bug in
 the check: no static check can know an arbitrary indirect target. If a
 routine needs a call, list the callee and the offset the proof assumes in its
-registry entry's `callees`, and verify the callee too.
+image and registry entry's `helperSymbols`, and verify the callee too.
 
 ## When you are stuck
 

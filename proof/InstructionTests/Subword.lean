@@ -136,7 +136,7 @@ theorem runOneStore {next : Regs} {memory : ByteMemory} (decodes : Decodes entry
     (fun state member found => by
       simp only [program, List.mem_cons, List.not_mem_nil, or_false] at found
       have misaAt := Platform.systemRead (base := codeBase) state (by decide) (by decide) (by decide)
-        (readWithMemory (memory := memory) (systemRead (program entry) data (argumentsValid initial)
+        (readWithMemory (memory := memory) (systemRead (base := codeBase) (program entry) data (argumentsValid initial)
           (key := Register.misa) (value := misaValue) (by decide) (by simp [system, Std.ExtDHashMap.get?_insert])))
       rcases found with rfl | rfl
       · exact decodes _ (stored.privilegeAt state) (stored.landingPadAt state) misaAt

@@ -25,7 +25,7 @@ from pathlib import Path
 
 REGISTRY = Path("proof/Routines.lean")
 APPROVALS = Path("proof/Routines/approved-statements.txt")
-HEADER = "def registry : List Routine :="
+HEADER = "def registry : List FixedRoutine :="
 
 
 def main() -> int:

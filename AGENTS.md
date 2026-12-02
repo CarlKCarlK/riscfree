@@ -79,6 +79,8 @@ the linked-code checks, and the platform premises.
 
 ## Starter project
 
+- See [Maintaining the starter](docs/starter-maintenance.md) for release
+  commands, workflow gates, and the current handoff.
 - `just export-starter <dir>` writes the standalone starter project from
   committed files: the riscfree files listed in
   `starter/export-allowlist.txt`, copied verbatim, plus everything under

@@ -1,37 +1,18 @@
-import Riscfree.Linked
+import Riscfree.FixedElf
 import Routines.Popcount128
 
-/-!
-# The registry of verified routines
-
-Each entry connects a linked symbol of the `routines` crate to the table its
-proof decodes, the reviewed statement, the theorem that proves it, and the
-nonvacuity theorems. `just prove` reads this registry to check
-
-* that every global function of the `routines` object is registered, so
-  nothing appears verified by accident;
-* each routine's linked bytes and control transfers in every executable;
-* that each correctness and decoding theorem names the table, and that
-  behavior and coverage match the digest a reviewer approved in
-  `proof/Routines/approved-statements.txt`;
-* an application of the approved theorem to concrete witnesses;
-* the axioms on each routine's execution path.
-
-Add one entry per routine, and import its proof above.
-`just reset-proof <symbol>` removes a routine's entry, imports, proof files,
-and approval, so that `just prove` fails until it is proved again.
--/
+/-! Each entry names the exact image, decoding, behavioral specification
+and kernel-checked call certificate for a linked export. -/
 
 namespace Routines
 
 open Riscfree
 
-def registry : List Routine :=
+def registry : List FixedRoutine :=
   [ { symbol := "popcount128"
-      instructions := Popcount128.instructions
-      correctness := ``Popcount128.popcount128SailCorrect
+      image := Popcount128.linkedImage
+      theoremName := ``Popcount128.popcount128SailCorrect
       statement := ``Popcount128.Spec
-      nonvacuity := [``Popcount128.nonvacuous]
-      stack := some ``Popcount128.popcount128Stack } ]
+      decoding := ``Popcount128.programDecodes } ]
 
 end Routines

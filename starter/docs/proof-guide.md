@@ -27,7 +27,7 @@ it decodes to. Paste it into a file of this shape:
 
 ```lean
 import Riscfree.RV32.Decode
-import Riscfree.RV32.ABI
+import Riscfree.RV32.CallContract
 
 namespace Routines.<Name>
 
@@ -46,11 +46,19 @@ def program : Program := ⟨instructions, []⟩
 theorem programDecodes : ProgramDecodes program :=
   ⟨linkedWordsDecode, by simp [program]⟩
 
+def linkedImage : ExecutableImage :=
+  ⟨entryAddress, program, constantPool, reservedLoadRanges⟩
+
 end Routines.<Name>
 ```
 
 `decode_table` checks Sail's decoder in Lean's kernel. `just prove` checks
 this theorem's type and compares the table's words to the linked bytes.
+Use `nm -S` and `readelf -lWS` on the ELF produced by
+`infrastructure/scripts/build_harness.py infrastructure/emulator` to find the
+absolute entry, helper and constant addresses and the physical load ranges.
+A helper has a symbol and an offset from the checked entry. The fixed image
+includes the whole eligible constant section when present.
 
 If the table contains the `unimp` trap placeholder, import `Riscfree.RV32.Trap`,
 add `entry.1 ≠ trapWord →` before the decoding equality, and use
@@ -61,44 +69,22 @@ execution reaches the trap word.
 ## `Spec.lean`: the statement
 
 Read [the popcount128 specification](../proof/Routines/Popcount128/Spec.lean)
-for a working example. This module imports the shared machine definitions.
-It takes a `Program` parameter in place of importing the implementation table.
+for a working example. Define `Spec : Behavior Arguments Input` independently
+of the machine image. Its fields describe the reviewed stack budget, the
+admissible abstract inputs, argument memory regions, the interpretation of
+ABI arguments and initialized memory, and the postcondition.
 
-- `CallEntry` fixes the routine's entry `PC` and `nextPC`, machine mode,
-  aligned return address, integer registers, and fetchable program images.
-  It gives the callee readable and writable bytes in the interval immediately below the
-  16-byte-aligned entry stack pointer. The interval fits without wrapping
-  and is disjoint from the code.
-- `Premises` adds the argument register, input alignment, permissions and
-  values, the M extension, and disjointness of the input words and the stack.
-  The input address is nonzero and its one-past-the-end address fits in 32 bits.
-- `Correct program stackBytes` specifies a first return, the result, the memory
-  frame outside the stack, and preserved registers, including the stack
-  pointer. Every retired step has an allowed data access (`StepAccess`). A
-  store's every byte, at the effective address in the pre-step state, lies on
-  the stack, even if the bytes already hold the stored value or a later store
-  restores them. The routine's `AccessPolicy` allows each byte of a data load
-  to come from the stack or the four input words.
-  Instruction fetches are separate: only listed instructions retire. After
-  every step, `sp` lies within the stack requirement below its entry value,
-  inclusive (`StackRange.spWithin`). The entry pointer satisfies this bound
-  by `StackRange.spAtTop`. Each
-  step supplies the machine-mode facts that identify the effective address
-  with the physical address.
-- `Coverage program stackBytes` uses the same stack size as correctness. For
-  `popcount128`, one placement must admit every 128-bit input.
-- `Spec program` is `WithinStackBudget stackBudget (Correct program) (Coverage program)`:
-  the reviewed `stackBudget` (64 bytes for `popcount128`) is at most
-  `maxStackBudget`, and the proof chooses a stack size within it that
-  satisfies `Correct` and `Coverage`. A leaf routine can choose zero. Every
-  existential that feeds a premise of `Correct` must be bounded by a reviewed
-  constant like this one; see `Riscfree/RV32/StackBudget.lean` for why.
+The shared `MachineEntry` checks the ABI entry, loaded constants, stack and
+separation from image-owned regions. `CorrectCall` quantifies over every
+admissible caller, including input and stack locations. `CallResult` requires
+a finite first return, preserved registers, a bounded stack pointer, and
+authorization for each data access.
 
 For loads, `StepAccess.load` needs the base register's value and the bytes'
 permission; `traceLoad` in the `popcount128` proof shows the pattern. For
 stores, see `Step.sw` and `MachineState.storeWord` for writable memory
 requirements, and `WordAt` for the stored bytes. `LinkedTrace.frame` derives
-preservation outside the stack. An unchanged memory value alone cannot
+preservation outside the authorized write regions. An unchanged memory value alone cannot
 establish that the instruction had no write.
 
 `just statement Routines.<Name>.Spec` prints the elaborated predicates for
@@ -122,7 +108,7 @@ to record the digest described in [Assurance](assurance.md#the-statement-approva
 4. **Loops**: state an invariant for the remaining iterations. Compose
    bounded traces with `LinkedTrace.append`. An exact count or bound can
    be a separate theorem, as `popcount128Steps` demonstrates.
-5. **The final theorem**, `theorem <name>SailCorrect : Spec program`, turns the
+5. **The final theorem**, `theorem <name>SailCorrect : VerifiedCall Spec linkedImage stackBytes`, turns the
    statement's entry state into a snapshot with `syncSelf` (in `Entry.lean`),
    chains the steps, and reads the result registers with `syncRead` and
    `syncReadPC`. Use `syncFrame` for preserved registers. Provide the stack
@@ -130,38 +116,34 @@ to record the digest described in [Assurance](assurance.md#the-statement-approva
 
 ## `Nonvacuity.lean`
 
-Supply concrete premises for each execution path and invoke correctness
-on those witnesses. Prove coverage for the linked table and the stack size
-chosen by the correctness proof. In [the popcount128 witness proof](../proof/Routines/Popcount128/Nonvacuity.lean),
-`coversEveryInput` splits an arbitrary 128-bit input into four words and
-installs them in the witness machine. In the routine proof, `nonvacuousSteps`
-applies the exact-count theorem to those machines and `nonvacuous` uses
-the approved theorem to get witnesses and apply correctness.
+Prove `CoversDomain Spec linkedImage stackBytes` for the same input domain,
+entry predicate, image and bound as correctness. Also exhibit a value in the
+domain. In [the popcount128 witness proof](../proof/Routines/Popcount128/Nonvacuity.lean),
+`coversEveryInput` splits each 128-bit value into four words and realizes it in
+a concrete machine at the checked entry. Show that each intended semantic
+outcome and important boundary case can occur.
 
-`Witness.machine code data arguments` builds a machine with the code at
-`Witness.codeBase`, the return address `Witness.returnTo`, the given data
-words, and the given argument registers. `pcRead`, `nextPCRead`,
-`argumentRead`, `mode`, `image`, `dataWord`, and `ramWord` (the `ram`
-premise's form) prove the premises about it. Give a witness for each
-execution path.
+`Witness.machine code data arguments linkedImage.entry` builds a machine
+with the linked code, the supplied data and argument registers, and return
+address `Witness.returnTo`. The witness lemmas establish the relevant ABI
+and memory facts.
 
 ## The registry
 
-`proof/Routines.lean` imports each routine's proof and lists the routine.
+`proof/Routines.lean` imports and registers each routine's certificate.
 
 ```lean
-def registry : List Routine :=
+def registry : List FixedRoutine :=
   [ { symbol := "<symbol>"
-      instructions := <Name>.instructions
-      correctness := ``<Name>.<name>SailCorrect
+      image := <Name>.linkedImage
+      theoremName := ``<Name>.<name>SailCorrect
       statement := ``<Name>.Spec
-      nonvacuity := [``<Name>.nonvacuous] } ]
+      decoding := ``<Name>.programDecodes } ]
 ```
 
-`just prove` checks that the correctness and decoding theorems name the
-registered table. It also checks that a registered nonvacuity theorem for
-that table uses correctness, and that the compiled library exports the
-registered symbols.
+The checker requires those exact names in the typed certificate and verifies
+the image against the ELF. List helper symbols in the same order as the
+image's helper tables.
 
 ## Pitfalls
 

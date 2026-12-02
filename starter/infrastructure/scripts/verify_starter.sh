@@ -129,9 +129,18 @@ check_axiom_paths() {
 run_stage dependencies "Lean dependencies" just fetch-proof-deps
 run_stage proof-sources "Proof source audit" python3 infrastructure/scripts/check_proof_sources.py
 
+snapshot_harness() {
+    local -a built
+    python3 infrastructure/scripts/build_harness.py infrastructure/emulator > "$logs/built-harness" &&
+        mapfile -t built < "$logs/built-harness" &&
+        cp "${built[0]}" "$logs/checked-executable" &&
+        cp "${built[1]}" "$logs/checked-routines.o" &&
+        sha256sum "$logs/checked-executable" > "$logs/checked-executable.sha256" &&
+        printf '%s\n' "$logs/checked-executable" "$logs/checked-routines.o"
+}
+
 # Cargo builds while Lean builds. Wait for both so their logs are complete.
-timed "$logs/harness.elapsed" python3 infrastructure/scripts/build_harness.py infrastructure/emulator \
-    > "$logs/harness-paths" 2> "$logs/harness.log" &
+timed "$logs/harness.elapsed" snapshot_harness > "$logs/harness-paths" 2> "$logs/harness.log" &
 harness_job=$!
 build_status=0
 run_stage lean-build "Lean proof build" just build-proofs || build_status=$?
@@ -168,5 +177,6 @@ report_stage axiom-audit "Declaration axiom audit" "$audit_status"
 if (( routine_status != 0 || audit_status != 0 )); then exit 1; fi
 
 if [[ "$scope" == verify ]]; then
-    run_stage qemu "QEMU tests" just emulate
+    mapfile -t checked_harness < "$logs/harness-paths"
+    run_stage qemu "QEMU tests" python3 infrastructure/scripts/run_harness.py "${checked_harness[0]}"
 fi

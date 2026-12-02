@@ -1,0 +1,85 @@
+# Maintaining the starter
+
+The canonical source is the `starter-export` branch of riscfree, normally
+checked out at `../worktrees/riscfree-starter-export`. The standalone
+`riscfree-starter` repository is a generated export. Fix tracked source on
+`starter-export`, then export a committed revision. The standalone export
+records its exact source in `infrastructure/RISCFREE_EXPORT.toml`. The main
+riscfree worktree and the constant-data, verification performance, reporting,
+and RawVec experiment worktrees are separate. Preserve their WSL scratch
+copies, container volumes, local experiment refs and owner approvals.
+
+## Release sequence
+
+1. Review open issues and pull requests in both repositories and the
+   starter task list. Inspect release-blocking source markers. Pin the
+   intended source and generated export commits before touching a tag.
+2. Check the riscfree `Verification` workflow on that exact source commit.
+   Run its fresh-starter mode on `starter-export` to exercise a fresh clone,
+   kernel replay, and the reset-proof exercise. The fresh-starter workflow
+   is called from `Verification`; its own workflow file is absent on the
+   default branch.
+3. From the committed source, run `just export-starter <publish-clone>`.
+   Verify the export provenance, version references and unchanged human
+   approval, then commit and push the standalone export. Its `Verify`
+   workflow runs proof and QEMU jobs.
+4. Dispatch `Container image` on the public `main` export. Both architectures
+   run the image acceptance script. The dispatch publishes the tested
+   development images and their combined `:dev` index.
+5. The owner authorizes the version tag. Pin it to the reviewed export
+   commit, even if public `main` has advanced. The tag triggers both
+   `Verify` and `Container image`. The latter publishes architecture
+   tags and then the combined version index with a provenance attestation.
+   A passing development image run by itself does not publish the version.
+6. Monitor each run and report completed jobs and any failure URLs.
+   Check the published manifest and its attestation after the tag workflows
+   succeed. A GitHub Release entry is a separate operation from the tag
+   and image workflow.
+
+Use `gh run view -R OWNER/REPO RUN --json jobs` for job URLs and
+`gh run watch -R OWNER/REPO RUN --exit-status` for monitoring. Review the
+[past behavioral handoff](../specs/handoff.md) for the container cache and
+experiment history. Its historical branch and approval state are obsolete.
+The generated starter's approval file can be changed only by the owner.
+
+The two manual release gates can be dispatched explicitly.
+
+```bash
+gh workflow run verification.yml -R CarlKCarlK/riscfree --ref starter-export -f fresh_starter=true
+gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
+```
+
+## 0.1.2 handoff
+
+- Source `0a04689bdc92f81c4f3e4892c1626b709c8dda56` passed normal verification
+  and the fresh-clone workflow. [Source verification](https://github.com/CarlKCarlK/riscfree/actions/runs/46934968278) · [Fresh-clone acceptance](https://github.com/CarlKCarlK/riscfree/actions/runs/46934973748)
+- Public export `94a1c417b75a2faeca54d5da9e03f570b9568599` passed the public
+  proof and QEMU jobs. Its development images passed amd64 and arm64 image
+  acceptance and published the combined development index.
+  [Public verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46950348306) · [Image acceptance](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46950345774)
+- On December 2, 2026, the owner authorized pushing the 0.1.2 version tag
+  at export `94a1c417`. Both tag verification jobs passed. Monitor the
+  image workflow for publication and attestation.
+  [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46971983382) · [Tag image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46971983403)
+- The preceding 0.1.1 tag image run was active at the handoff. [0.1.1 image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46963226224)
+- The fixed-address redesign has its own review document and stays beyond
+  the 0.1.2 source boundary. [Framework proposal](../specs/STARTER_VERIFICATION_FRAMEWORK_SPEC.md)
+
+The release includes faster verification and starter VS Code extension
+recommendations. The fixed-address framework and the starter directory cleanup
+are deferred. Both repositories had no open issues or pull requests at the
+tag check, and the tagged standalone source had no release-blocking markers.
+
+## Redesign review and preserved experiments
+
+The fixed-address candidate has its own statement digest. Record acceptance
+with the interactive approval command after reviewing the behavior and
+shared machine contract. Before approval, use the linked checks and kernel
+replay independently. A passing QEMU run is a separate cross-check.
+
+The older variant patches and experiment runner remain in the source tree.
+Their release-era layout is at source commit `0a04689`, with standalone
+export `94a1c417`. The earlier PIC worktree is
+`../worktrees/riscfree-starter-export-constant-data` and its scratch evidence
+is in `~/deldir/starter-export-constant-data`. The redesign's verification
+job exercises its own constant-pool fixture and four-222 counterexample.

@@ -49,15 +49,13 @@ statement name:
     set -euo pipefail
     statement="{{name}}"
     lake build "$statement"
-    namespace=${statement%.*}
     {
         printf 'import %s\nset_option pp.fieldNotation false\n' "$statement"
-        printf '#print %s\n' "$statement" "$namespace.Correct" "$namespace.Coverage" \
-            "$namespace.Premises" "$namespace.ReturnsIn" \
-            Riscfree.RV32.WithinStackBudget Riscfree.RV32.CallEntry Riscfree.RV32.CallResult \
-            Riscfree.RV32.LinkedTrace Riscfree.RV32.StepAccess Riscfree.RV32.StackRange.spWithin \
-            Riscfree.RV32.Program.images Riscfree.RV32.Program.Disjoint Riscfree.RV32.Program.text \
-            Riscfree.RV32.StackAccessible Riscfree.RV32.StackRange.below Riscfree.RV32.RegisterFrame
+        printf '#print %s\n' "$statement" \
+            Riscfree.RV32.VerifiedCall Riscfree.RV32.CorrectCall Riscfree.RV32.CoversDomain \
+            Riscfree.RV32.Admissible Riscfree.RV32.MachineEntry Riscfree.RV32.CallEntry \
+            Riscfree.RV32.CallResult Riscfree.RV32.callPolicy Riscfree.RV32.ConstantData.Loaded \
+            Riscfree.RV32.LinkedTrace Riscfree.RV32.StepAccess Riscfree.RV32.RegisterFrame
     } | lake env lean --stdin
 
 [doc("Compute the approval digest without writing an approval")]

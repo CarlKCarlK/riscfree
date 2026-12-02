@@ -1,37 +1,18 @@
-import Riscfree.RV32.StackBudget
+import Riscfree.RV32.CallContract
 
 /-!
-# Specification of `popcount128`
+# Behavioral specification of `popcount128`
 
-`popcount128(words)` counts the one bits in four 32-bit words and returns to
-its caller. The statement is about machine code under the RV32 integer
-calling convention, for an implementation in any source language: a
-`Program` of the routine's code and any helper images at fixed offsets from
-it, loaded at any legal address.
+The caller supplies a reference to four initialized 32-bit words. Every
+128-bit value is admissible. The pointer is nonnull, each word is aligned
+and readable, and the one-past-end pointer is representable. The routine
+returns the number of one bits and gets only a read grant for the input.
+The reviewed upper limit on required stack storage is 64 bytes.
 
-The implementation needs at most `stackBudget` bytes of stack below the entry
-stack pointer, a number a reviewer approves, and the statement covers every
-caller that supplies at least that much. Throughout execution the stack
-pointer stays between its entry value minus the implementation's stack
-requirement and its entry value, inclusive. The routine's access policy
-(`Policy`) allows stores only within that stack, and loads only from that
-stack and the four input words, each of 1, 2, or 4 bytes. Every store is
-checked, even one that leaves the bytes unchanged or that a later store
-undoes. Instructions are fetched only from the program's images. At return,
-the stack pointer and every modeled register outside the convention's
-caller-saved registers, PC and nextPC have their entry values, as does memory
-outside the stack.
-
-The caller supplies the loaded program, accessible stack, four aligned
-readable input words at a nonzero address whose one-past-the-end address,
-`input + 16`, is representable, and a machine in the RV32 call-entry state
-with the M extension enabled. The four input words lie outside the stack.
-The nonzero address and representable end are requirements of this routine.
-A valid Rust reference to four words satisfies those address requirements. A first return occurs after finitely
-many instructions. For the same stack size, every 128-bit input must be
-realizable at one fixed placement. The proof certifies this behavior and
-coverage together.
+The shared machine contract governs the fixed image, ABI, stack, per-step
+accesses and preservation. This specification is independent of the ELF.
 -/
+
 
 namespace Routines.Popcount128
 
@@ -98,17 +79,26 @@ def Correct (program : Program) (stackBytes : Nat) : Prop :=
     Premises program base returnAddress input stackPointer stackBytes memory machine →
     ∃ count, ReturnsIn program base returnAddress input stackPointer stackBytes memory machine count
 
--- Every bit pattern is realizable for the same fixed placement, for this program.
-def Coverage (program : Program) (stackBytes : Nat) : Prop :=
-  ∃ base returnAddress input stackPointer, ∀ bits : BitVec 128,
-    ∃ memory machine, Premises program base returnAddress input stackPointer stackBytes memory machine ∧
-      inputBits memory input = bits
-
--- Reviewed: the most stack, in bytes below the entry stack pointer, that any
--- caller must supply. Implementations may need less; none may need more.
+-- Reviewed: the maximum stack a caller must supply.
 def stackBudget : Nat := 64
 
-def Spec (program : Program) : Prop :=
-  WithinStackBudget stackBudget (Correct program) (Coverage program)
+structure Arguments where
+  pointer : BitVec 32
+  words : BitVec 32 → BitVec 32
+
+def callerRegions (args : Arguments) : List CallerRegion :=
+  (inputAddresses args.pointer).map fun address => ⟨⟨address.toNat, 4⟩, true, false⟩
+
+def Spec : Behavior Arguments (BitVec 128) where
+  stackBudget := stackBudget
+  domain := fun _ => True
+  regions := callerRegions
+  bind := fun machine args bits =>
+    machine.regs.get? Register.x10 = some args.pointer ∧
+    InputWords machine args.pointer args.words ∧
+    args.pointer ≠ 0 ∧ args.pointer.toNat + 16 < 2 ^ 32 ∧
+    inputBits args.words args.pointer = bits
+  post := fun _ bits _ final =>
+    final.regs.get? Register.x10 = some (BitVec.ofNat 32 bits.cpop.toNat)
 
 end Routines.Popcount128

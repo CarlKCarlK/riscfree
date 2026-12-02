@@ -1,5 +1,5 @@
 import Riscfree.RV32.Decode
-import Riscfree.RV32.ABI
+import Riscfree.RV32.CallContract
 
 /-!
 # Linked code of `popcount128`
@@ -62,5 +62,9 @@ def program : Program := { main := instructions }
 
 theorem programDecodes : ProgramDecodes program :=
   ⟨linkedWordsDecode, by simp [program]⟩
+
+-- The entry and load mappings of the pinned linked QEMU executable.
+def linkedImage : ExecutableImage :=
+  ⟨0x80001bfc, program, none, [⟨0x80000000, 0x1c6c⟩, ⟨0x80001c6c, 0x2df⟩]⟩
 
 end Routines.Popcount128

@@ -39,30 +39,33 @@ abbrev Assignment := (key : Register) × RegisterType key
 def systemKeys : List Register :=
   [.x1, .PC, .nextPC, .cur_privilege, .misa, .mseccfg, .mstatus, .htif_tohost_base, .pma_regions]
 
-def system : Registers :=
-  ((((((((((∅ : Registers).insert Register.x1 returnTo).insert Register.PC codeBase).insert
-    Register.nextPC codeBase).insert Register.cur_privilege Privilege.Machine).insert
+def system (entry : BitVec 32 := codeBase) : Registers :=
+  ((((((((((∅ : Registers).insert Register.x1 returnTo).insert Register.PC entry).insert
+    Register.nextPC entry).insert Register.cur_privilege Privilege.Machine).insert
     Register.misa misaValue).insert Register.mseccfg (0 : BitVec 64)).insert
     Register.mstatus (0 : BitVec 64)).insert Register.htif_tohost_base none).insert
     Register.pma_regions [wholeSpaceRegion])
 
-def registers (arguments : List Assignment) : Registers :=
-  arguments.foldl (fun map entry => map.insert entry.1 entry.2) system
+def registers (arguments : List Assignment) (entry : BitVec 32 := codeBase) : Registers :=
+  arguments.foldl (fun map entry => map.insert entry.1 entry.2) (system entry)
 
 -- The word at word index `index`: the code at `codeBase`, else the first data
 -- entry for that word, else zero.
 def contents (code : List (BitVec 32 × instruction)) (data : List (Nat × BitVec 32))
-    (index : Nat) : BitVec 32 :=
-  if codeBase.toNat / 4 ≤ index ∧ index < codeBase.toNat / 4 + code.length then
-    (code[index - codeBase.toNat / 4]?.map Prod.fst).getD 0
+    (index : Nat) (entry : BitVec 32 := codeBase) : BitVec 32 :=
+  if entry.toNat / 4 ≤ index ∧ index < entry.toNat / 4 + code.length then
+    (code[index - entry.toNat / 4]?.map Prod.fst).getD 0
   else ((data.find? fun entry => entry.1 / 4 = index).map Prod.snd).getD 0
 
-def keys (code : List (BitVec 32 × instruction)) (data : List (Nat × BitVec 32)) : List Nat :=
-  List.range' codeBase.toNat (4 * code.length) ++ data.flatMap fun entry => List.range' entry.1 4
+def keys (code : List (BitVec 32 × instruction)) (data : List (Nat × BitVec 32))
+    (entry : BitVec 32 := codeBase) : List Nat :=
+  List.range' entry.toNat (4 * code.length) ++ data.flatMap fun entry => List.range' entry.1 4
 
 def machine (code : List (BitVec 32 × instruction)) (data : List (Nat × BitVec 32))
-    (arguments : List Assignment) : Machine :=
-  { (default : Machine) with regs := registers arguments, mem := wordMemory (keys code data) (contents code data) }
+    (arguments : List Assignment) (entry : BitVec 32 := codeBase) : Machine :=
+  { (default : Machine) with
+    regs := registers arguments entry
+    mem := wordMemory (keys code data entry) (fun index => contents code data index entry) }
 
 /-! ## Registers -/
 
@@ -83,46 +86,46 @@ private theorem foldGetLast (arguments : List Assignment) (start : Registers) (e
   rw [List.foldl_cons, foldGetOutside _ _ _ later, Std.ExtDHashMap.get?_insert_self]
 
 theorem registersOutside (arguments : List Assignment) (key : Register)
-    (outside : ∀ entry ∈ arguments, entry.1 ≠ key) :
-    (registers arguments).get? key = system.get? key :=
-  foldGetOutside arguments system key outside
+    (outside : ∀ entry ∈ arguments, entry.1 ≠ key) (base : BitVec 32 := codeBase) :
+    (registers arguments base).get? key = (system base).get? key :=
+  foldGetOutside arguments (system base) key outside
 
 -- An argument whose register no later argument assigns holds its value.
 theorem argumentRead (before after : List Assignment) (entry : Assignment)
     (later : ∀ other ∈ after, other.1 ≠ entry.1) (code : List (BitVec 32 × instruction))
-    (data : List (Nat × BitVec 32)) :
-    (machine code data (before ++ entry :: after)).regs.get? entry.1 = some entry.2 := by
-  change (registers (before ++ entry :: after)).get? entry.1 = some entry.2
+    (data : List (Nat × BitVec 32)) (base : BitVec 32 := codeBase) :
+    (machine code data (before ++ entry :: after) base).regs.get? entry.1 = some entry.2 := by
+  change (registers (before ++ entry :: after) base).get? entry.1 = some entry.2
   rw [registers, List.foldl_append]
   exact foldGetLast after _ entry later
 
 section System
 
-variable {arguments : List Assignment} (code : List (BitVec 32 × instruction))
+variable {base : BitVec 32} {arguments : List Assignment} (code : List (BitVec 32 × instruction))
   (data : List (Nat × BitVec 32))
 
 -- Arguments that leave the system registers alone.
 abbrev Valid (arguments : List Assignment) : Prop := ∀ entry ∈ arguments, entry.1 ∉ systemKeys
 
 theorem systemRead (valid : Valid arguments) {key : Register} (system : key ∈ systemKeys)
-    {value : RegisterType key} (stored : Witness.system.get? key = some value) :
-    Sail.readReg key (machine code data arguments) = .ok value (machine code data arguments) := by
+    {value : RegisterType key} (stored : (Witness.system base).get? key = some value) :
+    Sail.readReg key (machine code data arguments base) = .ok value (machine code data arguments base) := by
   apply readReg_succ.mpr
-  change (registers arguments).get? key = some value
-  rw [registersOutside arguments key fun entry member same => valid entry member (same ▸ system)]
+  change (registers arguments base).get? key = some value
+  rw [registersOutside arguments key (fun entry member same => valid entry member (same ▸ system)) base]
   exact stored
 
 theorem pcRead (valid : Valid arguments) :
-    (machine code data arguments).regs.get? Register.PC = some codeBase :=
+    (machine code data arguments base).regs.get? Register.PC = some base :=
   readReg_succ.mp (systemRead code data valid (by decide) (by simp [system, Std.ExtDHashMap.get?_insert]))
 
 theorem nextPCRead (valid : Valid arguments) :
-    (machine code data arguments).regs.get? Register.nextPC = some codeBase :=
+    (machine code data arguments base).regs.get? Register.nextPC = some base :=
   readReg_succ.mp (systemRead code data valid (by decide) (by simp [system, Std.ExtDHashMap.get?_insert]))
 
-theorem mode (valid : Valid arguments) : MachineMode (machine code data arguments) returnTo := by
-  have configRead : Sail.readReg Register.mseccfg (machine code data arguments) =
-      .ok 0 (machine code data arguments) :=
+theorem mode (valid : Valid arguments) : MachineMode (machine code data arguments base) returnTo := by
+  have configRead : Sail.readReg Register.mseccfg (machine code data arguments base) =
+      .ok 0 (machine code data arguments base) :=
     systemRead code data valid (by decide) (by simp [system, Std.ExtDHashMap.get?_insert])
   exact {
     privilege := systemRead code data valid (by decide) (by simp [system, Std.ExtDHashMap.get?_insert])
@@ -142,73 +145,72 @@ end System
 
 /-! ## Memory -/
 
-theorem image {arguments : List Assignment} (code : List (BitVec 32 × instruction))
+theorem image {base : BitVec 32} {arguments : List Assignment} (code : List (BitVec 32 × instruction))
     (data : List (Nat × BitVec 32)) (valid : Valid arguments)
-    (fits : codeBase.toNat + 4 * code.length ≤ 2 ^ 32) :
-    CodeImage code codeBase (machine code data arguments) := by
-  have regions : Sail.readReg Register.pma_regions (machine code data arguments) =
-      .ok [wholeSpaceRegion] (machine code data arguments) :=
+    (fits : base.toNat + 4 * code.length ≤ 2 ^ 32)
+    (aligned : base.toNat % 4 = 0 := by decide) :
+    CodeImage code base (machine code data arguments base) := by
+  have regions : Sail.readReg Register.pma_regions (machine code data arguments base) =
+      .ok [wholeSpaceRegion] (machine code data arguments base) :=
     systemRead code data valid (by decide) (by simp [system])
-  have baseNat : codeBase.toNat = 0x1000 := rfl
-  refine ⟨fits, by decide, ⟨[wholeSpaceRegion], regions, fun index bound => ?_⟩, ?_⟩
-  · have address : (codeBase + BitVec.ofNat 32 (index * 4)).toNat = 0x1000 + index * 4 := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : index * 4 < 2 ^ 32), baseNat]
+  refine ⟨fits, aligned, ⟨[wholeSpaceRegion], regions, fun index bound => ?_⟩, ?_⟩
+  · have address : (base + BitVec.ofNat 32 (index * 4)).toNat = base.toNat + index * 4 := by
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : index * 4 < 2 ^ 32)]
       exact Nat.mod_eq_of_lt (by omega)
     refine ⟨wholeSpaceExecutable _ (by omega), wholeSpaceExecutable _ ?_⟩
     rw [BitVec.toNat_add, address]
     simp
     omega
   · intro index bound
-    have word := wordMemoryWord (keys code data) (contents code data) (codeBase.toNat + index * 4)
-      (by rw [baseNat]; omega)
+    have word := wordMemoryWord (keys code data base) (fun index => contents code data index base) (base.toNat + index * 4)
+      (by omega)
       (fun byte small => by
         simp only [keys, List.mem_append, List.mem_range'_1]
         exact Or.inl ⟨by omega, by omega⟩)
-    have selected : contents code data ((codeBase.toNat + index * 4) / 4) = code[index].1 := by
-      rw [contents, if_pos (by rw [baseNat]; omega)]
-      rw [show (codeBase.toNat + index * 4) / 4 - codeBase.toNat / 4 = index by rw [baseNat]; omega,
+    have selected : contents code data ((base.toNat + index * 4) / 4) base = code[index].1 := by
+      rw [contents, if_pos (by omega)]
+      rw [show (base.toNat + index * 4) / 4 - base.toNat / 4 = index by omega,
         List.getElem?_eq_getElem bound]
       rfl
-    rw [selected] at word
+    simp only [selected] at word
     exact word
 
 -- A data word outside the code, word-aligned, and listed first for its index.
-theorem dataWord {arguments : List Assignment} (code : List (BitVec 32 × instruction))
+theorem dataWord {base : BitVec 32} {arguments : List Assignment} (code : List (BitVec 32 × instruction))
     (data : List (Nat × BitVec 32)) (address : Nat) (value : BitVec 32)
     (aligned : address % 4 = 0)
-    (outside : address + 4 ≤ codeBase.toNat ∨ codeBase.toNat + 4 * code.length ≤ address)
+    (outside : address + 4 ≤ base.toNat ∨ base.toNat + 4 * code.length ≤ address)
     (first : data.find? (fun entry => entry.1 / 4 = address / 4) = some (address, value)) :
-    WordAt (machine code data arguments).mem address value := by
+    WordAt (machine code data arguments base).mem address value := by
   have member : (address, value) ∈ data := List.mem_of_find?_eq_some first
-  have word := wordMemoryWord (keys code data) (contents code data) address aligned
+  have word := wordMemoryWord (keys code data base) (fun index => contents code data index base) address aligned
     (fun byte small => by
       simp only [keys, List.mem_append, List.mem_flatMap, List.mem_range'_1]
       exact Or.inr ⟨(address, value), member, by omega, by simp; omega⟩)
-  have selected : contents code data (address / 4) = value := by
-    have baseNat : codeBase.toNat = 0x1000 := rfl
-    rw [contents, if_neg (by rw [baseNat] at outside ⊢; omega), first]
+  have selected : contents code data (address / 4) base = value := by
+    rw [contents, if_neg (by omega), first]
     rfl
-  rw [selected] at word
+  simp only [selected] at word
   exact word
 
 -- A data word in the form of `Platform`'s RAM premise: readable, aligned, and
 -- held little-endian in the four bytes at its address.
-theorem ramWord {arguments : List Assignment} (code : List (BitVec 32 × instruction))
+theorem ramWord {base : BitVec 32} {arguments : List Assignment} (code : List (BitVec 32 × instruction))
     (data : List (Nat × BitVec 32)) (valid : Valid arguments) (address value : BitVec 32)
     (aligned : address.toNat % 4 = 0) (fits : address.toNat + 4 ≤ 2 ^ 32)
-    (outside : address.toNat + 4 ≤ codeBase.toNat ∨ codeBase.toNat + 4 * code.length ≤ address.toNat)
+    (outside : address.toNat + 4 ≤ base.toNat ∨ base.toNat + 4 * code.length ≤ address.toNat)
     (first : data.find? (fun entry => entry.1 / 4 = address.toNat / 4) = some (address.toNat, value)) :
     ∃ regions region byte0 byte1 byte2 byte3,
-      Sail.readReg Register.pma_regions (machine code data arguments) =
-        .ok regions (machine code data arguments) ∧
+      Sail.readReg Register.pma_regions (machine code data arguments base) =
+        .ok regions (machine code data arguments base) ∧
       matching_pma regions (.Physaddr (address.setWidth 34)) 4 = some region ∧
       region.attributes.readable = true ∧ address.toNat % 4 = 0 ∧
-      (machine code data arguments).mem[address.toNat]? = some byte0 ∧
-      (machine code data arguments).mem[address.toNat + 1]? = some byte1 ∧
-      (machine code data arguments).mem[address.toNat + 2]? = some byte2 ∧
-      (machine code data arguments).mem[address.toNat + 3]? = some byte3 ∧
+      (machine code data arguments base).mem[address.toNat]? = some byte0 ∧
+      (machine code data arguments base).mem[address.toNat + 1]? = some byte1 ∧
+      (machine code data arguments base).mem[address.toNat + 2]? = some byte2 ∧
+      (machine code data arguments base).mem[address.toNat + 3]? = some byte3 ∧
       value = byte3 ++ byte2 ++ byte1 ++ byte0 := by
-  have word := dataWord (arguments := arguments) code data address.toNat value aligned outside first
+  have word := dataWord (base := base) (arguments := arguments) code data address.toNat value aligned outside first
   have combined : BitVec.append (BitVec.append (BitVec.append (value.extractLsb' 24 8)
       (value.extractLsb' 16 8)) (value.extractLsb' 8 8)) (value.extractLsb' 0 8) = value := by
     have high := BitVec.extractLsb'_append_extractLsb'_eq_extractLsb' (x := value) (start₁ := 16)

@@ -22,6 +22,10 @@ def hex (part : String) : IO Nat := do
     value := value * 16 + nibble
   return value
 
+def instructionBytes (words : List (BitVec 32)) : List UInt8 :=
+  words.flatMap fun word =>
+    (List.range 4).map fun index => UInt8.ofNat (word.toNat >>> (8 * index))
+
 -- Check the bytes and return the symbol's address.
 def verifyElfSymbol (path symbol : String) (words : List (BitVec 32)) : IO Nat := do
   let symbols ← IO.Process.run { cmd := "nm", args := #["-S", "--defined-only", path] }
@@ -42,8 +46,7 @@ def verifyElfSymbol (path symbol : String) (words : List (BitVec 32)) : IO Nat :
   let offset ← hex offsetText
   unless address % 4 == 0 && base ≤ address && address + size ≤ base + sectionSize do
     throw (IO.userError s!"{symbol} is misaligned or lies outside .text")
-  let expected := words.flatMap fun word =>
-    (List.range 4).map fun index => UInt8.ofNat (word.toNat >>> (8 * index))
+  let expected := instructionBytes words
   let startOffset := offset + (address - base)
   let elf ← IO.FS.readBinFile path
   let actual := (elf.extract startOffset (startOffset + size)).data.toList

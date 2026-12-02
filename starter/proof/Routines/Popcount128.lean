@@ -791,63 +791,35 @@ theorem popcount128Stack : Correct program 0 := by
   intro base returnAddress input stackPointer memory machine premises
   exact ⟨76, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
 
-theorem popcount128SailCorrect : Spec program :=
-  ⟨by decide, 0, by decide, popcount128Stack, Nonvacuity.coversEveryInput 0 (by decide)⟩
-
--- The exact-count theorem applies to a concrete call for every four words.
-theorem nonvacuousSteps (w0 w1 w2 w3 : Word) :
-    ReturnsIn program Witness.codeBase Witness.returnTo Nonvacuity.inputBase Nonvacuity.stackTop
-      stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3) (Nonvacuity.witness w0 w1 w2 w3) 76 :=
-  popcount128Steps _ _ _ _ _ _ (Nonvacuity.satisfiable stackBytes (by decide) w0 w1 w2 w3)
-
--- The approved theorem supplies both premises and a successful return for every input.
-theorem nonvacuous (bits : BitVec 128) :
-    ∃ stackBytes base returnAddress input stackPointer memory machine count,
-      Premises program base returnAddress input stackPointer stackBytes memory machine ∧
-      inputBits memory input = bits ∧
-      ReturnsIn program base returnAddress input stackPointer stackBytes memory machine count := by
-  obtain ⟨_, stackBytes, _, correct, base, returnAddress, input, stackPointer, covers⟩ :=
-    popcount128SailCorrect
-  obtain ⟨memory, machine, premises, inputEq⟩ := covers bits
-  obtain ⟨count, returned⟩ := correct base returnAddress input stackPointer memory machine premises
-  exact ⟨stackBytes, base, returnAddress, input, stackPointer, memory, machine, count,
-    premises, inputEq, returned⟩
-
--- A caller that supplies more stack satisfies the premises for less.
-theorem Premises.shrink {program : Program} {base returnAddress input stackPointer : Word}
-    {small large : Nat} {memory : Word → Word} {machine : Machine} (le : small ≤ large)
-    (premises : Premises program base returnAddress input stackPointer large memory machine) :
-    Premises program base returnAddress input stackPointer small memory machine where
-  entry := premises.entry.shrink le
-  argument := premises.argument
-  words := premises.words
-  nonnull := premises.nonnull
-  endRepresentable := premises.endRepresentable
-  inputOutsideStack := fun address member offset below inside =>
-    premises.inputOutsideStack address member offset below (StackRange.belowContains le inside)
-  multiply := premises.multiply
-
-/-- What every caller gets from the approved statement: with `stackBudget`
-bytes of stack, the call returns the popcount with the register frame
-preserved, stores only within the implementation's own requirement (at most
-the budget), and reads data only from that stack and the input words. -/
-theorem forStackBudget {program : Program} (spec : Spec program)
-    (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
-    (premises : Premises program base returnAddress input stackPointer stackBudget memory machine) :
-    ∃ stackBytes ≤ stackBudget, ∃ count,
-      ReturnsIn program base returnAddress input stackPointer stackBytes memory machine count := by
-  obtain ⟨_, stackBytes, within, correct, _⟩ := spec
-  exact ⟨stackBytes, within,
-    correct base returnAddress input stackPointer memory machine (premises.shrink within)⟩
-
--- The budget corollary applies to a concrete caller with exactly the budget, for every input.
-theorem forStackBudgetNonvacuous (w0 w1 w2 w3 : Word) :
-    ∃ stackBytes ≤ stackBudget, ∃ count,
-      ReturnsIn program Witness.codeBase Witness.returnTo Nonvacuity.inputBase
-        Nonvacuity.stackTop stackBytes (Nonvacuity.memoryOf w0 w1 w2 w3)
-        (Nonvacuity.witness w0 w1 w2 w3) count :=
-  forStackBudget popcount128SailCorrect _ _ _ _ _ _
-    (Nonvacuity.satisfiable stackBudget (by decide) w0 w1 w2 w3)
+theorem popcount128SailCorrect : VerifiedCall Spec linkedImage 0 where
+  budget := by decide
+  boundedBudget := by decide
+  inhabited := ⟨0, trivial⟩
+  coverage := Nonvacuity.coversEveryInput
+  correct := by
+    intro args bits resume sp machine admissible
+    obtain ⟨_, ⟨argument, words, nonnull, endRepresentable, inputEq⟩, entry⟩ := admissible
+    have premises : Premises program linkedImage.entry resume args.pointer sp 0 args.words machine :=
+      ⟨entry.call, argument, words, nonnull, endRepresentable, by
+        intro address member offset smallOffset inside
+        simp [StackRange.below, StackRange.contains] at inside
+        omega, entry.multiply⟩
+    obtain ⟨count, final, returned, answer, _⟩ :=
+      popcount128Stack linkedImage.entry resume args.pointer sp args.words machine premises
+    refine ⟨count, final, { returned with trace := ?_ }, ?_⟩
+    · refine returned.trace.weaken (fun image member => member) ⟨Nat.le_refl _, Nat.le_refl _⟩ ?_
+        (fun image member index => entry.call.beforeResume member index)
+      constructor
+      · intro address width allowed
+        refine ⟨allowed.1, Or.inl (fun byte low high => ?_)⟩
+        rcases allowed.2 byte low high with onStack | ⟨inputAddress, member, first, last⟩
+        · exact Or.inl onStack
+        · exact Or.inr ⟨_, List.mem_map.mpr ⟨inputAddress, member, rfl⟩, rfl,
+            ⟨by decide, first, by change byte + 1 ≤ inputAddress.toNat + 4; omega⟩⟩
+      · exact fun address width allowed => ⟨allowed.1, Or.inl allowed.2⟩
+    · change final.regs.get? Register.x10 = some (BitVec.ofNat 32 bits.cpop.toNat)
+      rw [← inputEq]
+      exact answer
 
 end Correctness
 
