@@ -4,4 +4,4 @@
 # records or changes a line here, with `just approve-statement <statement>`.
 # Coding agents must never edit this file or run that recipe. `just prove`
 # fails unless every registered statement has exactly the approved digest.
-popcount128 Routines.Popcount128.Spec fee7415c74bf7e9dad260ec60eb0c97eb41f3fb60f1af8cf977be71e9023fec7
+popcount128 Routines.Popcount128.Spec de50a07be5da24ae753a7cd54dffdd366086d973ae8c5c6a507f6894822d188a
