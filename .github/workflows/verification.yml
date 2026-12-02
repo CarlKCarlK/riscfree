@@ -193,6 +193,9 @@ jobs:
             fixture="$GITHUB_WORKSPACE/scripts/fixtures/starter-popcount128-$variant.patch"
             git apply "$fixture"
             just verify
+            if [[ "$variant" == opt-unrolled ]]; then
+              bash "$GITHUB_WORKSPACE/scripts/check-starter-unrolled-levels.sh" "$RUNNER_TEMP"
+            fi
             cmp "$approvals" "$RUNNER_TEMP/starter-original-approval"
             git apply --reverse "$fixture"
           done

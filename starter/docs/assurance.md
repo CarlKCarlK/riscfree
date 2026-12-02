@@ -117,3 +117,17 @@ unchanged. The input and program text lie outside the stack, so the proof
 preserves both. The stack pointer stays within the proven stack range
 throughout the call, including helper calls. The routine restores the stack
 pointer and all registers outside the specified call-clobbered set at return.
+
+The caller must own the bytes it grants as stack. The model checks stack
+permissions and separation from the verified program and input. It has no
+allocation inventory for caller code, globals, or device memory. The trace
+ends when control reaches the return address, before the next instruction
+fetch, so the caller is responsible for a valid continuation.
+
+The contract checks stack alignment at entry and bounds stack depth
+throughout execution. The level-0 regression proof also checks the child
+entry alignment it uses. Continuous stack alignment, a minimum stack bound,
+and a bound on program size are outside the contract. Each declared helper
+image adds placement requirements. Coverage certifies every input value
+at one layout, and correctness applies to every layout satisfying the
+stated premises.
