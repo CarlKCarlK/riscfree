@@ -118,9 +118,12 @@ check_routines() {
 }
 
 check_axiom_paths() {
-    local -a arguments
+    local -a arguments flags=()
+    if [[ "$mode" == quiet ]]; then
+        flags+=(--restricted-only)
+    fi
     mapfile -t arguments < "$logs/axiom-path-arguments" &&
-        lake env lean --run infrastructure/scripts/AxiomPaths.lean "${arguments[@]}"
+        lake env lean --run infrastructure/scripts/AxiomPaths.lean "${flags[@]}" "${arguments[@]}"
 }
 
 run_stage dependencies "Lean dependencies" just fetch-proof-deps

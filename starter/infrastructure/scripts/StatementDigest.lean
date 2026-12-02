@@ -21,34 +21,41 @@ open Lean
 
 namespace StatementDigest
 
-abbrev Stream := Array String
-abbrev Encode := StateT (Stream × NameSet) (Except String)
+-- The map records each dependency and reuses its framed name when it occurs
+-- again in this declaration. Every occurrence still contributes its bytes.
+abbrev Dependencies := Std.HashMap Name String
+abbrev Encode := StateT (String × Dependencies) (Except String)
 
-def atom (value : String) : Encode Unit :=
-  modify fun (stream, dependencies) => (stream.push (toString value.utf8ByteSize ++ ":" ++ value), dependencies)
+@[inline] def framed (value : String) : String :=
+  toString value.utf8ByteSize ++ ":" ++ value
 
-def number (value : Nat) : Encode Unit := atom (toString value)
+@[inline] def emit (encoded : String) : Encode Unit :=
+  modify fun (stream, dependencies) => (stream ++ encoded, dependencies)
 
-def flag (value : Bool) : Encode Unit := atom (if value then "1" else "0")
+@[inline] def atom (value : String) : Encode Unit := emit (framed value)
 
-def sequence (encode : α → Encode Unit) (values : List α) : Encode Unit := do
+@[inline] def number (value : Nat) : Encode Unit := atom (toString value)
+
+@[inline] def flag (value : Bool) : Encode Unit := atom (if value then "1" else "0")
+
+@[inline] def sequence (encode : α → Encode Unit) (values : List α) : Encode Unit := do
   number values.length
   values.forM encode
 
-def name : Name → Encode Unit
-  | .anonymous => atom "anonymous"
-  | .str parent suffix => do
-    atom "str"
-    name parent
-    atom suffix
-  | .num parent suffix => do
-    atom "num"
-    name parent
-    number suffix
+def encodedName : Name → String
+  | .anonymous => framed "anonymous"
+  | .str parent suffix => framed "str" ++ encodedName parent ++ framed suffix
+  | .num parent suffix => framed "num" ++ encodedName parent ++ framed (toString suffix)
 
-def dependency (constant : Name) : Encode Unit := do
-  name constant
-  modify fun (stream, dependencies) => (stream, dependencies.insert constant)
+@[inline] def name (constant : Name) : Encode Unit := emit (encodedName constant)
+
+@[inline] def dependency (constant : Name) : Encode Unit :=
+  modify fun (stream, dependencies) =>
+    match dependencies[constant]? with
+    | some encoded => (stream ++ encoded, dependencies)
+    | none =>
+      let encoded := encodedName constant
+      (stream ++ encoded, dependencies.insert constant encoded)
 
 def level : Level → Encode Unit
   | .zero => atom "zero"
@@ -58,7 +65,7 @@ def level : Level → Encode Unit
   | .param parameter => atom "param" *> name parameter
   | .mvar _ => throw "unresolved universe metavariable"
 
-def binder : BinderInfo → Encode Unit
+@[inline] def binder : BinderInfo → Encode Unit
   | .default => atom "explicit"
   | .implicit => atom "implicit"
   | .strictImplicit => atom "strictImplicit"
@@ -148,7 +155,7 @@ partial def checkImports (env : Environment) (specModule : Name) (pending : List
       checkImports env specModule (imports ++ rest) (seen.insert current)
 
 partial def declarations (env : Environment) (specModule : Name) (pending : List Name)
-    (seen : NameSet) (encoded : Array (Name × Stream)) : CoreM (Array (Name × Stream)) := do
+    (seen : NameSet) (encoded : Array (Name × String)) : CoreM (Array (Name × String)) := do
   match pending with
   | [] => return encoded
   | constant :: rest =>
@@ -160,10 +167,10 @@ partial def declarations (env : Environment) (specModule : Name) (pending : List
         throwError "{specModule} depends on {constant} from routine implementation module {moduleName}"
       let some info := env.find? constant
         | throwError "approval dependency {constant} is missing"
-      match (declaration info).run (#[], {}) with
+      match (declaration info).run ("", {}) with
       | .error reason => throwError "cannot encode {constant}: {reason}"
       | .ok ((), (stream, dependencies)) =>
-        declarations env specModule (dependencies.toList ++ rest) (seen.insert constant)
+        declarations env specModule ((dependencies.keysArray.qsort Name.quickLt).toList ++ rest) (seen.insert constant)
           (encoded.push (constant, stream))
 
 def sha256 (input : String) : IO String :=
@@ -194,10 +201,10 @@ def compute (symbol : String) (statement : Name) : CoreM String := do
     atom toolchain
     atom manifest
     number encoded.size
-  let .ok ((), (header, _)) := header.run (#[], {})
+  let .ok ((), (header, _)) := header.run ("", {})
     | throwError "cannot encode approval header"
   let ordered := encoded.qsort (fun left right => left.1.lt right.1)
-  let input := String.join (header.toList ++ ordered.toList.flatMap (·.2.toList))
+  let input := ordered.foldl (fun stream (_, bytes) => stream ++ bytes) header
   return (← sha256 input).trimAscii.toString
 
 def printDigest (symbol : String) (statement : Name) : CoreM Unit := do

@@ -46,9 +46,9 @@ just verify
 
 It takes a few minutes. Look for `verify: PASS` at the end. Each stage
 reports its result, and the final line gives the location of the full logs
-under `target/checks/logs/`. Run `just verify verbose` to see the full
-output in the terminal. See [docs/updating.md](docs/updating.md) to update
-later.
+under `target/checks/logs/`. Run `just verify verbose` to see the diagnostics
+in the terminal, including unrestricted axiom paths. See
+[docs/updating.md](docs/updating.md) to update later.
 
 If you already use Docker, this is all you need:
 

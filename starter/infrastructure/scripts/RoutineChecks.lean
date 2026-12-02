@@ -55,27 +55,34 @@ def ownConstant (env : Environment) (name : Name) : Bool :=
   | none => true
 
 -- Constants a declaration mentions. With `proofs`, a theorem's proof counts.
-def uses (info : ConstantInfo) (proofs : Bool) : List Name :=
+def uses (info : ConstantInfo) (proofs : Bool) : Array Name :=
   let value := match info with
     | .thmInfo theoremValue => if proofs then theoremValue.value.getUsedConstants else #[]
     | .inductInfo inductiveValue => inductiveValue.ctors.toArray
     | info => (info.value?.map Expr.getUsedConstants).getD #[]
-  (info.type.getUsedConstants ++ value).toList
+  info.type.getUsedConstants ++ value
 
--- Every constant reachable from `pending`, following only this project's
--- declarations.
-partial def closure (env : Environment) (proofs : Bool) (pending : List Name) (seen : NameSet) :
-    NameSet :=
-  match pending with
-  | [] => seen
-  | name :: rest =>
-    if seen.contains name then closure env proofs rest seen
-    else
-      let seen := seen.insert name
-      match env.find? name with
-      | some info => if ownConstant env name then closure env proofs (uses info proofs ++ rest) seen
-          else closure env proofs rest seen
-      | none => closure env proofs rest seen
+-- Follow the same references as a complete closure. Most witnesses invoke
+-- their correctness theorem directly or through a short chain, so visit
+-- nearby references first and stop as soon as the required constant is found.
+def reaches (env : Environment) (proofs : Bool) (roots : Array Name) (target : Name) : Bool := Id.run do
+  if roots.contains target then
+    return true
+  let mut seen := roots.foldl NameSet.insert {}
+  let mut pending := roots
+  let mut head := 0
+  while head < pending.size do
+    let name := pending[head]!
+    head := head + 1
+    if ownConstant env name then
+      if let some info := env.find? name then
+        for dependency in uses info proofs do
+          if dependency == target then
+            return true
+          unless seen.contains dependency do
+            seen := seen.insert dependency
+            pending := pending.push dependency
+  return false
 
 structure Approval where
   symbol : String
@@ -169,8 +176,8 @@ def checkContract (routine : Routine) (table : Name) (images : List Name) : Core
   for nonvacuity in routine.nonvacuity do
     let some (.thmInfo info) := env.find? nonvacuity
       | throwError "{nonvacuity} is not a theorem"
-    unless (closure env true [nonvacuity] {}).contains routine.correctness &&
-        (closure env false (info.type.getUsedConstants.toList) {}).contains program do
+    unless reaches env true #[nonvacuity] routine.correctness &&
+        reaches env false info.type.getUsedConstants program do
       throwError "{nonvacuity} must invoke {routine.correctness} in a theorem for {program}"
   return (← StatementDigest.compute routine.symbol routine.statement, program)
 
@@ -222,7 +229,7 @@ def stackReport (routine : Routine) (program : Name) : CoreM String := do
   unless bytes ≤ budget do
     throwError "{routine.symbol}: the proven stack requirement {bytes} exceeds the reviewed \
       budget {budget}"
-  unless routine.nonvacuity.any (fun witness => (closure env true [witness] {}).contains theoremName) do
+  unless routine.nonvacuity.any (fun witness => reaches env true #[witness] theoremName) do
     throwError "{routine.symbol}: no registered nonvacuity theorem uses {theoremName}"
   return s!"{routine.symbol}: proven stack requirement {bytes} bytes, within the reviewed budget \
     of {budget} bytes (prologue frame {frame} bytes, not proved)"

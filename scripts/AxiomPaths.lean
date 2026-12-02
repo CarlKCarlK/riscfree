@@ -29,7 +29,9 @@ with only its own flags. A constant's definition, and therefore every search
 below, does not depend on which other modules are imported. A check fails if
 one of its theorems is not in its module's import closure, so it accepts the
 same theorems as when that module alone is imported. The script runs every
-check and fails if any of them failed.
+check and fails if any of them failed. A leading `--restricted-only` skips the
+unrestricted report and requires each group to include `--block` and either
+`--expect` or `--allow`.
 
 For each theorem, the report lists every axiom the kernel would need to check
 it and, for each axiom:
@@ -143,7 +145,7 @@ def importClosure (env : Environment) (module : Name) : NameSet := Id.run do
   return seen
 
 /-- Print the report for one check. Returns `false` if it failed. -/
-def runCheck (env : Environment) (cacheRef : IO.Ref UsesCache) (check : Check) : IO Bool := do
+def runCheck (env : Environment) (cacheRef : IO.Ref UsesCache) (check : Check) (restrictedOnly : Bool) : IO Bool := do
   -- Take the cache out of the reference while searching, so that it stays unshared
   -- and `reach` updates it in place.
   let reachCached (roots : Array Name) (blocked : List Name := []) := do
@@ -161,18 +163,19 @@ def runCheck (env : Environment) (cacheRef : IO.Ref UsesCache) (check : Check) :
     unless closure.contains definingModule do
       IO.eprintln s!"{theoremName} is from {definingModule}, which {check.module} does not import"
       return false
-    -- The statement's closure follows the statement's constants through their
-    -- full definitions; the theorem's own proof term is excluded.
-    let (_, statementOrder) ← reachCached info.type.getUsedConstants
-    let statementAxioms := statementOrder.filter (isAxiom env)
-    let (parent, order) ← reachCached #[theoremName]
-    let axioms := order.filter (isAxiom env)
-    IO.println s!"{theoremName}: {axioms.size} axioms, {statementAxioms.size} reached from the statement"
-    for axiomName in axioms do
-      let origin := if statementAxioms.contains axiomName then "statement" else "proof only"
-      let path := chain parent axiomName
-      IO.println s!"  {axiomName} [{origin}]"
-      IO.println s!"    {" → ".intercalate (path.map toString)}"
+    unless restrictedOnly do
+      -- The statement's closure follows the statement's constants through their
+      -- full definitions; the theorem's own proof term is excluded.
+      let (_, statementOrder) ← reachCached info.type.getUsedConstants
+      let statementAxioms := statementOrder.filter (isAxiom env)
+      let (parent, order) ← reachCached #[theoremName]
+      let axioms := order.filter (isAxiom env)
+      IO.println s!"{theoremName}: {axioms.size} axioms, {statementAxioms.size} reached from the statement"
+      for axiomName in axioms do
+        let origin := if statementAxioms.contains axiomName then "statement" else "proof only"
+        let path := chain parent axiomName
+        IO.println s!"  {axiomName} [{origin}]"
+        IO.println s!"    {" → ".intercalate (path.map toString)}"
     unless check.blocked.isEmpty do
       let roots := info.type.getUsedConstants ++ check.roots.toArray
       let (blockedParent, blockedOrder) ← reachCached roots check.blocked
@@ -221,10 +224,17 @@ partial def parseChecks : List String → Option (List Check)
   | _ => none
 
 def main (arguments : List String) : IO UInt32 := do
+  let (restrictedOnly, arguments) := match arguments with
+    | "--restricted-only" :: rest => (true, rest)
+    | _ => (false, arguments)
   let some checks := parseChecks arguments
-    | IO.eprintln "usage: AxiomPaths (--module <module> <theorem>... [--block <constant>]... \
+    | IO.eprintln "usage: AxiomPaths [--restricted-only] (--module <module> <theorem>... [--block <constant>]... \
       [--root <constant>]... [--expect <axiom>]... | [--allow <axiom>]...)..."
       return 2
+  if restrictedOnly && checks.any (fun check =>
+      check.blocked.isEmpty || (check.expected.isEmpty && check.allowed.isEmpty)) then
+    IO.eprintln "--restricted-only requires --block and either --expect or --allow for every check"
+    return 2
   initSearchPath (← findSysroot)
   let imports := checks.toArray.map fun check => ({ module := check.module } : Import)
   let env ← importModules imports {} (loadExts := true)
@@ -232,7 +242,7 @@ def main (arguments : List String) : IO UInt32 := do
   let mut failures := 0
   for check in checks do
     IO.println s!"module {check.module}"
-    unless ← runCheck env cacheRef check do
+    unless ← runCheck env cacheRef check restrictedOnly do
       failures := failures + 1
   if failures > 0 then
     IO.eprintln s!"FAIL: {failures} of {checks.length} axiom-path checks failed"
