@@ -58,10 +58,13 @@ gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
   acceptance and published the combined development index.
   [Public verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46950348306) · [Image acceptance](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46950345774)
 - On December 2, 2026, the owner authorized pushing the 0.1.2 version tag
-  at export `94a1c417`. Both tag verification jobs passed. Monitor the
-  image workflow for publication and attestation.
+  at export `94a1c417`. Both tag verification jobs passed. Both architecture
+  images passed acceptance, and the workflow published the multi-architecture
+  index and provenance attestation.
+  The independently verified index digest is
+  `sha256:3dd546749080b7d7684936cc6f4c685e0cd903ea3777f882916ac3fe10a901d9`.
   [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46971983382) · [Tag image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46971983403)
-- The preceding 0.1.1 tag image run was active at the handoff. [0.1.1 image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46963226224)
+- The preceding 0.1.1 tag image run also finished successfully. [0.1.1 image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/46963226224)
 - The fixed-address redesign has its own review document and stays beyond
   the 0.1.2 source boundary. [Framework proposal](../specs/STARTER_VERIFICATION_FRAMEWORK_SPEC.md)
 
