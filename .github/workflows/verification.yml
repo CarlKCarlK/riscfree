@@ -212,9 +212,14 @@ jobs:
           cp "$RUNNER_TEMP/approvals" "$approvals"
           spec=proof/Routines/Popcount128/Spec.lean
           cp "$spec" "$RUNNER_TEMP/starter-spec"
-          sed -i '/^  entry : CallEntry /a\  extra : True := trivial' "$spec"
-          grep -F 'extra : True := trivial' "$spec"
-          expect_rejection 'approved statement or digest differs' 'a statement with an edited premise'
+          # Edit an approved definition that every proof still accepts, so only
+          # the approval guard can reject it, and require the digest to change.
+          approved_digest=$(just statement-digest popcount128 Routines.Popcount128.Spec)
+          sed -i 's/^def stackBudget : Nat := 64$/def stackBudget : Nat := 128/' "$spec"
+          grep -Fx 'def stackBudget : Nat := 128' "$spec"
+          edited_digest=$(just statement-digest popcount128 Routines.Popcount128.Spec)
+          [[ "$edited_digest" != "$approved_digest" ]] || { echo "the specification edit did not change the digest" >&2; exit 1; }
+          expect_rejection 'approved statement or digest differs' 'a statement with an edited approved definition'
           cp "$RUNNER_TEMP/starter-spec" "$spec"
           git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -q -m export
           just reset-proof popcount128

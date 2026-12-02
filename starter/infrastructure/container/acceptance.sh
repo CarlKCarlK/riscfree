@@ -12,7 +12,7 @@
 #   1a. rustfmt and Clippy of the pinned toolchain work offline;
 #   2. every file the container created belongs to the host user;
 #   3. editing the Rust function makes `just prove` reject the linked bytes;
-#   4. editing an approved premise makes `just prove` demand a new approval;
+#   4. editing an approved definition makes `just prove` demand a new approval;
 #   5. after `just reset-proof popcount128`, `just setup` and `just emulate`
 #      pass and `just prove` rejects the unproved routine.
 # It writes a Markdown summary to <work directory>/summary.md.
@@ -108,10 +108,15 @@ expect_failure "bytes differ from the Lean proof" "an edited Rust function" just
 git -C "$reader" checkout -q -- src
 echo "| Editing the Rust function invalidates its verification | yes |" >> "$summary"
 
-# 4. A changed statement needs a new approval.
+# 4. A changed statement needs a new approval. The edit changes an approved
+# definition that every proof still accepts, so only the approval guard can
+# reject it, and the digest must change.
 spec="$reader/proof/Routines/Popcount128/Spec.lean"
-sed -i '/^  entry : CallEntry /a\  extra : True := trivial' "$spec"
-grep -q '^  extra : True := trivial$' "$spec" || { echo "acceptance: the statement edit did not apply" >&2; exit 1; }
+approved_digest=$(run just statement-digest popcount128 Routines.Popcount128.Spec)
+sed -i 's/^def stackBudget : Nat := 64$/def stackBudget : Nat := 128/' "$spec"
+grep -qx 'def stackBudget : Nat := 128' "$spec" || { echo "acceptance: the statement edit did not apply" >&2; exit 1; }
+edited_digest=$(run just statement-digest popcount128 Routines.Popcount128.Spec)
+[[ "$edited_digest" != "$approved_digest" ]] || { echo "acceptance: the statement edit did not change the digest" >&2; exit 1; }
 expect_failure "approved statement or digest differs" "an edited statement" just prove
 git -C "$reader" restore -- proof/Routines/Popcount128/Spec.lean
 echo "| Editing the statement requires a new approval | yes |" >> "$summary"
