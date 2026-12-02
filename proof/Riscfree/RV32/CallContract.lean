@@ -117,4 +117,53 @@ structure VerifiedCall {Arguments Input : Type} (behavior : Behavior Arguments I
   inhabited : ∃ input, behavior.domain input
   coverage : CoversDomain behavior image stackBytes
 
+/-! ## Callers that supply the reviewed budget
+
+A certificate's correctness clause names the implementation's own stack
+requirement. A caller that supplies more stack, up to the reviewed budget,
+satisfies the entry premises for the smaller requirement, so the certificate
+applies to every caller that supplies `behavior.stackBudget` bytes. -/
+
+/-- A range disjoint from the `large` bytes below `sp` is disjoint from the
+`small` bytes below it. -/
+theorem ByteRange.disjointBelow {range : ByteRange} {sp : BitVec 32} {small large : Nat}
+    (le : small ≤ large) (fits : large ≤ sp.toNat)
+    (disjoint : range.disjoint ⟨sp.toNat - large, large⟩) :
+    range.disjoint ⟨sp.toNat - small, small⟩ := by
+  simp only [ByteRange.disjoint] at disjoint ⊢
+  omega
+
+theorem MachineEntry.shrink {image : ExecutableImage} {resume sp : BitVec 32}
+    {small large : Nat} {regions : List CallerRegion} {machine : Machine} (le : small ≤ large)
+    (entry : MachineEntry image resume sp large regions machine) :
+    MachineEntry image resume sp small regions machine where
+  call := entry.call.shrink le
+  multiply := entry.multiply
+  constantsLoaded := entry.constantsLoaded
+  stackOwned := fun reserved member =>
+    ByteRange.disjointBelow le entry.call.stackFits (entry.stackOwned reserved member)
+  callerOwned := fun region member =>
+    have owned := entry.callerOwned region member
+    ⟨owned.1, ByteRange.disjointBelow le entry.call.stackFits owned.2.1, owned.2.2⟩
+
+theorem Admissible.shrink {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image : ExecutableImage} {small large : Nat} {args : Arguments} {input : Input}
+    {resume sp : BitVec 32} {machine : Machine} (le : small ≤ large)
+    (admissible : Admissible behavior image large args input resume sp machine) :
+    Admissible behavior image small args input resume sp machine :=
+  ⟨admissible.1, admissible.2.1, admissible.2.2.shrink le⟩
+
+/-- What every caller that supplies the reviewed budget gets: the call
+returns with the postcondition, and its trace, stores and stack reads stay
+within the implementation's proven requirement, which is at most the budget. -/
+theorem VerifiedCall.forBudget {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image : ExecutableImage} {stackBytes : Nat} (verified : VerifiedCall behavior image stackBytes)
+    {args : Arguments} {input : Input} {resume sp : BitVec 32} {machine : Machine}
+    (admissible : Admissible behavior image behavior.stackBudget args input resume sp machine) :
+    stackBytes ≤ behavior.stackBudget ∧ ∃ count final,
+      CallResult (image.program.images image.entry) (StackRange.below sp stackBytes)
+        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args))
+        resume count machine final ∧ behavior.post args input machine final :=
+  ⟨verified.budget, verified.correct args input resume sp machine (admissible.shrink verified.budget)⟩
+
 end Riscfree.RV32

@@ -87,8 +87,10 @@ requirements, and `WordAt` for the stored bytes. `LinkedTrace.frame` derives
 preservation outside the authorized write regions. An unchanged memory value alone cannot
 establish that the instruction had no write.
 
-`just statement Routines.<Name>.Spec` prints the elaborated predicates for
-review. The reviewer runs `just approve-statement <symbol> Routines.<Name>.Spec`
+`just statement Routines.<Name>.Spec` prints, for review, the specification
+and every riscfree definition the approval digest covers, such as
+`MachineEntry`, `CallResult`, `MachineMode` and `CodeImage`. The Sail model
+and Lean's library are digested but not printed. The reviewer runs `just approve-statement <symbol> Routines.<Name>.Spec`
 to record the digest described in [Assurance](assurance.md#the-statement-approval).
 
 ## `<Name>.lean`: the proof

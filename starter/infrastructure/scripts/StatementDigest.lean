@@ -209,4 +209,51 @@ def compute (symbol : String) (statement : Name) : CoreM String := do
 def printDigest (symbol : String) (statement : Name) : CoreM Unit := do
   IO.println s!"{symbol} {statement} {← compute symbol statement}"
 
+/-- The project's own definitions and structures in the approval closure of
+`statement` (those in `Routines` and `Riscfree` modules), grouped by module
+and in source order. Generated helpers are skipped; the Sail model and Lean's
+library are digested but not listed. -/
+def reviewNames (statement : Name) : CoreM (Array (Name × Array Name)) := do
+  let env ← getEnv
+  behaviorType env statement
+  let specModule ← moduleOf env statement
+  let encoded ← declarations env specModule [statement, ``Riscfree.RV32.VerifiedCall] {} #[]
+  let mut listed : Array (Name × Nat × Name) := #[]
+  for (constant, _) in encoded do
+    let moduleName ← moduleOf env constant
+    let ours := (`Routines).isPrefixOf moduleName || (`Riscfree).isPrefixOf moduleName
+    let kind := match env.find? constant with
+      | some (.defnInfo _) | some (.inductInfo _) => true
+      | _ => false
+    if ours && kind && !constant.isInternalDetail && !isAuxRecursor env constant &&
+        !(env.isProjectionFn constant) && !(Meta.isMatcherCore env constant) then
+      let line := match ← findDeclarationRanges? constant with
+        | some ranges => ranges.range.pos.line
+        | none => 0
+      listed := listed.push (moduleName, line, constant)
+  -- The specification's module first, then the shared modules by name.
+  let rank := fun (moduleName : Name) => if moduleName == specModule then 0 else 1
+  let sorted := listed.qsort fun (leftModule, leftLine, _) (rightModule, rightLine, _) =>
+    rank leftModule < rank rightModule ||
+      (rank leftModule == rank rightModule &&
+        (leftModule.lt rightModule || (leftModule == rightModule && leftLine < rightLine)))
+  let mut groups : Array (Name × Array Name) := #[]
+  for (moduleName, _, constant) in sorted do
+    match groups.back? with
+    | some (current, names) =>
+      if current == moduleName then
+        groups := groups.pop.push (current, names.push constant)
+      else
+        groups := groups.push (moduleName, #[constant])
+    | none => groups := groups.push (moduleName, #[constant])
+  return groups
+
+open Elab Command in
+/-- Print each definition that `reviewNames` lists, under its module. -/
+def printReview (statement : Name) : CommandElabM Unit := do
+  for (moduleName, names) in ← liftCoreM (reviewNames statement) do
+    logInfo m!"━━ module {moduleName} ━━"
+    for constant in names do
+      elabCommand (← `(#print $(mkCIdent constant)))
+
 end StatementDigest

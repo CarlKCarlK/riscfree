@@ -131,8 +131,42 @@ Sail still checks actual memory permissions. The model assumes the stated
 loader and machine mode, exclusive control of granted memory during the
 call, and a valid caller continuation after return.
 
+### Image-owned and other memory
+
+The contract sorts memory into three kinds.
+
+- **Image-owned memory** is every byte of every ELF load range: code,
+  constants, initialized data, zero-filled data and the statics in them.
+  `MachineEntry.stackOwned` requires the stack to be disjoint from all of
+  it, and `callerOwned` requires every writable caller region to be disjoint
+  from it. A routine may fetch its own code and read its own constant pool,
+  but it can never be authorized to store to image-owned memory, because
+  no admissible call makes such an address stack or writable. This is what
+  stops a routine from writing a global, such as a canary, that happens to
+  lie inside a large stack region.
+- **Caller-granted memory** is the regions the specification lists, with the
+  read and write permissions it states. A read-only region may lie in
+  image-owned memory, for example a caller's pointer to a static constant.
+- **Other memory** is everything else: RAM outside the image, the caller's
+  frames at and above the stack pointer, and device registers. The only
+  part a routine may use is the stack the caller supplies below the stack
+  pointer; the rest is never authorized. A proof must
+  hold for every admissible stack placement, so it cannot treat a fixed
+  address outside the image as stack unless every admissible stack
+  contains it. `maxStackBudget` and `noCommonStackAddress` rule that out
+  when no address range is reserved. With reserved load ranges, the same
+  argument needs those ranges to miss the lowest and the highest stack
+  placements that `noCommonStackAddress` uses. The starter's linker script
+  confines them to the 16 MiB of RAM at `0x80000000`, which misses both
+  for every budget up to `maxStackBudget` minus 16 MiB (`popcount128`'s
+  budget is 64 bytes). No kernel-checked lemma restates
+  `noCommonStackAddress` with reserved ranges.
+
 The initial stack pointer is 16-byte aligned and remains within the
-proven byte budget across all steps, including helper calls. Each helper's
+proven byte budget across all steps, including helper calls.
+`VerifiedCall.forBudget` gives every caller that supplies the reviewed
+budget the same guarantee as one that supplies only the proven requirement,
+with stores confined to the smaller stack. Each helper's
 actual instructions and control transfers are included in the trace.
 Machine-specific concurrency, interrupts, MMIO and dynamic relocation
 require additional models. A fixed-image certificate applies at the

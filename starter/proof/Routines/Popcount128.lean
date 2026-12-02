@@ -21,6 +21,48 @@ open Riscfree.RV32 hiding Platform
 
 abbrev Word := BitVec 32
 
+/-! ## The proof's own call frame
+
+These definitions are internal to this proof and are not part of the
+approved statement. `popcount128SailCorrect` derives `Premises` from the
+approved `Admissible` and turns `ReturnsIn` into the approved `CallResult`
+and postcondition. -/
+
+-- The bytes of the four input words.
+def InputBytes (input : BitVec 32) (byte : Nat) : Prop :=
+  ∃ address ∈ inputAddresses input, address.toNat ≤ byte ∧ byte < address.toNat + 4
+
+-- The data accesses the routine may make: loads of 1, 2, or 4 bytes, every
+-- byte on its stack or in the input words, and stores of 1, 2, or 4 bytes on
+-- its stack.
+def Policy (stack : StackRange) (input : BitVec 32) : AccessPolicy :=
+  ⟨fun address width => width ∈ [1, 2, 4] ∧ ∀ byte, address ≤ byte → byte < address + width →
+      stack.contains byte 1 ∨ InputBytes input byte,
+    fun address width => width ∈ [1, 2, 4] ∧ stack.contains address width⟩
+
+-- A call of the program at `base` with four words outside the stack.
+structure Premises (program : Program) (base returnAddress input stackPointer : BitVec 32)
+    (stackBytes : Nat) (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
+  entry : CallEntry program base returnAddress stackPointer stackBytes machine
+  argument : machine.regs.get? Register.x10 = some input
+  words : InputWords machine input memory
+  -- The input is at a nonzero address, and its one-past-the-end address is representable.
+  nonnull : input ≠ 0
+  endRepresentable : input.toNat + 16 < 2 ^ 32
+  inputOutsideStack : ∀ address ∈ inputAddresses input, ∀ offset < 4,
+    ¬ (StackRange.below stackPointer stackBytes).contains (address.toNat + offset) 1
+  multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
+
+-- The result and frame at the first return, with the count available for separate theorems.
+def ReturnsIn (program : Program) (base returnAddress input stackPointer : BitVec 32)
+    (stackBytes : Nat) (memory : BitVec 32 → BitVec 32) (machine : Machine) (count : Nat) : Prop :=
+  ∃ final,
+    CallResult (program.images base) (StackRange.below stackPointer stackBytes)
+      (Policy (StackRange.below stackPointer stackBytes) input) returnAddress count machine final ∧
+    final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) ∧
+    ∀ byte, ¬ (StackRange.below stackPointer stackBytes).contains byte 1 →
+      final.mem[byte]? = machine.mem[byte]?
+
 /-! ## Per-word SWAR identity -/
 
 section Identity
@@ -785,12 +827,6 @@ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory 
     rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals exact fun same => outside (same ▸ (by decide))
 
-/-- The proven stack requirement, in bytes: a bound on every stack byte this
-implementation reads or writes. The checks report it beside the reviewed budget. -/
-theorem popcount128Stack : Correct program 0 := by
-  intro base returnAddress input stackPointer memory machine premises
-  exact ⟨76, popcount128Steps base returnAddress input stackPointer memory machine premises⟩
-
 theorem popcount128SailCorrect : VerifiedCall Spec linkedImage 0 where
   budget := by decide
   boundedBudget := by decide
@@ -804,9 +840,9 @@ theorem popcount128SailCorrect : VerifiedCall Spec linkedImage 0 where
         intro address member offset smallOffset inside
         simp [StackRange.below, StackRange.contains] at inside
         omega, entry.multiply⟩
-    obtain ⟨count, final, returned, answer, _⟩ :=
-      popcount128Stack linkedImage.entry resume args.pointer sp args.words machine premises
-    refine ⟨count, final, { returned with trace := ?_ }, ?_⟩
+    obtain ⟨final, returned, answer, _⟩ :=
+      popcount128Steps linkedImage.entry resume args.pointer sp args.words machine premises
+    refine ⟨76, final, { returned with trace := ?_ }, ?_⟩
     · refine returned.trace.weaken (fun image member => member) ⟨Nat.le_refl _, Nat.le_refl _⟩ ?_
         (fun image member index => entry.call.beforeResume member index)
       constructor
@@ -820,6 +856,27 @@ theorem popcount128SailCorrect : VerifiedCall Spec linkedImage 0 where
     · change final.regs.get? Register.x10 = some (BitVec.ofNat 32 bits.cpop.toNat)
       rw [← inputEq]
       exact answer
+
+/-- What every caller that supplies the reviewed 64-byte budget gets: the
+popcount in `a0`, the register frame preserved, and no stack access at all. -/
+theorem forStackBudget {args : Arguments} {bits : BitVec 128} {resume sp : Word} {machine : Machine}
+    (admissible : Admissible Spec linkedImage stackBudget args bits resume sp machine) :
+    ∃ count final,
+      CallResult (program.images linkedImage.entry) (StackRange.below sp 0)
+        (callPolicy linkedImage (StackRange.below sp 0) (callerRegions args)) resume count machine final ∧
+      final.regs.get? Register.x10 = some (BitVec.ofNat 32 bits.cpop.toNat) :=
+  (popcount128SailCorrect.forBudget admissible).2
+
+-- The budget corollary applies, for every input, to a concrete caller that
+-- supplies exactly the budget.
+theorem forStackBudgetNonvacuous (bits : BitVec 128) :
+    ∃ args resume sp machine, Admissible Spec linkedImage stackBudget args bits resume sp machine ∧
+      ∃ count final,
+        CallResult (program.images linkedImage.entry) (StackRange.below sp 0)
+          (callPolicy linkedImage (StackRange.below sp 0) (callerRegions args)) resume count machine final ∧
+        final.regs.get? Register.x10 = some (BitVec.ofNat 32 bits.cpop.toNat) := by
+  obtain ⟨args, resume, sp, machine, admissible⟩ := Nonvacuity.admissible stackBudget (by decide) bits
+  exact ⟨args, resume, sp, machine, admissible, forStackBudget admissible⟩
 
 end Correctness
 

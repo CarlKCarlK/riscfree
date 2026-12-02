@@ -38,47 +38,6 @@ def InputWords (machine : Machine) (input : BitVec 32) (memory : BitVec 32 → B
       machine.mem[address.toNat + 2]? = some byte2 ∧ machine.mem[address.toNat + 3]? = some byte3 ∧
       memory address = byte3 ++ byte2 ++ byte1 ++ byte0
 
--- The bytes of the four input words.
-def InputBytes (input : BitVec 32) (byte : Nat) : Prop :=
-  ∃ address ∈ inputAddresses input, address.toNat ≤ byte ∧ byte < address.toNat + 4
-
--- The data accesses the routine may make: loads of 1, 2, or 4 bytes, every
--- byte on its stack or in the input words, and stores of 1, 2, or 4 bytes on
--- its stack.
-def Policy (stack : StackRange) (input : BitVec 32) : AccessPolicy :=
-  ⟨fun address width => width ∈ [1, 2, 4] ∧ ∀ byte, address ≤ byte → byte < address + width →
-      stack.contains byte 1 ∨ InputBytes input byte,
-    fun address width => width ∈ [1, 2, 4] ∧ stack.contains address width⟩
-
--- A call of the program at `base` with four words outside the stack.
-structure Premises (program : Program) (base returnAddress input stackPointer : BitVec 32)
-    (stackBytes : Nat) (memory : BitVec 32 → BitVec 32) (machine : Machine) : Prop where
-  entry : CallEntry program base returnAddress stackPointer stackBytes machine
-  argument : machine.regs.get? Register.x10 = some input
-  words : InputWords machine input memory
-  -- The input is at a nonzero address, and its one-past-the-end address is representable.
-  nonnull : input ≠ 0
-  endRepresentable : input.toNat + 16 < 2 ^ 32
-  inputOutsideStack : ∀ address ∈ inputAddresses input, ∀ offset < 4,
-    ¬ (StackRange.below stackPointer stackBytes).contains (address.toNat + offset) 1
-  multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
-
--- The result and frame at the first return, with the count available for separate theorems.
-def ReturnsIn (program : Program) (base returnAddress input stackPointer : BitVec 32)
-    (stackBytes : Nat) (memory : BitVec 32 → BitVec 32) (machine : Machine) (count : Nat) : Prop :=
-  ∃ final,
-    CallResult (program.images base) (StackRange.below stackPointer stackBytes)
-      (Policy (StackRange.below stackPointer stackBytes) input) returnAddress count machine final ∧
-    final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) ∧
-    ∀ byte, ¬ (StackRange.below stackPointer stackBytes).contains byte 1 →
-      final.mem[byte]? = machine.mem[byte]?
-
-def Correct (program : Program) (stackBytes : Nat) : Prop :=
-  ∀ (base returnAddress input stackPointer : BitVec 32)
-    (memory : BitVec 32 → BitVec 32) (machine : Machine),
-    Premises program base returnAddress input stackPointer stackBytes memory machine →
-    ∃ count, ReturnsIn program base returnAddress input stackPointer stackBytes memory machine count
-
 -- Reviewed: the maximum stack a caller must supply.
 def stackBudget : Nat := 64
 
