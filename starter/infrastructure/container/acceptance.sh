@@ -64,7 +64,7 @@ start=$(date +%s)
 git clone -q "$source" "$reader"
 verify_output="$work/verify-output.log"
 run just verify | tee "$verify_output"
-grep -q '^PASS QEMU tests$' "$verify_output"
+grep -Eq '^PASS QEMU tests[[:blank:]]+[0-9]+\.[0-9]{3} s$' "$verify_output"
 grep -q '^verify: PASS' "$verify_output"
 if grep -q ': rejected as expected$' "$verify_output"; then
     echo "acceptance: default verification printed individual negative tests" >&2
