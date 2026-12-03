@@ -1,5 +1,8 @@
 # Maintaining the starter
 
+Use [local starter CI](starter-local-ci.md) to run the verification jobs and
+build and test an AMD64 starter image on a workstation.
+
 The canonical source is the `starter-export` branch of riscfree, normally
 checked out at `../worktrees/riscfree-starter-export`. The standalone
 `riscfree-starter` repository is a generated export. Fix tracked source on

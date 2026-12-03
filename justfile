@@ -287,3 +287,14 @@ check-starter-export:
     python3 scripts/export_starter.py "$scratch/second"
     diff -r "$scratch/first" "$scratch/second"
     echo "check-starter-export: two exports are identical"
+
+# Run hosted checks locally with reusable caches, or build and test a local image.
+[doc("Run local verification, fresh-clone checks, image acceptance, or a reader shell")]
+[positional-arguments]
+local-ci *args:
+    @python3 scripts/ci/local.py "$@"
+
+# Send a committed Git revision to the laptop and stream its local CI results.
+[positional-arguments]
+laptop-ci *args:
+    @python3 -B scripts/ci/remote.py "$@"
