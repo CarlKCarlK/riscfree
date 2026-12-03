@@ -146,9 +146,8 @@ expect_failure "bytes differ from the Lean proof" "an edited Rust function" just
 reader_command git restore -- src
 echo "| Editing the Rust function invalidates its verification | yes |" >> "$summary"
 
-# 4. A changed statement needs a new approval. The edit changes an approved
-# definition that every proof still accepts, so only the approval guard can
-# reject it, and the digest must change.
+# 4. A changed statement needs a new approval. Older exact revisions
+# used the inline check before the shared script was added.
 if [[ -f infrastructure/scripts/check_statement_edit.sh ]]; then
     run bash infrastructure/scripts/check_statement_edit.sh
 else

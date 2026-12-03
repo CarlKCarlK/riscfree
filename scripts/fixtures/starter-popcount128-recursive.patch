@@ -1,0 +1,25 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,9 +10,18 @@
+ /// Count the one bits in four 32-bit words.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
+-    let mut total = 0u8;
+-    for word in words {
+-        total += word.count_ones() as u8;
++    count_words(words.as_ptr(), 4) as u8
++}
++
++#[inline(never)]
++#[unsafe(no_mangle)]
++extern "C" fn count_words(words: *const u32, length: u32) -> u32 {
++    if length == 0 {
++        return 0;
+     }
+-    total
++    // The caller supplies the four words and each recursive call consumes one.
++    let rest = count_words(words.wrapping_add(1), length - 1);
++    // SAFETY: length is positive, so words points to the next input word.
++    let word = unsafe { words.read() };
++    core::hint::black_box(rest) + word.count_ones()
+ }

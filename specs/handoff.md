@@ -86,20 +86,8 @@ Keep the existing `.lake` and the old dev-only approval local to that copy.
 ## Test commands
 
 - riscfree proofs: `just prove` in the worktree (about 200 s; 160 Lean files).
-- Starter acceptance experiments in the dev copy:
-
-  ```bash
-  cd ~/programs/mcu/worktrees/riscfree-starter-export &&
-  scripts/starter-behavioral-experiments.sh ~/.cache/riscfree-starter/local/dev \
-    "$PWD/scripts/fixtures/starter-popcount128-seeded.patch" \
-    "$PWD/scripts/fixtures/starter-popcount128-stack.patch"
-  ```
-
-  The runner checks the original and both variants for Lean correctness,
-  matching linked bytes, axioms, QEMU behavior, and an identical candidate
-  digest. It checks the expected approval rejection, runs the wrong-byte,
-  edited-spec and decoy-table tests, and replays the kernel. Logs are in
-  `~/deldir/riscfree-starter/logs/`.
+- The [historical fixture index](../docs/starter-fixture-history.md) records
+  the original behavioral experiment runner and the commits that checked it.
 - In a container: `just verify`, `just statement Routines.Popcount128.Spec`,
   `just statement-digest popcount128 Routines.Popcount128.Spec`.
 - Image test after approval: `just starter-image-test dev-next`.

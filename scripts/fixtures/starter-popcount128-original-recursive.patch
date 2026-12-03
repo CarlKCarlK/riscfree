@@ -1,0 +1,28 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,18 +1,13 @@
+-//! The functions whose linked machine code is verified.
+-//!
+-//! Each verified function is `#[unsafe(no_mangle)] pub extern "C"`, so it has
+-//! a stable symbol and the C calling convention that the Lean proofs assume.
+-//! `just prove` fails until every function this crate exports has a proof
+-//! registered in `proof/Routines.lean`.
+-
+ #![no_std]
++use core::{hint::black_box, mem::transmute};
+ 
+-/// Count the one bits in four 32-bit words.
+ #[unsafe(no_mangle)]
++#[inline(never)]
+ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
+-    let mut total = 0u8;
+-    for word in words {
+-        total += word.count_ones() as u8;
++    let bits: u128 = unsafe { transmute(*words) };
++    if bits == 0 {
++        return 0;
+     }
+-    total
++    let remaining = unsafe { transmute(bits >> 1) };
++    black_box(popcount128(&remaining)) + (bits & 1) as u8
+ }

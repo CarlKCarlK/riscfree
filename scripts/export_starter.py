@@ -149,7 +149,12 @@ def collect(allow_dirty: bool) -> tuple[dict[str, tuple[bytes, bool]], str, bool
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
-        if " -> " in line:
+        if line.startswith("!"):
+            excluded = line[1:]
+            if excluded not in sources:
+                raise ExportError(f"{ALLOWLIST}: {excluded} was not selected for export")
+            del sources[excluded]
+        elif " -> " in line:
             source, exported = (part.strip() for part in line.split(" -> ", 1))
             if source not in available:
                 raise ExportError(f"{ALLOWLIST}: {source} is not a tracked file")
