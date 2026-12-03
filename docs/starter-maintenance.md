@@ -9,6 +9,11 @@ riscfree worktree and the constant-data, verification performance, reporting,
 and RawVec experiment worktrees are separate. Preserve their WSL scratch
 copies, container volumes, local experiment refs and owner approvals.
 
+Set the starter release version in `starter/VERSION`. The exporter copies
+it to `VERSION` in the standalone repository, uses it for export provenance,
+and checks that the image references match. The container workflow checks the
+same version against the export manifest and any release tag.
+
 ## Release sequence
 
 1. Review open issues and pull requests in both repositories and the

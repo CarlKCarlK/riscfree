@@ -8,7 +8,7 @@ The export combines three sources:
 * every file under `starter/` except the allowlist, with that prefix removed;
 * generated files: `lake-manifest.json` (riscfree's, with the packages that
   only riscfree requires removed) and `infrastructure/RISCFREE_EXPORT.toml`,
-  which records the starter's version (from `starter/lakefile.toml`),
+  which records the starter's version (from `starter/VERSION`),
   riscfree's version (from riscfree's `lakefile.toml`), the riscfree commit,
   and the SHA-256 of every exported file.
 
@@ -102,7 +102,7 @@ def main() -> int:
     try:
         files, commit, dirty = collect(allow_dirty)
         check_contents(files)
-        project_versions = versions(allow_dirty)
+        project_versions = versions(files, allow_dirty)
         check_image_references(files, project_versions[0])
         files[MARKER] = (marker(project_versions, commit, dirty, files), False)
         write(output, files)
@@ -221,19 +221,20 @@ def manifest(allow_dirty: bool) -> bytes:
     return (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode()
 
 
-def versions(allow_dirty: bool) -> tuple[str, str]:
-    """The starter's version and riscfree's, from their Lake configurations."""
-    found = []
-    for path in [f"{OVERLAY}/lakefile.toml", "lakefile.toml"]:
-        text = (ROOT / path).read_text() if allow_dirty else git("show", f"HEAD:{path}")
-        # The package's own `version` precedes the first table, such as
-        # `[leanOptions]`. (No TOML parser: Python 3.10 lacks `tomllib`.)
-        top = re.split(r"^\[", text, maxsplit=1, flags=re.MULTILINE)[0]
-        versions = re.findall(r'^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$', top, flags=re.MULTILINE)
-        if len(versions) != 1:
-            raise ExportError(f"{path} needs one top-level `version = \"MAJOR.MINOR.PATCH\"` line")
-        found.append(versions[0])
-    return found[0], found[1]
+def versions(files: dict[str, tuple[bytes, bool]], allow_dirty: bool) -> tuple[str, str]:
+    """Read the starter release version and riscfree's Lake package version."""
+    if "VERSION" not in files or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+\n", files["VERSION"][0]):
+        raise ExportError(f"{OVERLAY}/VERSION needs one MAJOR.MINOR.PATCH line")
+    starter_version = files["VERSION"][0].decode().rstrip("\n")
+
+    text = (ROOT / "lakefile.toml").read_text() if allow_dirty else git("show", "HEAD:lakefile.toml")
+    # The package version precedes tables like `[leanOptions]`.
+    # Python 3.10 lacks `tomllib`.
+    top = re.split(r"^\[", text, maxsplit=1, flags=re.MULTILINE)[0]
+    riscfree_versions = re.findall(r'^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$', top, flags=re.MULTILINE)
+    if len(riscfree_versions) != 1:
+        raise ExportError('lakefile.toml needs one top-level `version = "MAJOR.MINOR.PATCH"` line')
+    return starter_version, riscfree_versions[0]
 
 
 def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
@@ -287,7 +288,7 @@ def check_image_references(files: dict[str, tuple[bytes, bool]], version: str) -
                 wrong.append(f"{path}: {match.group(0)}")
     if wrong:
         raise ExportError(f"image references that do not name version {version} "
-                          "(update them with starter/lakefile.toml's version):\n  " + "\n  ".join(wrong))
+                          "(update them to match starter/VERSION):\n  " + "\n  ".join(wrong))
 
 
 def marker(versions: tuple[str, str], commit: str, dirty: bool,

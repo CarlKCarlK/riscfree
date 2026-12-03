@@ -71,14 +71,15 @@ confirm() {
     fi
 }
 
-# The baseline: the tag, or else the release tag matching `lakefile.toml`.
+# Use the experiment tag or the release tag named by VERSION.
 baseline() {
     local version
     if git rev-parse -q --verify "refs/tags/$tag^{commit}"; then
         return
     fi
-    version=$(sed -n 's/^version = "\(.*\)"$/\1/p' lakefile.toml)
-    if [[ -n "$version" ]] && git rev-parse -q --verify "refs/tags/v$version^{commit}"; then
+    if [[ -f VERSION ]] && version=$(<VERSION) &&
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+        git rev-parse -q --verify "refs/tags/v$version^{commit}"; then
         return
     fi
     echo "$name: no baseline. In a clean checkout of the installed starter, run just mark-baseline" >&2

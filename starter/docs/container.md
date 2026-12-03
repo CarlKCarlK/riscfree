@@ -12,6 +12,7 @@ need this to use the starter; see the [README](../README.md) for that.
 | `.devcontainer/devcontainer.json` | which image VS Code Dev Containers and Codespaces use |
 | `.dockerignore` | what the build leaves out of the build context |
 | `.github/workflows/image.yml` | how the published images are built, tested, and attested |
+| `VERSION` | the starter release version used for image tags |
 
 The published images (`ghcr.io/carlkcarlk/riscfree-starter:<version>`, and
 `:dev` during development) are built from this repository by the `Container
@@ -72,6 +73,9 @@ The first build compiles the Sail model and Pico FV and needs 16 GB of memory:
 about 35 minutes on a 32-thread desktop, longer on smaller machines. Later
 builds reuse every stage whose inputs did not change, so a change to the
 final stage (such as the startup script) rebuilds in seconds.
+Changing the release version in `VERSION` reuses the shared Lean build.
+Changes to the shared Lean sources, Lake settings, dependency pins, or
+toolchain pins invalidate the layers that use those inputs.
 
 ## Use your image
 

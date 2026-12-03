@@ -95,13 +95,12 @@ the linked-code checks, and the platform premises.
   starter, so they find the project from the working directory (the root,
   where `just` runs recipes) or from `source_directory()` in `verify.just`,
   never from their own location.
-- Riscfree's version is in its `lakefile.toml`, the starter's in
-  `starter/lakefile.toml`; the export records both in
-  `infrastructure/RISCFREE_EXPORT.toml`, and refuses any
-  `ghcr.io/carlkcarlk/riscfree-starter:<tag>` reference whose tag is not the
-  starter's version.
+- Riscfree's Lake package version is in `lakefile.toml`. The starter's
+  release version is in `starter/VERSION`. The export records both in
+  `infrastructure/RISCFREE_EXPORT.toml` and checks starter image references
+  against the release version, with `:dev` allowed during development.
 - Release procedure for the starter and its container image:
-  1. Bump `version` in `starter/lakefile.toml`, and change every image
+  1. Bump `starter/VERSION`, and change every image
      reference in `starter/` (`:dev` during development) to that version;
      commit, and let riscfree's CI pass. A manual container workflow on
      riscfree-starter `main` publishes `:dev` after acceptance. A release

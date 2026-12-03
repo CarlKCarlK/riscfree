@@ -10,7 +10,7 @@ name: Container image
 #   attestation. (Images are prototyped locally first; see riscfree's
 #   AGENTS.md.)
 # - Run manually on any other branch, it builds and tests without publishing.
-# - A `v<version>` tag whose version matches `lakefile.toml` publishes
+# - A `v<version>` tag whose version matches `VERSION` publishes
 #   `:<version>` only after the tests pass, and refuses `:dev` references.
 #
 # Copies of this template skip it: the image is the maintainer's.
@@ -41,10 +41,39 @@ jobs:
     if: github.repository == 'CarlKCarlK/riscfree-starter'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      image-version: ${{ steps.version.outputs.image-version }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Check the version
+        id: version
+        run: |
+          version=$(<VERSION)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+              ! cmp -s VERSION <(printf '%s\n' "$version"); then
+            echo "VERSION needs one MAJOR.MINOR.PATCH line" >&2
+            exit 1
+          fi
+          exported_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' infrastructure/RISCFREE_EXPORT.toml)
+          if [[ "$exported_version" != "$version" ]]; then
+            echo "VERSION does not match the version in infrastructure/RISCFREE_EXPORT.toml" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "tag $GITHUB_REF_NAME does not match VERSION ($version)" >&2
+              exit 1
+            fi
+            if grep -rn 'riscfree-starter:dev' README.md docs .devcontainer; then
+              echo "a release must name its own image version, not :dev" >&2
+              exit 1
+            fi
+          else
+            version=dev
+          fi
+          echo "image-version=$version" >> "$GITHUB_OUTPUT"
       - name: Build the toolchain stage
         run: docker build --target tools -f infrastructure/container/Dockerfile -t tools:smoke .
       - name: Run the toolchains as uid 4321 and as the default user
@@ -58,6 +87,8 @@ jobs:
     needs: smoke
     name: Build and test the image (${{ matrix.arch }})
     if: github.repository == 'CarlKCarlK/riscfree-starter'
+    env:
+      VERSION: ${{ needs.smoke.outputs.image-version }}
     strategy:
       fail-fast: false
       matrix:
@@ -75,22 +106,6 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Check the version
-        run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' lakefile.toml)
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-              echo "tag $GITHUB_REF_NAME does not match lakefile.toml version $version" >&2
-              exit 1
-            fi
-            if grep -rn 'riscfree-starter:dev' README.md docs .devcontainer; then
-              echo "a release must name its own image version, not :dev" >&2
-              exit 1
-            fi
-          else
-            version=dev
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
@@ -145,11 +160,13 @@ jobs:
 
   publish:
     name: Publish the multi-architecture image
-    needs: build
+    needs: [smoke, build]
     if: >-
       github.repository == 'CarlKCarlK/riscfree-starter' &&
       (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.smoke.outputs.image-version }}
     permissions:
       contents: read
       packages: write
@@ -164,12 +181,11 @@ jobs:
       - name: Combine the architecture images under the version tag
         id: index
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME#v}"; else version=dev; fi
-          docker buildx imagetools create -t "$IMAGE:$version" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' \
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' \
             | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "$IMAGE:$version $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$IMAGE:$VERSION $digest" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}

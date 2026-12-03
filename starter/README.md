@@ -107,7 +107,7 @@ baseline:
 just mark-baseline   # runs just verify, then tags this commit experiment-baseline
 ```
 
-(A checkout of a release tag `v<version>` matching `lakefile.toml` uses that
+(A checkout of a release tag `v<version>` matching `VERSION` uses that
 tag when there is no `experiment-baseline`.) After each experiment, return to
 it:
 
