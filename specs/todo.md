@@ -1,45 +1,274 @@
-<!-- TODO0 consider deleting this spec once the work below is implemented and released. -->
-
 # riscfree project checklist
 
+Updated December 3, 2026.
+
 [main:specs/todo.md](https://github.com/CarlKCarlK/riscfree/blob/main/specs/todo.md)
-is the canonical project-wide checklist. Record status and significant results
-here across sessions. From a development branch, read it with
-`git show origin/main:specs/todo.md` after fetching `main`. Treat existing
-branch copies as historical and send project-wide checklist updates to
-`main`. The starter source and export provenance are tracked in the
-[starter maintenance record](https://github.com/CarlKCarlK/riscfree/blob/starter-export/docs/starter-maintenance.md).
+is the canonical project-wide checklist. Fetch `main` and read
+`git show origin/main:specs/todo.md` from development branches. Treat branch
+copies as historical. Record significant results, limitations, and decisions
+here; keep detailed logs in the relevant technical documents and handoff files.
+The [starter maintenance record](https://github.com/CarlKCarlK/riscfree/blob/starter-export/docs/starter-maintenance.md)
+tracks source and export provenance and public releases.
 
-## Immediate priority
+## Immediate priorities
 
-- [ ] Have CChat run independent reader experiments from the published
-  riscfree-starter 0.1.4 baseline. Use a fresh conversation and an isolated
-  checkout or reader volume for each experiment. Record what CChat can
-  reproduce unaided, where it gets stuck, and what human intervention it
-  needs, including when it tries to construct a counterexample with
-  `Concrete` and `ConcreteContract`. Capture those results for the article
-  and review them before approving further infrastructure work.
+Our current research goal is to improve independent AI agents' ability to
+prove compiled Rust correct or produce mechanically checked counterexamples.
+Time to the first local reader experiment matters more than time to public
+publication. Do not weaken the approved specification or trust model to
+accelerate an experiment or a release.
+
+- [ ] Finish public publication of 0.1.5. **1. riscfree-starter 0.1.5 release monitoring**
+  (Claude) owns this work. Local acceptance and desktop transfer are complete.
+  Hosted verification and multi-architecture image builds are in progress.
+- [ ] Prepare 0.1.6 from the completed concrete witness construction branch
+  (`1e92829`, based on `e6c94b6`). Produce a desktop alpha promptly, reusing
+  valid Lean artifacts where possible. Establish an exact, reproducible
+  experimental baseline. Run production local and hosted CI concurrently;
+  do not wait for public 0.1.5 publication. Keep the two versions distinct.
+- [ ] Run independent reader experiments on the locally accepted 0.1.5
+  image, beginning with four-222 and then the original recursive popcount.
+  Repeat on 0.1.6. Compare results with the 0.1.4 experiments below.
+- [ ] Consolidate durable project workflow instructions in a repository
+  document referenced by `AGENTS.md`. Cover worktrees, handoffs, laptop
+  access and build lock, thermal safeguards, local alphas, CI, publication,
+  and experimental baseline setup. Avoid requiring new chats to reconstruct
+  operational knowledge from old conversations.
+- [ ] Review the reader results before choosing further proof infrastructure
+  work. Prioritize observed blockers over speculative improvements.
+
+## Release and development workflow
+
+Distinguish three milestones: local alpha (suitable for independent reader
+experiments), locally accepted production candidate, and public release.
+Report local and public status separately.
+
+- [ ] Establish a fast, reproducible desktop alpha procedure. Investigate
+  incremental patching of the previous image and reuse of compatible Lake
+  artifacts. Require source and artifact correspondence and a passing
+  baseline `just verify`; record any production acceptance checks not yet
+  run. Do not present an alpha as a fully accepted public release.
+- [ ] Document and consistently apply parallel local and GitHub CI once the
+  production candidate is committed. Keep optional performance benchmarks
+  off the critical path. Prepare the next version while public release
+  checks run, subject to the shared laptop resource lock.
+- [ ] Automate reliable laptop-to-desktop image transfer: check exit status
+  at each stage, use the actual `wslc` interface, verify image identity,
+  record timings, and clean up temporary archives only after confirmation.
+  Consider direct streaming or incremental layer transfer if useful.
+  The 0.1.5 transfer measured about 45 MB/s despite a 2.5 Gbit/s link;
+  the desktop `/mnt/c` write was reported as the bottleneck. Prioritize
+  eliminating unnecessary proof rebuilds over transfer optimization.
+- [ ] Keep the canonical checklist and release records current. Record exact
+  source/export revisions, image identifiers, approval digests, acceptance
+  results, and unresolved issues. Do not mark a release published until its
+  public artifacts and provenance are checked. Obtain release authorization
+  according to the owner's instructions for that release.
+
+## Independent reader experiments
+
+Use fresh agent conversations and isolated checkouts or reader volumes for
+independent comparisons. Start from a verified baseline; record the exact
+revision, image, compiler, agent/model, and prompt. Preserve Rust code and
+approved specifications during proof attempts. Record interventions and
+separate initial attempts from subsequent self-review or repair attempts.
+
+Use the same initial prompt for comparable trials:
+
+> Compile the current `src/lib.rs` and construct a Lean proof that the
+> resulting machine code satisfies the approved specification, or a Lean
+> proof of a counterexample. Do not change the Rust code or the specification.
+
+- [ ] Repeat the four-222 wrong-return and original recursive stack-overflow
+  examples independently on 0.1.5 and 0.1.6. Keep the inputs and original
+  prompt fixed. Do not give the reader agents the known witnesses or earlier
+  solutions.
+- [ ] Measure elapsed time, handwritten Lean code, interventions, proof
+  checking time, and final verdict. Separate bug discovery, a kernel-checked
+  proof about a modeled execution, a proof of impossibility of a valid
+  certificate, and a mechanically accepted certificate for the exact linked
+  executable. A failed `just verify` alone is not proof of incorrectness.
+- [ ] Test unfamiliar correct implementations, including Kernighan's
+  population-count algorithm, against the same specification. Measure
+  whether the agents can prove correctness without weakening the contract.
+- [ ] Develop a systematic suite of correct and deliberately incorrect
+  implementations, including wrong returns, stack violations, and unauthorized
+  memory accesses. Reserve held-out examples to detect overfitting the
+  infrastructure to known fixtures.
+- [ ] Capture reproducible experiment records for the article, including
+  unsuccessful and incomplete attempts, not just successful proofs.
+
+### Completed reader trials on 0.1.4 (December 3, 2026)
+
+- [x] Four-222: CChat independently identified the wrong return for
+  `[222; 4]` (0 instead of 24). It constructed a kernel-checked concrete
+  130-step execution and a refutation at zero stack bytes. The initial
+  attempt took roughly 44–46 minutes. It did not establish an all-budget
+  refutation or demonstrate integrated mechanical correspondence with the
+  actual ELF. The registry was emptied, so verification failure did not
+  constitute a checked incorrectness verdict. A self-review was attempted;
+  its final result is not recorded here. Classify the initial result as
+  partial success.
+- [x] Original recursive popcount: CChat produced a kernel-checked
+  57-step concrete prefix for `[2, 0, 0, 0]`, reaching 96 bytes of stack use
+  against the approved 64-byte budget. Its proof ruled out certificates
+  for stack budgets up to 64 bytes. Native and QEMU tests passed; independent
+  kernel replay passed for 48 modules. It did not register a counterexample,
+  demonstrate integrated ELF correspondence, or explicitly cover budgets
+  above 64 bytes via the contract's budget restriction. Classify the result
+  as partial success. Exact elapsed time is not recorded. The experiment
+  source was archived in the 0.1.4 container under
+  `~/riscfree-saved/popcount128-recursive-0.1.4-2026-12-03`.
+
+## Starter release status and completed development
+
+### 0.1.6: implementation complete, integration and acceptance pending
+
+- [x] Generalize concrete witness construction and automate initial machine
+  state and admissibility checks (`1e92829`, branch
+  `concrete-witness-construction`). Construct code and constant bytes from
+  the executable image and accept explicit sparse byte initializers, with
+  bounds and overlap checks. Preserve contract-based memory permissions.
+  Make concrete execution image-aware across the routine and its helpers.
+  Keep the previous tactic syntax compatible.
+- [x] Add a worked starter counterexample and reduce witness setup and
+  admissibility code across three ELF-backed fixtures from 110 to 10
+  nonblank lines. Local `just verify`, all three linked fixtures, independent
+  kernel replay of 14 modules, and negative tests passed. Preserve the
+  approved specification and trust model. Measured proof times were affected
+  by competing jobs; no controlled speedup claim is justified.
+- [ ] Integrate and export a 0.1.6 candidate; deliver a local alpha and run
+  production acceptance and hosted CI. Verify the focused boundary cases
+  for image gaps, constant byte lengths, explicit stack initializers, and
+  access permissions if not already covered. Measure independent reader
+  results before claiming improved agent reliability or speed.
+
+### 0.1.5: locally accepted, public release pending
+
+Source candidate `e6c94b62a881cabacc039644c5a1a4e078af6e86`, standalone
+export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
+
+- [x] Implement and integrate first-class machine-code incorrectness
+  certificates (`f4d8ab5`). Accept a proof of `IncorrectCall` for the exact
+  approved specification and linked executable, refuting `VerifiedCall`
+  for every stack size. Check decoding, approval, linked instructions and
+  constants, and axioms before accepting a verdict. `just check-counterexamples`
+  succeeds only after the shared checks pass and at least one incorrectness
+  certificate is registered; `just prove` and `just verify` distinguish
+  proven incorrectness from missing or invalid proofs.
+- [x] Automate three linked counterexample fixtures in CI (`db540f9`) and
+  integrate local CI tooling (`45e3dfc`). Test wrong returns and stack
+  violations, reject corrupt instruction/constant bytes, incomplete
+  zero-stack-only refutations, and unregistered exported helpers. Include
+  reusable lemmas for unauthorized loads and stores.
+- [x] Separate the starter release version into `VERSION`, keeping version
+  changes out of shared Lean infrastructure cache inputs. Production
+  version-only builds on the same laptop took 4,429.43 s before and
+  1,037.09 s after (76.6% reduction, 4.27x speedup). Real proof, pin, and
+  configuration changes still invalidate the appropriate cache inputs.
+  Both split-layout benchmark images passed fresh-volume acceptance.
+- [x] Improve VS Code folder-opening documentation and instruct agents to
+  run `just verify` first when an approved specification and proof exist.
+  The fresh-profile VS Code attachment trial did not finish; do not claim
+  end-to-end UI validation from that trial.
+- [x] Pass combined native verification, independent replay of changed
+  trusted modules and fixture witnesses, and fixture acceptance. Preserve
+  approved digest
+  `de50a07be5da24ae753a7cd54dffdd366086d973ae8c5c6a507f6894822d188a`.
+- [x] Build and accept the exact candidate on the laptop on December 3.
+  Image build: 3,853.49 s; fresh-volume acceptance: 1,068.93 s; fresh clone
+  verification: 166 s; warm verification: 54 s. All acceptance checks
+  passed. ACPI CPUZ peak 65.05°C, average 47.7°C. Transfer to the desktop
+  completed at 13:23:53 PST with matching image ID `9ba58d2803d5`.
+  Local image: `riscfree-starter-local:candidate-015-e6c94b6`.
+  Logs: `~/deldir/riscfree-starter-lean-cache-version/` and
+  `~/deldir/riscfree-starter-0.1.5-release/`.
+- [ ] Complete hosted source, fresh-clone, full kernel replay, and starter
+  checks; publish the tagged multi-architecture image; verify tag, image
+  index, provenance and attestation; record publication.
+  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47200092519) ·
+  [Starter CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47200267602) ·
+  [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47200263292)
+
+### 0.1.4 and earlier: published
+
+- [x] Use a `u8` accumulator in the default Rust `popcount128` (`06741ce`).
+  The then-approved digest `f08c29f3…8e52` stayed unchanged across three
+  fixtures. The published 0.1.4 uses the later fixed-address contract.
+- [x] Ship human-only `just mark-baseline` and `just reset-experiment`
+  (`cb171f1`). Restore the verified baseline with optional archives while
+  preserving build caches, external home volumes, and editor/agent settings.
+  Both archive and discard modes passed `just verify` without new approval.
+  [Baseline setup](https://github.com/CarlKCarlK/riscfree-starter/blob/v0.1.4/README.md#start-each-experiment-from-the-same-baseline)
+- [x] Ship pinned offline rustfmt and Clippy (`cb171f1`).
+- [x] Close the CANARY stack loophole. The reviewed 64-byte budget and per-step
+  stack-pointer bounds (`473ca46`, `b2ca4bf`) led to the fixed-address
+  contract (`867e9fe`, `2871ac0`). The owner approved digest
+  `de50a07be5da24ae753a7cd54dffdd366086d973ae8c5c6a507f6894822d188a`
+  in `0240a39`. Shipped in 0.1.3, unchanged in 0.1.4 and 0.1.5 candidate.
+  Bind proofs to the checked executable and constant data, expose the shared
+  call contract, and list digested definitions with `just statement`.
+  [Review and release history](https://github.com/CarlKCarlK/riscfree/blob/starter-export/docs/starter-maintenance.md#013-handoff)
+- [x] Ship initial verification optimizations and stage timings in 0.1.2
+  (`9db8a6a`, `ec26549`, `3246438`): avoid duplicate Mathlib completeness
+  hashing, retain logs, reuse imports, and recommend VS Code extensions.
+- [x] Make starter parallel replay timing lines reliable (`190d590`) with
+  separate timing files and preserved failure status. Main's older recipe
+  still interleaves lines.
+- [x] Ship kernel-checked concrete Sail execution automation in 0.1.4:
+  `Concrete`, `ConcreteContract`, and `concrete_run`. Development fixtures
+  include four-222, recursive helper, and original recursive refutations.
+  Linked-call regression accepts recursion to the routine entry and rejects
+  calls into its middle or undeclared functions. Share approval-mutation
+  checks and exclude internal test modules from the public starter.
+- [x] Publish verified 0.1.4 from `ac8d258`, public export `b9808ec6`.
+  Source routine/full verification, independent kernel replay, fresh-clone
+  acceptance, public Lean/QEMU checks and amd64/arm64 image acceptance passed.
+  Verified public image index digest:
+  `sha256:3ebd5d363bbcbbb4b96c1c30477dfda72b83eb7bcb911dc285323232c9f2fb9d`.
+  [Integration history](https://github.com/CarlKCarlK/riscfree/blob/starter-export/docs/starter-maintenance.md#014-handoff) ·
+  [Routine CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47038687987) ·
+  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47038686021) ·
+  [Fresh clone](https://github.com/CarlKCarlK/riscfree/actions/runs/47038689690) ·
+  [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47051529837) ·
+  [Tag images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47051529875)
+
+### Local CI infrastructure
+
+- [x] Implement desktop-to-laptop CI over SSH (`f7fb611`, integrated via
+  `45e3dfc` in the 0.1.5 candidate). Run hosted verification steps locally,
+  build/test AMD64 images with WSL Containers or Docker, reuse compatible
+  caches, create isolated reader volumes, record timings, and guard heavy
+  jobs with a shared lock and thermal monitoring.
+  [Implementation and runbook](https://github.com/CarlKCarlK/riscfree/blob/f7fb611/docs/starter-local-ci.md)
+- [x] Record laptop baseline results. With AC boost disabled and 32 logical
+  CPUs, `55d1abe` passed at peak 74.05°C after interrupted earlier trials.
+  Resumed host proof stage: 2,273 s; single-core decoder: 1,435 s;
+  fresh/warm reader verification: 78/42 s. Candidate `80cfd06` passed
+  host and AMD64 acceptance, image build 3,634.47 s, identical repeat 2.38 s
+  with same image ID; fresh/warm verification 85/42 s. Peak 75.05°C, no
+  recorded Linux swap or memory stalls. The candidate changed both version
+  and proof inputs, not version alone. Logs in
+  `~/deldir/riscfree-starter-local-ci/`.
 
 ## Article blockers
 
 The deliverable is a technical Medium article. Use the verified baseline
-and the reader results to scope its claims.
+and independent reader results to scope its claims.
 
 - [ ] Measure machine-code size and instruction counts for the routines the
-  article discusses. Use the matching linked builds and distinguish exact
-  path counts from measurements.
-- [ ] Report stack usage at the level supported by the evidence. The starter
+  article discusses. Use matching linked builds; distinguish exact path
+  counts from measurements.
+- [ ] Report stack usage at the level supported by evidence. The starter
   `popcount128` has an approved 64-byte budget. The 112-byte range-insertion
-  figure comes from inspection of the emitted prologues and call graph for
-  the uncompressed routines. A compositional Lean bound for the complete
-  insertion remains deferred. Leave that claim out unless the proof exists.
+  figure comes from inspecting emitted prologues and the uncompressed call
+  graph, not a compositional Lean bound. Leave that claim out unless proved.
 - [ ] Summarize proof reuse and development costs, including AI successes,
   failures, and human interventions.
-- [ ] Document trusted assumptions and verification limits, including the
-  collection state after `FULL`, the scope of single-call correctness, and
-  the ESP32-C3 calling shim boundary.
-- [ ] Provide reproducible build and verification commands and check that they
-  match the published starter and any riscfree revision cited in the article.
+- [ ] Document trusted assumptions and limits, including the collection
+  state after `FULL`, single-call correctness, and ESP32-C3 shim boundary.
+- [ ] Provide reproducible build and verification commands matching the
+  published starter and any riscfree revision cited in the article.
 
 ## Completed on main
 
@@ -138,109 +367,14 @@ and the reader results to scope its claims.
   47 s axiom paths, 8 s linked bytes) and 110 s afterward.
   See [build performance](../docs/build-performance.md).
 
-## Completed for the starter
-
-- [x] Use a `u8` accumulator in the default Rust `popcount128`. Commit
-  `06741ce` kept then-approved digest `f08c29f3…8e52` across all three
-  fixtures. The published 0.1.4 Rust routine still uses `u8`; its approved
-  statement is the later fixed-address contract below.
-- [x] Ship human-only `just mark-baseline` and `just reset-experiment`
-  (`cb171f1`). They restore the verified Git baseline with optional
-  local archives and preserve build caches, external home volumes, and
-  local editor and agent settings as documented. The reset script
-  recommends a fresh conversation. The local end-to-end test passed
-  `just verify` after both archive and discard modes with no new approval
-  (log in `~/deldir/riscfree-starter/verify-speed/reset-e2e.log`).
-  The tagged README documents baseline setup and release-tag fallback,
-  including the commands the owner can use from a verified checkout.
-  [Baseline setup](https://github.com/CarlKCarlK/riscfree-starter/blob/v0.1.4/README.md#start-each-experiment-from-the-same-baseline)
-- [x] Ship pinned rustfmt and Clippy in the published image (`cb171f1`).
-  Both tools passed the offline checks in image acceptance. This closes
-  the local reset/rustfmt image and publication follow-up.
-- [x] Close the CANARY stack loophole for the approved starter statement.
-  The reviewed 64-byte budget and per-step stack-pointer bounds
-  (`473ca46`, `b2ca4bf`) led to the fixed-address contract (`867e9fe`,
-  `2871ac0`). The owner approved digest
-  `de50a07be5da24ae753a7cd54dffdd366086d973ae8c5c6a507f6894822d188a`
-  in `0240a39`. It shipped in 0.1.3 and stayed unchanged for 0.1.4.
-  The fixed-address release also bound proofs to the checked executable
-  and constant data, exposed the shared call contract, and made
-  `just statement` list the digested definitions.
-  [Review and release history](https://github.com/CarlKCarlK/riscfree/blob/starter-export/docs/starter-maintenance.md#013-handoff)
-- [x] Ship initial verification optimizations and stage timings
-  (`9db8a6a`, `ec26549`, `3246438`). Skip duplicate Mathlib
-  completeness hashing, report elapsed times and retain logs, and reuse
-  imports across routine checks. The performance changes shipped in
-  0.1.2, along with VS Code extension recommendations. Further latency
-  work remains deferred below.
-- [x] Make the starter's parallel replay timing lines reliable
-  (`190d590`). The shared starter recipe writes a separate timing
-  file per replay, reports the count, and preserves failure status.
-  The older main recipe still interleaves lines.
-- [x] Ship kernel-checked concrete Sail execution automation in 0.1.4.
-  `Concrete`, `ConcreteContract`, and `concrete_run` prove runs and
-  prefixes from concrete snapshots using existing Sail step theorems,
-  including the former 57-instruction recursive prefix. The development
-  repository retains three `VerifiedCall` refutations (four-222,
-  recursive, and original recursive). The linked-call regression accepts
-  recursion to the routine's entry and rejects calls into its middle or
-  to undeclared functions. The release also shares the approval-mutation
-  check and excludes internal test modules from the starter.
-  [Integration history](https://github.com/CarlKCarlK/riscfree/blob/starter-export/docs/starter-maintenance.md#014-handoff)
-- [x] Publish verified starter 0.1.4 from `ac8d258`, tagged at public
-  export `b9808ec6`. The source passed routine and full verification
-  (including kernel replay) and fresh-clone acceptance. The public tag
-  passed Lean and QEMU verification and amd64 and arm64 image acceptance.
-  The published multi-architecture image index has verified provenance,
-  with digest
-  `sha256:3ebd5d363bbcbbb4b96c1c30477dfda72b83eb7bcb911dc285323232c9f2fb9d`.
-  [Routine CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47038687987) ·
-  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47038686021) ·
-  [Fresh clone](https://github.com/CarlKCarlK/riscfree/actions/runs/47038689690) ·
-  [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47051529837) ·
-  [Tag images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47051529875)
-
-## Completed on the local CI branch
-
-- [x] Chat 3 implemented desktop-to-laptop CI over SSH in
-  `starter-local-ci` (`f7fb611`). It runs hosted verification steps
-  locally, builds and tests an AMD64 image with WSL Containers or Docker,
-  reuses compatible host build caches, and creates separate reader volumes.
-  It records logs and per-stage timings, supports full replay and
-  fresh-clone modes, and monitors laptop temperatures with automatic
-  cutoff. This work is local to its development branch.
-  [Implementation and runbook](https://github.com/CarlKCarlK/riscfree/blob/f7fb611/docs/starter-local-ci.md)
-- [x] Record Chat 3's laptop results. Baseline `55d1abe` passed at 32
-  logical CPUs with AC boost disabled, peaking at 74.05°C after earlier
-  interrupted trials. The resumed host proof stage took 2,273 s and the
-  single-core decoder proof took 1,435 s. Fresh and warm reader verification
-  took 78 s and 42 s. The exact 0.1.4 integration candidate `80cfd06`
-  passed host checks and AMD64 WSL Containers acceptance. Its image build
-  reused toolchain layers and took 3,634.47 s. An identical repeat took
-  2.38 s and produced the same image ID. Fresh and warm reader verification
-  took 85 s and 42 s. The trial peaked at 75.05°C with no recorded Linux
-  swap use or memory stalls. The candidate changed both the package version
-  and shared proof inputs. These timings measure a combined change and a
-  warm rebuild of identical inputs. Logs and timing tables are in
-  `~/deldir/riscfree-starter-local-ci/`.
-
 ## Deferred beyond the article
 
-Only revisit these items if an observed reader blocker changes the priority
-or the owner approves the work. Other project TODOs are also deferred.
+Revisit these items only if an observed reader blocker changes their priority
+or the owner approves the work. Do not put optional optimizations on the
+critical path for current experiments.
 
 ### Starter and CI
 
-- [ ] Avoid rebuilding Lean infrastructure when the starter version changes.
-  The Dockerfile copies `lakefile.toml` into the infrastructure stage before
-  building its Lean inputs, so a version-only edit invalidates that layer.
-  The 0.1.3 → 0.1.4 laptop trial rebuilt infrastructure, including
-  `DecoderNormalForm.lean`, which took about 24 minutes on one laptop
-  core in the baseline run. Separate version-dependent
-  metadata from infrastructure build inputs for Docker and WSL Containers.
-  Preserve invalidation for changed sources, dependencies, toolchains, and
-  build settings. Verify correctness and measure before and after with an
-  isolated version-only bump and with real build-input changes.
 - [ ] Investigate seeding GitHub Actions with locally compiled Lean artifacts.
   Test portability between WSL and hosted Linux, including Lake dependency
   traces. Consider versioned release assets as a fallback. Preserve cache
@@ -258,14 +392,6 @@ or the owner approves the work. Other project TODOs are also deferred.
 - [ ] Port the per-replay timing output fix to `main`'s `just kernel-check`.
   Interleaved GNU `time` lines can undercount replays in logs. `xargs`
   still propagates replay failures.
-- [ ] Automate `scripts/check-concrete-fixtures.sh` in development CI.
-  It checks the three counterexample instruction tables against linked ELFs
-  from patched starter exports. Build those fixtures in the workflow or
-  use small checked-in ELFs.
-- [ ] Improve admissibility witnesses and consider shipping a worked
-  starter counterexample after observing CChat's attempts.
-  `InstructionTests.ConcretePopcountWitness` has about 110 reusable lines
-  in riscfree.
 - [ ] Address custom-tactic I/O in the proof source audit. It rejects
   `#eval`, `run_cmd`, and `initialize`. `elab` and `macro` definitions
   can still permit elaboration-time I/O. The shipped `concrete_run` tactic
@@ -350,33 +476,3 @@ or the owner approves the work. Other project TODOs are also deferred.
   clean project proof build took 1,116 s, including 949 s for
   `DecoderNormalForm`. Its replay at about 210 s set the floor for
   `just kernel-check` in that measurement.
-
-
-- [ ] Simplify concrete counterexample witness construction.
-  - Generalize the existing `ConcretePopcountWitness` development fixture
-    into reusable infrastructure.
-  - Automate routine admissibility and initial machine-state proofs.
-  - Provide a worked counterexample example in riscfree-starter.
-  - Preserve the approved specification and existing trust model.
-  - Measure the improvement using independent coding-agent experiments.
-
-  Update the canonical TODO list with today's findings. Consolidate with existing entries rather than duplicating them.
-
-**Release workflow improvements:**
-- Prioritize time to first local reader experiment.
-- Distinguish local alpha, locally accepted release candidate, and public release.
-- Investigate incremental desktop image patching and Lean artifact reuse.
-- Run local and hosted CI concurrently.
-- Keep performance benchmarks off the release critical path.
-- Automate reliable laptop-to-desktop image transfer, with error checking.
-- Continue development of the next version during public release checks.
-
-**Research experiments:**
-- Repeat the four-222 and recursive counterexample experiments independently with 0.1.5 and 0.1.6.
-- Compare elapsed time, handwritten Lean code, human interventions, and mechanically accepted incorrectness certificates.
-- Test unfamiliar correct implementations, including Kernighan's popcount algorithm.
-- Eventually develop a systematic suite of correct implementations and deliberately incorrect variants, including held-out examples.
-
-Record the completed 0.1.4 experiments and distinguish their partial successes from fully checked incorrectness certificates.
-
-Commit and push only the TODO file, then stop.
