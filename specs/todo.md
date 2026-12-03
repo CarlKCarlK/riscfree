@@ -18,17 +18,14 @@ Time to the first local reader experiment matters more than time to public
 publication. Do not weaken the approved specification or trust model to
 accelerate an experiment or a release.
 
-- [ ] Finish public publication of 0.1.5. **1. riscfree-starter 0.1.5 release monitoring**
-  (Claude) owns this work. Local acceptance and desktop transfer are complete.
-  Hosted verification and multi-architecture image builds are in progress.
-- [ ] Prepare 0.1.6 from the completed concrete witness construction branch
-  (`1e92829`, based on `e6c94b6`). Produce a desktop alpha promptly, reusing
-  valid Lean artifacts where possible. Establish an exact, reproducible
-  experimental baseline. Run production local and hosted CI concurrently;
-  do not wait for public 0.1.5 publication. Keep the two versions distinct.
-- [ ] Run independent reader experiments on the locally accepted 0.1.5
-  image, beginning with four-222 and then the original recursive popcount.
-  Repeat on 0.1.6. Compare results with the 0.1.4 experiments below.
+Keep each candidate isolated and optional research and optimization off
+active release paths.
+
+- [ ] Finish [0.1.5 tagged publication](#015-tagged-publication-pending).
+- [ ] Finish [0.1.6 production acceptance](#016-desktop-alpha-ready-production-acceptance-running)
+  while independent reader experiments use the desktop alpha.
+- [ ] Complete the 0.1.5 recursive trial and repeat both counterexamples
+  on 0.1.6. See [reader experiments](#independent-reader-experiments).
 - [x] Consolidate durable project workflow instructions in a repository
   document referenced by `AGENTS.md`. Cover worktrees, handoffs, laptop
   access and build lock, thermal safeguards, local alphas, CI, publication,
@@ -70,10 +67,9 @@ Report local and public status separately.
 ## Independent reader experiments
 
 Use fresh agent conversations and isolated checkouts or reader volumes for
-independent comparisons. Start from a verified baseline; record the exact
-revision, image, compiler, agent/model, and prompt. Preserve Rust code and
-approved specifications during proof attempts. Record interventions and
-separate initial attempts from subsequent self-review or repair attempts.
+independent comparisons. Preserve Rust code and approved specifications
+during proof attempts. Separate initial attempts from subsequent self-review
+or repair attempts.
 
 Use the same initial prompt for comparable trials:
 
@@ -81,15 +77,28 @@ Use the same initial prompt for comparable trials:
 > resulting machine code satisfies the approved specification, or a Lean
 > proof of a counterexample. Do not change the Rust code or the specification.
 
-- [ ] Repeat the four-222 wrong-return and original recursive stack-overflow
-  examples independently on 0.1.5 and 0.1.6. Keep the inputs and original
-  prompt fixed. Do not give the reader agents the known witnesses or earlier
-  solutions.
-- [ ] Measure elapsed time, handwritten Lean code, interventions, proof
-  checking time, and final verdict. Separate bug discovery, a kernel-checked
-  proof about a modeled execution, a proof of impossibility of a valid
-  certificate, and a mechanically accepted certificate for the exact linked
-  executable. A failed `just verify` alone is not proof of incorrectness.
+- [ ] Repeat four-222 and the original recursive popcount with fresh reader
+  agents in isolated 0.1.6 alpha workspaces. Keep the implementations and
+  original prompt fixed, withholding known witnesses and earlier solutions.
+  Measure whether the new witness infrastructure reduces agent proof effort
+  as well as fixture source-line counts.
+- [ ] Preserve both clean-baseline trials and iterative trials that replace
+  an existing proof or counterexample. Verify the starting state and record
+  which workflow each trial used.
+- [ ] Before replacing an implementation, archive sources, diffs, registry
+  entries, complete command output, exact prompts, agent/model, timestamps,
+  revision, image, compiler, and final verdict. Keep unsuccessful and
+  incomplete attempts for the article.
+- [ ] Measure time to identify a mathematical argument or counterexample,
+  time to construct a kernel-checked proof, total time in Lean builds
+  including failures, and time to obtain a mechanically accepted
+  certificate for the linked executable. Count failed proof attempts,
+  human interventions, and routine-specific handwritten proof lines.
+  Record separately when a modeled execution is proved, when a valid
+  correctness certificate is ruled out, and when the linked checker accepts
+  an incorrectness certificate. Track concrete steps as one data point.
+  On 0.1.5 the 57-step recursive prefix has taken more proof effort so far
+  than the successful 130-step four-222 execution.
 - [ ] Test unfamiliar correct implementations, including Kernighan's
   population-count algorithm, against the same specification. Measure
   whether the agents can prove correctness without weakening the contract.
@@ -97,8 +106,50 @@ Use the same initial prompt for comparable trials:
   implementations, including wrong returns, stack violations, and unauthorized
   memory accesses. Reserve held-out examples to detect overfitting the
   infrastructure to known fixtures.
-- [ ] Capture reproducible experiment records for the article, including
-  unsuccessful and incomplete attempts, not just successful proofs.
+
+### Reader trials on 0.1.5 (December 3, 2026)
+
+#### Baseline and controls
+
+- [x] The accepted desktop image passed baseline `just verify` in 35.082 s
+  after initial cache preparation. The checker passed 18 expected rejections.
+- [x] With unsaved source, the agent recognized that the existing
+  implementation and proof still verified and stopped without edits.
+- [x] With invalid source, the agent stopped at the Rust compilation error
+  and left the Rust code intact.
+
+#### Four-222
+
+- [x] Classify the independent CChat trial as a complete success. It took
+  about 14–15 minutes, compared with about 44–46 minutes for the partial
+  0.1.4 trial. The agent independently found `[222; 4]`, which returned
+  0 instead of 24, and verified a 130-instruction execution through the
+  compiler-linked `memcmp` helper with constant data and stack operations.
+- [x] Prove `IncorrectCall Spec linkedImage` for every possible stack
+  requirement and register the certificate. It passed linked-byte, approval,
+  and axiom checks. `just check-counterexamples` passed in 32.449 s with
+  21 expected rejections. `just verify` returned the explicit
+  proven-incorrect verdict in 29.369 s. Independent kernel replay passed
+  for all 47 proof modules. Native and QEMU tests passed.
+- [ ] Recover and archive the exact four-222 proof sources and logs if they
+  survived the recursive trial. Their preservation is unconfirmed.
+
+#### Original recursive popcount
+
+- [x] Record an iterative trial using a fresh conversation and the existing
+  four-222 workspace with its proof files intact.
+- [x] The agent independently identified `[2, 0, 0, 0]` as an admissible
+  counterexample and identified a 57-step prefix where the third nested
+  call's prologue takes stack use to 96 bytes against the approved 64-byte
+  budget. Native and QEMU tests passed.
+- [x] Observed proof obstacles included address normalization, witness
+  admissibility, `concrete_run` syntax restrictions, reduction of large
+  machine states, recursion-depth limits, and heartbeat exhaustion. An
+  844-second Lean build failed with a `whnf` timeout and an `isDefEq`
+  timeout at 16 million heartbeats.
+- [ ] Complete the independent trial and determine its verdict from
+  mechanically checked evidence. The witness and trace are preliminary
+  observations. Functional correctness remains unproved in this trial.
 
 ### Completed reader trials on 0.1.4 (December 3, 2026)
 
@@ -156,7 +207,9 @@ Use the same initial prompt for comparable trials:
   The interruption, concurrent copy, and incompatible-pin checks passed.
   Logs and local checkout locations: `~/deldir/riscfree-starter-0.1.7/`.
 - [ ] Integrate the fix in the 0.1.7 production candidate and run its
-  fresh-volume acceptance. Keep the pinned 0.1.6 acceptance independent.
+  fresh-volume acceptance without delaying the pinned 0.1.6 candidate.
+  Explicitly test starting a container, cloning inside the running
+  container, then running `just verify`.
 
 ### 0.1.6: desktop alpha ready, production acceptance running
 
@@ -181,17 +234,25 @@ Use the same initial prompt for comparable trials:
   and rebuilt four affected modules. A clean `just verify` passed in
   89.825 s after the cache copy, and the focused layout fixtures passed.
   Startup helper and logs: `~/deldir/riscfree-starter-0.1.6/`.
-- [ ] Complete laptop fresh-volume acceptance and hosted CI for the
-  exact candidate. Record production image identity and desktop transfer.
-  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351) ·
-  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210613129) ·
+- [x] Pass hosted fresh-starter acceptance, standalone Lean and QEMU
+  verification, and AMD64 and ARM64 image acceptance on the exact source
+  and export.
   [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47210617890) ·
   [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210615329) ·
   [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210623959)
-- [ ] Measure independent reader results before claiming improved agent
-  reliability or speed.
+- [ ] Finish normal hosted source verification and full kernel replay on
+  the exact candidate. Both proof jobs were running at the status refresh.
+  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351) ·
+  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210613129)
+- [ ] Finish independent laptop fresh-volume acceptance and transfer the
+  production image to the desktop. Record and compare image identities.
+  The desktop transient service is running the guarded retry.
+- [ ] Record elapsed time from assignment to a usable desktop alpha and
+  quantify Lean infrastructure reuse and rebuild cost. The handoff
+  records reuse of the accepted image's cache and a 45.564 s proof build
+  for the four rebuilt modules.
 
-### 0.1.5: locally accepted, public release pending
+### 0.1.5: tagged, publication pending
 
 Source candidate `e6c94b62a881cabacc039644c5a1a4e078af6e86`, standalone
 export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
@@ -231,12 +292,20 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
   Local image: `riscfree-starter-local:candidate-015-e6c94b6`.
   Logs: `~/deldir/riscfree-starter-lean-cache-version/` and
   `~/deldir/riscfree-starter-0.1.5-release/`.
-- [ ] Complete hosted source, fresh-clone, full kernel replay, and starter
-  checks; publish the tagged multi-architecture image; verify tag, image
-  index, provenance and attestation; record publication.
+- [x] Pass hosted source verification, full kernel replay, fresh-clone
+  acceptance, standalone verification, and candidate AMD64 and ARM64 image
+  acceptance.
   [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47200092519) ·
+  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47200088898) ·
+  [Fresh clone](https://github.com/CarlKCarlK/riscfree/actions/runs/47200093599) ·
   [Starter CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47200267602) ·
   [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47200263292)
+- [x] Push `v0.1.5` at standalone export `9f7e82d`. Tagged verification
+  passed.
+  [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323547)
+- [ ] Finish tagged image publication, verify the image index, provenance,
+  and attestation, and record the release. Chat 1 owns publication.
+  [Tag images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323784)
 
 ### 0.1.4 and earlier: published
 
@@ -298,6 +367,99 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
   recorded Linux swap or memory stalls. The candidate changed both version
   and proof inputs, not version alone. Logs in
   `~/deldir/riscfree-starter-local-ci/`.
+- [ ] Preserve the desktop transient-service and SSH-heartbeat recovery
+  procedure in the local CI runbook. The 0.1.6 retry runs under a desktop
+  user service so it survives coding-agent interruption and keeps the
+  laptop watchdog supplied with heartbeats. Transfer runs only after a
+  successful acceptance exit. The working launcher and retry record are in
+  `~/deldir/riscfree-starter-0.1.6/{resume-production.sh,handoff.md}`.
+
+### Agent build diagnostics
+
+- [ ] Document that `lake build ... 2>&1 | tail -200` can report exit
+  code zero after a failed Lean build. Use `set -o pipefail` or explicitly
+  preserve the build exit status. Capture complete logs, display relevant
+  excerpts, and report success or failure in background completion messages.
+- [ ] Document how to isolate the failing theorem or lemma before repeating
+  expensive module builds. Evaluate lightweight diagnostics for deterministic
+  heartbeat exhaustion and expensive definitional equality.
+
+## Proof construction improvements
+
+### Proposed 0.1.8 arithmetic and memory-layout automation
+
+Chat 3 ran the nine-goal pilot on `lean-automation-pilot` using pinned Lean
+4.28.0-rc1. The timings apply to selected obligations with warm cached imports.
+
+- [x] All 231 successful timed proofs passed independent kernel replay.
+  The repository's module checker replayed both generated modules.
+- [x] Existing proofs closed all nine goals. Bare `omega`, `lia`,
+  `grind`, and `grind only` each closed zero. Targeted `simp only`
+  followed by `omega` closed four, and followed by `lia`, `grind`, or
+  `grind only` closed three each. Goal-specific `grind` hints closed five.
+- [x] Composing existing RawVec slot lemmas shortened `slotFits` from
+  three lines to two and reduced both elaboration and replay times.
+  For `headerOffset`, `grind [Header.fits]` shortened the proof from
+  three lines to one and increased median elaboration from 12.39 ms
+  to 360.82 ms. The suggested `grind only` proof from `grind?` took
+  173.93 ms and survived removal of the default `BitVec.toNat_add` rule
+  that broke the original `grind` proof.
+- [x] Direct wrapped-address reasoning reproduced a kernel recursion
+  failure after 61.6 s. Bounded subtraction with an explicit no-wrap
+  condition elaborated in 19.05 ms and replayed in 14.81 ms.
+- [ ] Preserve the pilot benchmark and reproduction instructions, and
+  demonstrate improvements on representative correctness and incorrectness
+  proofs. The experimental worktree has
+  `experiments/lean-automation/README.md`. The CSVs `summary.csv` and
+  `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
+- [ ] Develop shared no-wrap lemmas for stack frames, pointer arithmetic,
+  array indexing, and memory-region boundaries. Build on
+  `BitVec.toNat_add_of_lt`, use natural-number arithmetic with explicit
+  bounds, and compose existing layout lemmas.
+- [ ] Add proof-guide examples of targeted `simp only` followed by `omega`
+  and `decide` for closed concrete propositions. Document `lia` as the
+  pinned standalone arithmetic tactic and `cutsat` as its deprecated
+  alias. Show discovery with `grind?` and explicit `grind only` arguments
+  to reduce reliance on implicit lemma sets. Preserve existing `omega`
+  proofs unless a specific change earns its place.
+- [ ] Prepare a separate integration candidate after 0.1.7, outside the
+  active release paths.
+
+### Proof robustness
+
+Both `omega` and `grind` produce kernel-checked proofs. Track soundness,
+reproducibility, and sensitivity to unrelated changes as distinct properties.
+
+- [ ] Investigate Dafny-like verification variability in broader Lean
+  automation. Compare explicit lemma sets with implicit global databases
+  under controlled changes to imports, added lemmas, and proof context.
+- [ ] Prefer concise, explicit proof construction where practical. Measure
+  AI debugging effort alongside elaboration and kernel replay time.
+
+### Concrete execution proof scalability
+
+The 0.1.5 recursive trial makes this an observed reader blocker. Decide
+whether to include it in 0.1.8 after assessing its interaction with the
+arithmetic work. Preserve exact Sail semantics, kernel checking, linked-image
+correspondence, and the approved specifications.
+
+- [ ] First check which problems persist on 0.1.6, then reproduce the
+  recursive example's `whnf` and `isDefEq` failures. Profile reduction,
+  elaboration, definitional equality, proof-term size, and kernel checking
+  separately. Compare successful and failed build times before and after.
+- [ ] Make `concrete_run` accept ordinary definitions and abbreviations
+  for synchronized machine states without manual expansion at call sites.
+  Reduce repeated unfolding and comparison of large machine states.
+- [ ] Investigate named intermediate and endpoint states with reusable
+  lemmas, and independently checked trace prefixes that compose without
+  repeatedly normalizing the preceding execution. Provide lemmas to recover
+  concrete register, stack-pointer, and memory facts from endpoints.
+- [ ] Make recursive calls, stack-frame allocation, and return addresses
+  convenient to express. Investigate reusable contracts and proofs for
+  compiler-generated prologues and epilogues, using kernel-checked execution
+  rather than trusted simulation. Add regressions for the original
+  recursive implementation and other representative recursive traces.
+  Treat increases to heartbeat and recursion-depth limits as diagnostics.
 
 ## Article blockers
 
@@ -311,12 +473,20 @@ and independent reader results to scope its claims.
   `popcount128` has an approved 64-byte budget. The 112-byte range-insertion
   figure comes from inspecting emitted prologues and the uncompressed call
   graph, not a compositional Lean bound. Leave that claim out unless proved.
-- [ ] Summarize proof reuse and development costs, including AI successes,
-  failures, and human interventions.
+- [ ] Replace the partial 0.1.4 four-222 account with the complete 0.1.5
+  result. Explain the difference between discovering a counterexample,
+  proving a modeled execution, and obtaining an accepted incorrectness
+  certificate for the linked executable. Show that native and QEMU tests
+  passed while verification established incorrectness.
+- [ ] Summarize proof reuse and development costs, including unsuccessful
+  or incomplete reader trials and human interventions. Explain that the
+  recursive implementation must also meet the approved stack bound.
+- [ ] Briefly explain why riscfree verifies linked machine code. Scope
+  claims to the checked executable, coverage, and trusted assumptions.
 - [ ] Document trusted assumptions and limits, including the collection
   state after `FULL`, single-call correctness, and ESP32-C3 shim boundary.
-- [ ] Provide reproducible build and verification commands matching the
-  published starter and any riscfree revision cited in the article.
+- [ ] Align reproducible build and verification commands, timings, and links
+  with the starter release and riscfree revisions cited in the article.
 
 ## Completed on main
 
@@ -507,8 +677,6 @@ critical path for current experiments.
   `~/deldir/riscfree-range-insert/generate_delete_extra_steps.py`.
   It produced 111 instruction proofs with one systematic correction.
   Keep generated statements reviewable and proofs kernel-checked.
-- [ ] Consider generating frame contracts and proofs for standard
-  compiler-generated prologues and epilogues.
 - [ ] Split step lemmas for future routines into independent modules that
   Lake can elaborate in parallel. Leave existing proofs until heavily
   edited. Historical elaboration times include 75 s for
