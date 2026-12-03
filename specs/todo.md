@@ -21,11 +21,25 @@ accelerate an experiment or a release.
 Keep each candidate isolated and optional research and optimization off
 active release paths.
 
+- [ ] **Highest new research priority:** deliver a local experimental alpha
+  on which an independent AI can complete the recursive counterexample in
+  a reasonable time. See
+  [faster recursive proof construction](#faster-recursive-proof-construction).
+  Chat 3's proposed reprioritization toward this work is unconfirmed; do not
+  assume the assignment was received.
 - [ ] Finish [0.1.5 tagged publication](#015-tagged-publication-pending).
+  Chat 1 owns publication.
 - [ ] Finish [0.1.6 production acceptance](#016-desktop-alpha-ready-production-acceptance-running)
   while independent reader experiments use the desktop alpha.
-- [ ] Complete the 0.1.5 recursive trial and repeat both counterexamples
-  on 0.1.6. See [reader experiments](#independent-reader-experiments).
+- [ ] Confirm [0.1.7](#017-reader-cache-recovery) production integration
+  and acceptance. Neither is confirmed.
+- [x] Complete both 0.1.5 counterexample trials. Four-222 and recursive
+  popcount are both complete successes, unlike the partial 0.1.4 results.
+  See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
+- [ ] Repeat four-222 and recursive popcount independently on the 0.1.6
+  desktop alpha. See [reader experiments](#independent-reader-experiments).
+- [ ] CChat: archive the successful recursive proof and, separately,
+  recover the earlier four-222 proof. Neither is confirmed complete.
 - [x] Consolidate durable project workflow instructions in a repository
   document referenced by `AGENTS.md`. Cover worktrees, handoffs, laptop
   access and build lock, thermal safeguards, local alphas, CI, publication,
@@ -35,6 +49,9 @@ active release paths.
   [local starter CI runbook](../docs/starter-local-ci.md).
 - [ ] Review the reader results before choosing further proof infrastructure
   work. Prioritize observed blockers over speculative improvements.
+
+Release numbering beyond 0.1.7 is provisional. Concrete execution
+improvements may take precedence over a general arithmetic release.
 
 ## Release and development workflow
 
@@ -97,8 +114,13 @@ Use the same initial prompt for comparable trials:
   Record separately when a modeled execution is proved, when a valid
   correctness certificate is ruled out, and when the linked checker accepts
   an incorrectness certificate. Track concrete steps as one data point.
-  On 0.1.5 the 57-step recursive prefix has taken more proof effort so far
-  than the successful 130-step four-222 execution.
+  On 0.1.5 the 57-step recursive prefix took about 48 minutes in an
+  iterative trial, compared with about 14–15 minutes for the 130-step
+  four-222 execution, so step count does not predict proof effort.
+- [ ] Distinguish finding a counterexample, proving it in Lean, and
+  mechanically checking it against the linked executable. Record handwritten
+  proof size, failed and successful Lean build times, and
+  certificate-acceptance time for each.
 - [ ] Test unfamiliar correct implementations, including Kernighan's
   population-count algorithm, against the same specification. Measure
   whether the agents can prove correctness without weakening the contract.
@@ -107,7 +129,14 @@ Use the same initial prompt for comparable trials:
   memory accesses. Reserve held-out examples to detect overfitting the
   infrastructure to known fixtures.
 
-### Reader trials on 0.1.5 (December 3, 2026)
+### Completed reader trials on 0.1.5 (December 3, 2026)
+
+Both counterexample trials are complete successes: each produced a
+registered `IncorrectCall Spec linkedImage` certificate accepted by the
+linked checker. This contrasts with the partial 0.1.4 results. Four-222
+is a functional failure (wrong return value). Recursive popcount violates
+the approved stack budget; its functional correctness was not formally
+proved. Each violates the full approved machine-level contract.
 
 #### Baseline and controls
 
@@ -131,25 +160,39 @@ Use the same initial prompt for comparable trials:
   21 expected rejections. `just verify` returned the explicit
   proven-incorrect verdict in 29.369 s. Independent kernel replay passed
   for all 47 proof modules. Native and QEMU tests passed.
-- [ ] Recover and archive the exact four-222 proof sources and logs if they
-  survived the recursive trial. Their preservation is unconfirmed.
+- [ ] CChat: recover and archive the exact four-222 proof sources and logs
+  if they survived the recursive trial. Their preservation is unconfirmed.
+  This is separate from archiving the recursive proof.
 
 #### Original recursive popcount
 
-- [x] Record an iterative trial using a fresh conversation and the existing
-  four-222 workspace with its proof files intact.
-- [x] The agent independently identified `[2, 0, 0, 0]` as an admissible
-  counterexample and identified a 57-step prefix where the third nested
-  call's prologue takes stack use to 96 bytes against the approved 64-byte
-  budget. Native and QEMU tests passed.
-- [x] Observed proof obstacles included address normalization, witness
-  admissibility, `concrete_run` syntax restrictions, reduction of large
-  machine states, recursion-depth limits, and heartbeat exhaustion. An
-  844-second Lean build failed with a `whnf` timeout and an `isDefEq`
-  timeout at 16 million heartbeats.
-- [ ] Complete the independent trial and determine its verdict from
-  mechanically checked evidence. The witness and trace are preliminary
-  observations. Functional correctness remains unproved in this trial.
+- [x] Classify the trial as a complete success. CChat ran it on December 3,
+  2026, from 2:33 PM to 3:21 PM PST (48 minutes). It used a fresh agent
+  conversation but the existing four-222 workspace with its proof files
+  intact. This was intentionally an iterative-development experiment, not
+  a clean-baseline experiment.
+- [x] The agent independently identified input `[2, 0, 0, 0]`, which forces
+  three nested calls. A 57-step Sail execution prefix establishes 96 bytes
+  of stack use against the approved 64-byte budget. Recursion is bounded
+  (at most 129 simultaneous calls); the violation is of the approved stack
+  budget, not unbounded recursion.
+- [x] Prove and register a complete `IncorrectCall Spec linkedImage`
+  certificate using `Prefix.rejectVerifiedStack`.
+  `just check-counterexamples` and independent kernel replay of all
+  47 modules passed. `just prove` and `just verify` correctly reported
+  proven incorrectness. Native and QEMU tests passed.
+- [x] CChat reported no changes to the Rust implementation, approved
+  specification, approval file, infrastructure, or toolchain.
+- [x] Observed proof obstacles included witness admissibility, address
+  arithmetic and no-wrap normalization, `concrete_run` syntax restrictions,
+  expensive reduction of concrete machine states, recursion-depth limits,
+  and heartbeat exhaustion. An 844-second Lean build failed with a `whnf`
+  timeout and an `isDefEq` timeout at 16 million heartbeats. See
+  [faster recursive proof construction](#faster-recursive-proof-construction).
+- [ ] CChat: archive the successful recursive proof, registry entry, source
+  diff, prompt, logs, agent/model details, timestamps, and verdict, plus any
+  failed predecessors. Archiving is unconfirmed. Do not claim the
+  implementation's functional correctness was formally proved.
 
 ### Completed reader trials on 0.1.4 (December 3, 2026)
 
@@ -175,26 +218,6 @@ Use the same initial prompt for comparable trials:
 
 ## Starter release status and completed development
 
-### After 0.1.7: reusable address and layout proofs
-
-- [x] Run the proof automation pilot on Lean 4.28.0-rc1 with nine extracted
-  correctness and counterexample obligations. Targeted `simp only` followed
-  by `omega` closed four. The same preprocessing followed by `lia` or
-  `grind` closed three each. Hinted `grind` closed five, and 231 timed
-  declarations passed independent kernel replay. The explicit
-  `grind only` header-offset proof survived removal of its default
-  `BitVec.toNat_add` registration. The wrapped frame reproduced the
-  kernel recursion failure. The benchmark, inputs, and rerun instructions
-  are in `experiments/lean-automation/` on `post-017-proof-layout`.
-- [ ] After 0.1.7, integrate the separate `post-017-proof-layout` candidate.
-  It shares no-wrap frame and array bounds, composes layout facts directly
-  in RawVec and the counterexample contracts, and adds checked examples to
-  the starter proof guide. Keep the cache recovery release scope intact.
-  Re-export from the eventual integration revision and run the standard
-  starter gates with the existing approved statement and trust checks.
-  Try the guide and lemmas in fresh reader experiments before claiming any
-  reduction in proof-construction effort.
-
 ### 0.1.7: reader cache recovery
 
 - [x] Implement a candidate fix for the clone-after-start workflow reported
@@ -209,7 +232,9 @@ Use the same initial prompt for comparable trials:
 - [ ] Integrate the fix in the 0.1.7 production candidate and run its
   fresh-volume acceptance without delaying the pinned 0.1.6 candidate.
   Explicitly test starting a container, cloning inside the running
-  container, then running `just verify`.
+  container, then running `just verify`. As of the 15:26 PST status check
+  on December 3, neither production integration nor acceptance was
+  confirmed; the changed acceptance script awaits a 0.1.7 image run.
 
 ### 0.1.6: desktop alpha ready, production acceptance running
 
@@ -241,16 +266,22 @@ Use the same initial prompt for comparable trials:
   [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210615329) ·
   [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210623959)
 - [ ] Finish normal hosted source verification and full kernel replay on
-  the exact candidate. Both proof jobs were running at the status refresh.
+  the exact candidate. Their host and QEMU test jobs passed. Both Lean
+  proof jobs were still running at the 15:26 PST check, about 1 h 38 min
+  after they started.
   [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351) ·
   [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210613129)
 - [ ] Finish independent laptop fresh-volume acceptance and transfer the
   production image to the desktop. Record and compare image identities.
-  The desktop transient service is running the guarded retry.
+  In the guarded retry (run `30c05460`), `build-image` passed in
+  4,173.80 s and `image-acceptance` was running at 15:26 PST. The
+  transfer was waiting for a successful acceptance exit.
 - [ ] Record elapsed time from assignment to a usable desktop alpha and
-  quantify Lean infrastructure reuse and rebuild cost. The handoff
-  records reuse of the accepted image's cache and a 45.564 s proof build
-  for the four rebuilt modules.
+  quantify Lean infrastructure reuse and rebuild cost. The assignment start
+  time is not recorded. The candidate source was committed at 13:47:22 PST
+  and the alpha's clean `just verify` log completed at 13:50:12 PST, about
+  three minutes later. The handoff records reuse of the accepted image's
+  cache and a 45.564 s proof build for the four rebuilt modules.
 
 ### 0.1.5: tagged, publication pending
 
@@ -305,6 +336,9 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
   [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323547)
 - [ ] Finish tagged image publication, verify the image index, provenance,
   and attestation, and record the release. Chat 1 owns publication.
+  At the 15:26 PST check, the tag image run was in progress: its toolchain
+  and ARM64 jobs passed, while the AMD64 job had not finished. The public
+  image index, provenance, and attestation are not yet verified.
   [Tag images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323784)
 
 ### 0.1.4 and earlier: published
@@ -373,6 +407,10 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
   laptop watchdog supplied with heartbeats. Transfer runs only after a
   successful acceptance exit. The working launcher and retry record are in
   `~/deldir/riscfree-starter-0.1.6/{resume-production.sh,handoff.md}`.
+  The first 0.1.6 run (`85d7c82a`) ended at the laptop heartbeat watchdog
+  after the desktop launcher stopped; keep its logs for diagnosis. Record
+  in the runbook that the build lock must be free before a retry and that
+  hosted results continue through the separate monitor service.
 
 ### Agent build diagnostics
 
@@ -382,14 +420,73 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
   excerpts, and report success or failure in background completion messages.
 - [ ] Document how to isolate the failing theorem or lemma before repeating
   expensive module builds. Evaluate lightweight diagnostics for deterministic
-  heartbeat exhaustion and expensive definitional equality.
+  heartbeat exhaustion and expensive definitional equality. Investigate
+  profiling recipes for expensive elaboration and definitional equality,
+  such as the 844-second recursive build failure, and preserve complete
+  logs.
 
 ## Proof construction improvements
 
-### Proposed 0.1.8 arithmetic and memory-layout automation
+### Faster recursive proof construction
 
-Chat 3 ran the nine-goal pilot on `lean-automation-pilot` using pinned Lean
-4.28.0-rc1. The timings apply to selected obligations with warm cached imports.
+**Highest new priority.** The next research milestone is a local
+experimental alpha on which an independent AI can complete the recursive
+counterexample in a reasonable time. Proposed targets are roughly ten
+minutes for the entire independent experiment and under one minute for
+individual Lean proof builds. These are goals, not measured capabilities.
+Chat 3's proposed reprioritization toward this work is unconfirmed.
+
+The successful 0.1.5 recursive trial (48 minutes, iterative) exposed
+witness-admissibility friction, address arithmetic and no-wrap
+normalization problems, syntactic restrictions in `concrete_run`, expensive
+reduction of concrete machine states, recursion-depth and heartbeat
+exhaustion, and an 844-second failed build with `whnf` and `isDefEq`
+timeouts (the latter at 16 million heartbeats). Preserve exact Sail
+semantics, kernel checking, linked-image correspondence, and the approved
+specifications.
+
+- [ ] Analyze the actual successful recursive proof and its failed
+  predecessors once CChat archives them.
+- [ ] Run an independent recursive experiment on the existing 0.1.6 desktop
+  alpha, and repeat four-222 independently on 0.1.6. Determine which
+  problems the 0.1.6 witness infrastructure already solves.
+- [ ] Reproduce the recursive example's `whnf` and `isDefEq` failures.
+  Profile reduction, elaboration, definitional equality, proof-term size,
+  and kernel checking separately. Compare successful and failed build times
+  before and after each change.
+- [ ] Improve normalization and definitional-equality handling in
+  `concrete_run`. Make it accept ordinary definitions and abbreviations for
+  synchronized machine states without manual expansion at call sites. Avoid
+  repeatedly reducing large machine-state expressions.
+- [ ] Investigate named intermediate and endpoint states, compositional
+  execution prefixes that do not renormalize the preceding execution, and
+  reusable endpoint lemmas for registers, stack pointer, and memory.
+- [ ] Make recursive calls, stack-frame allocation, and return addresses
+  convenient to express. Investigate reusable prologue and epilogue
+  reasoning using kernel-checked execution rather than trusted simulation.
+- [ ] Apply the [arithmetic pilot](#arithmetic-and-memory-layout-automation)
+  findings where directly helpful, especially no-wrap address normalization.
+- [ ] Add representative regression tests, including the original recursive
+  implementation and other recursive traces.
+- [ ] Avoid simply raising heartbeat and recursion-depth limits; treat such
+  increases only as diagnostics.
+- [ ] Produce a targeted desktop experimental alpha by incrementally
+  patching 0.1.6 and reusing compatible artifacts. Keep worked solutions
+  out of independent reader environments. Do not wait for production builds
+  or public publication before making the experimental alpha available.
+
+### Arithmetic and memory-layout automation
+
+Release number provisional (previously proposed as 0.1.8). Chat 3 ran the
+nine-goal pilot on `lean-automation-pilot` using pinned Lean 4.28.0-rc1.
+The timings apply to selected obligations with warm cached imports, not
+project-wide performance. The report, benchmark, inputs, and rerun
+instructions are `experiments/lean-automation/README.md` and its sibling
+files, committed in `c3bfcbc` on the local, not yet pushed,
+`post-017-proof-layout` branch (worktree
+`../worktrees/riscfree-post-017-proof-layout`), and also untracked in the
+`lean-automation-pilot` worktree. The raw logs and the CSVs `summary.csv`
+and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
 
 - [x] All 231 successful timed proofs passed independent kernel replay.
   The repository's module checker replayed both generated modules.
@@ -407,59 +504,45 @@ Chat 3 ran the nine-goal pilot on `lean-automation-pilot` using pinned Lean
 - [x] Direct wrapped-address reasoning reproduced a kernel recursion
   failure after 61.6 s. Bounded subtraction with an explicit no-wrap
   condition elaborated in 19.05 ms and replayed in 14.81 ms.
-- [ ] Preserve the pilot benchmark and reproduction instructions, and
-  demonstrate improvements on representative correctness and incorrectness
-  proofs. The experimental worktree has
-  `experiments/lean-automation/README.md`. The CSVs `summary.csv` and
-  `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
-- [ ] Develop shared no-wrap lemmas for stack frames, pointer arithmetic,
-  array indexing, and memory-region boundaries. Build on
-  `BitVec.toNat_add_of_lt`, use natural-number arithmetic with explicit
-  bounds, and compose existing layout lemmas.
+- [ ] Preserve the pilot benchmark and reproduction instructions durably
+  (push or otherwise preserve `post-017-proof-layout`, with the owner's
+  permission), and demonstrate improvements on representative correctness
+  and incorrectness proofs.
+- [ ] Develop reusable no-wrap address and compositional memory-layout
+  lemmas for stack frames, pointer arithmetic, array indexing, and
+  memory-region boundaries. Build on `BitVec.toNat_add_of_lt`, use
+  natural-number arithmetic with explicit bounds, and compose existing
+  layout lemmas.
 - [ ] Add proof-guide examples of targeted `simp only` followed by `omega`
   and `decide` for closed concrete propositions. Document `lia` as the
   pinned standalone arithmetic tactic and `cutsat` as its deprecated
-  alias. Show discovery with `grind?` and explicit `grind only` arguments
-  to reduce reliance on implicit lemma sets. Preserve existing `omega`
-  proofs unless a specific change earns its place.
-- [ ] Prepare a separate integration candidate after 0.1.7, outside the
-  active release paths.
+  alias. Use discovery with `grind?` and explicit `grind only` proofs where
+  helpful, to reduce reliance on implicit lemma sets. Do not replace
+  existing arithmetic proofs wholesale with `grind`; preserve existing
+  `omega` proofs unless a specific change earns its place.
+- [ ] Validate and integrate the separate `post-017-proof-layout` candidate
+  (`c3bfcbc`) after 0.1.7, outside the active release paths. It shares
+  no-wrap frame and array bounds (`Riscfree/RV32/Address.lean`), composes
+  layout facts in RawVec, sorted-map, and counterexample contracts, and
+  adds examples to the starter proof guide. Its validation status is not
+  recorded here. Keep the cache recovery release scope intact. Re-export
+  from the eventual integration revision and run the standard starter
+  gates with the existing approved statement and trust checks. Try the
+  guide and lemmas in fresh reader experiments before claiming any
+  reduction in proof-construction effort.
 
 ### Proof robustness
 
 Both `omega` and `grind` produce kernel-checked proofs. Track soundness,
 reproducibility, and sensitivity to unrelated changes as distinct properties.
 
-- [ ] Investigate Dafny-like verification variability in broader Lean
-  automation. Compare explicit lemma sets with implicit global databases
-  under controlled changes to imports, added lemmas, and proof context.
+- [ ] Investigate proof robustness under harmless changes to imports,
+  lemma sets, and proof context (Dafny-like verification variability).
+  Compare explicit lemma sets with implicit global databases. The pilot's
+  `grind?`-derived `grind only` proof survived removal of a default lemma
+  that broke the original `grind` proof.
 - [ ] Prefer concise, explicit proof construction where practical. Measure
   AI debugging effort alongside elaboration and kernel replay time.
-
-### Concrete execution proof scalability
-
-The 0.1.5 recursive trial makes this an observed reader blocker. Decide
-whether to include it in 0.1.8 after assessing its interaction with the
-arithmetic work. Preserve exact Sail semantics, kernel checking, linked-image
-correspondence, and the approved specifications.
-
-- [ ] First check which problems persist on 0.1.6, then reproduce the
-  recursive example's `whnf` and `isDefEq` failures. Profile reduction,
-  elaboration, definitional equality, proof-term size, and kernel checking
-  separately. Compare successful and failed build times before and after.
-- [ ] Make `concrete_run` accept ordinary definitions and abbreviations
-  for synchronized machine states without manual expansion at call sites.
-  Reduce repeated unfolding and comparison of large machine states.
-- [ ] Investigate named intermediate and endpoint states with reusable
-  lemmas, and independently checked trace prefixes that compose without
-  repeatedly normalizing the preceding execution. Provide lemmas to recover
-  concrete register, stack-pointer, and memory facts from endpoints.
-- [ ] Make recursive calls, stack-frame allocation, and return addresses
-  convenient to express. Investigate reusable contracts and proofs for
-  compiler-generated prologues and epilogues, using kernel-checked execution
-  rather than trusted simulation. Add regressions for the original
-  recursive implementation and other representative recursive traces.
-  Treat increases to heartbeat and recursion-depth limits as diagnostics.
 
 ## Article blockers
 
@@ -473,14 +556,21 @@ and independent reader results to scope its claims.
   `popcount128` has an approved 64-byte budget. The 112-byte range-insertion
   figure comes from inspecting emitted prologues and the uncompressed call
   graph, not a compositional Lean bound. Leave that claim out unless proved.
-- [ ] Replace the partial 0.1.4 four-222 account with the complete 0.1.5
-  result. Explain the difference between discovering a counterexample,
-  proving a modeled execution, and obtaining an accepted incorrectness
-  certificate for the linked executable. Show that native and QEMU tests
-  passed while verification established incorrectness.
+- [ ] Replace the partial 0.1.4 accounts with both completed 0.1.5
+  counterexamples (four-222 and recursive popcount). Explain the difference
+  between discovering a counterexample, proving a modeled execution, and
+  obtaining an accepted incorrectness certificate for the linked
+  executable. Show that native and QEMU tests passed while verification
+  established incorrectness. Note that the recursive trial was iterative,
+  not a clean baseline.
+- [ ] Distinguish functional correctness from satisfying the full approved
+  machine-level contract. Four-222 returns the wrong value; recursive
+  popcount exceeds the approved 64-byte stack budget (with recursion
+  bounded at 129 simultaneous calls), and its functional correctness was
+  not formally proved.
 - [ ] Summarize proof reuse and development costs, including unsuccessful
-  or incomplete reader trials and human interventions. Explain that the
-  recursive implementation must also meet the approved stack bound.
+  or incomplete reader trials and human interventions. Preserve those in
+  the research record.
 - [ ] Briefly explain why riscfree verifies linked machine code. Scope
   claims to the checked executable, coverage, and trusted assumptions.
 - [ ] Document trusted assumptions and limits, including the collection
