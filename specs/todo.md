@@ -72,6 +72,22 @@ Improve reusable proof infrastructure only as needed by the approved work.
   from `PopcountSwar.instructions`: without the C extension, LLVM allocates
   registers differently. Compiling for `riscv32imc` reproduces the verified
   instructions exactly, before compression.
+- [ ] Deferred (owner, 0.1.4 review): automate the concrete counterexample
+  fixture ELF checks in development CI. `scripts/check-concrete-fixtures.sh`
+  ties the four-222, recursive, and original recursive instruction tables to
+  real linked executables, but it needs three ELFs from patched starter
+  exports, so it runs only by hand. Build those exports in the workflow, or
+  commit small fixture ELFs.
+- [ ] Deferred (owner, 0.1.4 review): improve admissibility witness
+  construction and consider shipping a worked counterexample in the starter.
+  The reusable part of `InstructionTests.ConcretePopcountWitness` (about 110
+  lines) stays in riscfree. Decide after watching how CChat independently
+  builds counterexamples with `Concrete` and `ConcreteContract`.
+- [ ] Deferred (owner, 0.1.4 review): address custom-tactic I/O in the proof
+  source audit. `check_proof_sources.py` forbids `#eval`, `run_cmd` and
+  `initialize`, but not `elab` or `macro` definitions, so a proof author could
+  write a tactic that does file or system I/O while a module elaborates. The
+  `concrete_run` tactics do no I/O; this gap predates them.
 
 ## Article preparation
 
