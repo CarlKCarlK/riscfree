@@ -126,12 +126,17 @@ Use the same initial prompt for comparable trials:
 
 ### 0.1.7: reader cache recovery
 
-- [ ] Fix the clone-after-start workflow reported by a 0.1.5 reader. When
-  the repository is cloned inside an already running container, startup
-  misses the checkout and `just verify` can silently launch an hour-long
-  Lean infrastructure build. Seed compatible image artifacts before Lake
-  starts, including for this workflow, and preserve existing reader caches.
-  Keep the pinned 0.1.6 production acceptance independent.
+- [x] Implement a candidate fix for the clone-after-start workflow reported
+  by a 0.1.5 reader. When a reader clones inside an already running
+  container, startup misses the checkout and `just verify` can launch an
+  hour-long Lean infrastructure build. Candidate `fe2e418` seeds
+  compatible image artifacts before Lake while preserving existing reader caches.
+  On the desktop, a late clone of test export `6314f61` in the accepted
+  0.1.5 image seeded automatically and passed `just verify` in 111.650 s.
+  The interruption, concurrent copy, and incompatible-pin checks passed.
+  Logs and local checkout locations: `~/deldir/riscfree-starter-0.1.7/`.
+- [ ] Integrate the fix in the 0.1.7 production candidate and run its
+  fresh-volume acceptance. Keep the pinned 0.1.6 acceptance independent.
 
 ### 0.1.6: desktop alpha ready, production acceptance running
 
