@@ -124,7 +124,7 @@ Use the same initial prompt for comparable trials:
 
 ## Starter release status and completed development
 
-### 0.1.6: implementation complete, integration and acceptance pending
+### 0.1.6: desktop alpha ready, production acceptance running
 
 - [x] Generalize concrete witness construction and automate initial machine
   state and admissibility checks (`1e92829`, branch
@@ -139,11 +139,23 @@ Use the same initial prompt for comparable trials:
   kernel replay of 14 modules, and negative tests passed. Preserve the
   approved specification and trust model. Measured proof times were affected
   by competing jobs; no controlled speedup claim is justified.
-- [ ] Integrate and export a 0.1.6 candidate; deliver a local alpha and run
-  production acceptance and hosted CI. Verify the focused boundary cases
-  for image gaps, constant byte lengths, explicit stack initializers, and
-  access permissions if not already covered. Measure independent reader
-  results before claiming improved agent reliability or speed.
+- [x] Integrate and reproducibly export 0.1.6. Source
+  `4a5f047e658505efdfa104bc612afd142094212a`, standalone export
+  `41ef8207e7d09e7efc79d17b017197901f3d070e`. The desktop alpha
+  `riscfree-starter-local:alpha-016-4a5f047` seeds fresh reader volumes
+  from the accepted 0.1.5 image `9ba58d2803d5`. Lake rehashed the inputs
+  and rebuilt four affected modules. A clean `just verify` passed in
+  89.825 s after the cache copy, and the focused layout fixtures passed.
+  Startup helper and logs: `~/deldir/riscfree-starter-0.1.6/`.
+- [ ] Complete laptop fresh-volume acceptance and hosted CI for the
+  exact candidate. Record production image identity and desktop transfer.
+  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351) ·
+  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210613129) ·
+  [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47210617890) ·
+  [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210615329) ·
+  [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210623959)
+- [ ] Measure independent reader results before claiming improved agent
+  reliability or speed.
 
 ### 0.1.5: locally accepted, public release pending
 
