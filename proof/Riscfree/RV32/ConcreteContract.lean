@@ -33,6 +33,116 @@ theorem Prefix.rejectStack {Arguments Input : Type} {behavior : Behavior Argumen
   obtain ⟨_, _, call, _⟩ := correct args input resume sp start entry
   exact execution.stackViolation outside call.trace call.returnPC
 
+/-- A wrong first return from a caller supplying the reviewed budget rules
+out every candidate implementation stack requirement. -/
+theorem Prefix.rejectVerifiedReturn {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image args input resume sp start count endpoint}
+    (execution : Prefix resume count start endpoint)
+    (entry : Admissible behavior image behavior.stackBudget args input resume sp start)
+    (returned : endpoint.regs.get? Register.PC = some resume)
+    (badPost : ¬ behavior.post args input start endpoint) :
+    IncorrectCall behavior image :=
+  fun _ verified =>
+    execution.rejectReturn (entry.shrink verified.budget) returned badPost verified.correct
+
+/-- A stack violation at the full reviewed budget also violates each smaller
+range a certificate could claim. -/
+theorem Prefix.rejectVerifiedStack {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image args input resume sp start count endpoint}
+    (execution : Prefix resume count start endpoint)
+    (entry : Admissible behavior image behavior.stackBudget args input resume sp start)
+    (outside : ¬ (StackRange.below sp behavior.stackBudget).spWithin endpoint) :
+    IncorrectCall behavior image :=
+  fun _ verified => execution.rejectStack (entry.shrink verified.budget)
+    (fun inside => outside (StackRange.spWithinParent (StackRange.belowSubrange verified.budget) inside))
+    verified.correct
+
+private theorem callPolicyRefines {image : ExecutableImage} {small large : StackRange}
+    {regions : List CallerRegion} (nested : small.subrange large) :
+    (callPolicy image small regions).refines (callPolicy image large regions) := by
+  constructor
+  · rintro address width ⟨supported, caller | constant⟩
+    · exact ⟨supported, Or.inl fun byte low high =>
+        (caller byte low high).imp (StackRange.containsParent nested) id⟩
+    · exact ⟨supported, Or.inr constant⟩
+  · rintro address width ⟨supported, stack | caller⟩
+    · exact ⟨supported, Or.inl (StackRange.containsParent nested stack)⟩
+    · exact ⟨supported, Or.inr caller⟩
+
+/-- A returning trace must execute the instruction at a prefix endpoint
+before the return address. Its fetch and decode agree with the concrete
+witness, so it must justify that same instruction's access. -/
+theorem Prefix.rejectVerifiedAccess {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image args input resume sp start count endpoint word operation}
+    (execution : Prefix resume count start endpoint)
+    (entry : Admissible behavior image behavior.stackBudget args input resume sp start)
+    (before : endpoint.regs.get? Register.PC ≠ some resume)
+    (fetched : fetch () endpoint = .ok (.F_Base word) endpoint)
+    (decoded : ext_decode word endpoint = .ok operation endpoint)
+    (forbidden : ∀ next, ¬ StepAccess
+      (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args))
+      operation endpoint next) :
+    IncorrectCall behavior image := by
+  intro _ verified
+  obtain ⟨_, _, call, _⟩ := (verified.forBudget entry).2
+  obtain ⟨_, rest⟩ := execution.finalAgrees call.trace call.returnPC
+  cases rest with
+  | done => exact before call.returnPC
+  | next image member index pc beforeStop inside mode traceFetch traceDecode retired access rest =>
+    have wordAgrees : image.code[index.val].1 = word := by
+      have same := traceFetch.symm.trans fetched
+      injection same with fetchedAgrees
+      injection fetchedAgrees
+    rw [wordAgrees] at traceDecode
+    have operationAgrees : image.code[index.val].2 = operation := by
+      have same := traceDecode.symm.trans decoded
+      injection same
+    rw [operationAgrees] at access
+    exact forbidden _ (access.weaken (callPolicyRefines (StackRange.belowSubrange verified.budget)))
+
+/-- A load from a forbidden effective address refutes every certificate. -/
+theorem Prefix.rejectVerifiedLoad {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image args input resume sp start count endpoint word imm source destination unsigned width pointer}
+    (execution : Prefix resume count start endpoint)
+    (entry : Admissible behavior image behavior.stackBudget args input resume sp start)
+    (before : endpoint.regs.get? Register.PC ≠ some resume)
+    (fetched : fetch () endpoint = .ok (.F_Base word) endpoint)
+    (decoded : ext_decode word endpoint = .ok (.LOAD (imm, source, destination, unsigned, width)) endpoint)
+    (pointerRead : read_xreg (regidx_to_fin source) endpoint = .ok pointer endpoint)
+    (forbidden : ¬ (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args)).read
+      (pointer + imm.signExtend 32).toNat width) :
+    IncorrectCall behavior image := by
+  apply execution.rejectVerifiedAccess entry before fetched decoded
+  intro next access
+  cases access with
+  | pure known => contradiction
+  | load traceRead allowed _ =>
+    have same := traceRead.symm.trans pointerRead
+    injection same with pointerAgrees
+    exact forbidden (pointerAgrees ▸ allowed)
+
+/-- A store to a forbidden effective address refutes every certificate,
+including when the stored bytes already hold the same values. -/
+theorem Prefix.rejectVerifiedStore {Arguments Input : Type} {behavior : Behavior Arguments Input}
+    {image args input resume sp start count endpoint word imm source destination width pointer}
+    (execution : Prefix resume count start endpoint)
+    (entry : Admissible behavior image behavior.stackBudget args input resume sp start)
+    (before : endpoint.regs.get? Register.PC ≠ some resume)
+    (fetched : fetch () endpoint = .ok (.F_Base word) endpoint)
+    (decoded : ext_decode word endpoint = .ok (.STORE (imm, source, destination, width)) endpoint)
+    (pointerRead : read_xreg (regidx_to_fin destination) endpoint = .ok pointer endpoint)
+    (forbidden : ¬ (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args)).write
+      (pointer + imm.signExtend 32).toNat width) :
+    IncorrectCall behavior image := by
+  apply execution.rejectVerifiedAccess entry before fetched decoded
+  intro next access
+  cases access with
+  | pure known => contradiction
+  | store traceRead allowed _ =>
+    have same := traceRead.symm.trans pointerRead
+    injection same with pointerAgrees
+    exact forbidden (pointerAgrees ▸ allowed)
+
 private theorem trackedMember {index : Fin 32} (nonzero : index ≠ 0) :
     index ∈ tracked Snapshot := by
   fin_cases index

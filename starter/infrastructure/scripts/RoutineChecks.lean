@@ -13,9 +13,9 @@ infrastructure and lists the exported functions that are not yet proved. It
 never reports a routine as verified.
 
 Every exported function must register a checked fixed-address image and a
-kernel theorem of exactly `VerifiedCall` for that image and its reviewed
-behavior. The certificate includes universally quantified correctness, a
-reviewed stack bound, an inhabited abstract domain, and typed coverage.
+kernel theorem of exactly `VerifiedCall` or `IncorrectCall` for that image
+and its reviewed behavior. Correctness includes an inhabited domain and
+typed coverage. Incorrectness rules out every implementation stack bound.
 The checker independently compares code, helper transfers, constant data,
 and load mappings against the ELF and exercises corrupted copies.
 -/
@@ -65,25 +65,39 @@ partial def registryImages (value : Expr) : CoreM (List Name) := do
     return name :: (← registryImages rest)
   | _ => throwError "Routines.registry must be a literal list"
 
-def checkCertificate (routine : FixedRoutine) (image : Name) : CoreM Nat := do
+inductive Certificate where
+  | correct (stack : Nat)
+  | incorrect
+
+def checkCertificate (routine : FixedRoutine) (image : Name) : CoreM Certificate := do
   let env ← getEnv
   let some (.thmInfo certificate) := env.find? routine.theoremName
     | throwError "{routine.theoremName} must be a theorem"
-  let (``RV32.VerifiedCall, #[_, _, statement, checkedImage, stack]) :=
-      certificate.type.consumeMData.getAppFnArgs
-    | throwError "{routine.theoremName} must prove VerifiedCall for the registered specification and image"
+  let (statement, checkedImage, kind) ←
+    match certificate.type.consumeMData.getAppFnArgs with
+    | (``RV32.VerifiedCall, #[_, _, statement, checkedImage, stack]) => do
+      let some stack := stack.consumeMData.nat? <|> stack.consumeMData.rawNatLit?
+        | throwError "{routine.theoremName}: the proven stack bound must be a natural-number literal"
+      pure (statement, checkedImage, Certificate.correct stack)
+    | (``RV32.IncorrectCall, #[arguments, input, statement, checkedImage]) => do
+      -- The approval digest already commits to VerifiedCall. Check the
+      -- refutation against it directly so the new wrapper needs no reapproval.
+      let verified := mkAppN (mkConst ``RV32.VerifiedCall) #[arguments, input, statement, checkedImage, .bvar 0]
+      let expected := mkForall `stackBytes .default (mkConst ``Nat) (mkApp (mkConst ``Not) verified)
+      unless ← Meta.MetaM.run' (Meta.isDefEq certificate.type expected) do
+        throwError "{routine.theoremName} must rule out VerifiedCall at every stack requirement"
+      pure (statement, checkedImage, Certificate.incorrect)
+    | _ => throwError "{routine.theoremName} must prove VerifiedCall or IncorrectCall for the registered specification and image"
   unless statement.consumeMData == mkConst routine.statement &&
       checkedImage.consumeMData == mkConst image do
     throwError "{routine.theoremName} must use exactly the registered specification and image"
-  let some stack := stack.consumeMData.nat? <|> stack.consumeMData.rawNatLit?
-    | throwError "{routine.theoremName}: the proven stack bound must be a natural-number literal"
   let some (.thmInfo decoding) := env.find? routine.decoding
     | throwError "{routine.decoding} must be a theorem"
   let expected := mkApp (mkConst ``RV32.ProgramDecodes)
     (mkApp (mkConst ``RV32.ExecutableImage.program) (mkConst image))
   unless ← Meta.MetaM.run' (Meta.isDefEq decoding.type expected) do
     throwError "{routine.decoding} must decode exactly the registered image"
-  return stack
+  return kind
 
 def requireApproval (routine : FixedRoutine) (computed : String) (approved : List Approval) : CoreM Unit := do
   let some recorded := approved.find? (fun entry => entry.symbol == routine.symbol)
@@ -94,7 +108,7 @@ def requireApproval (routine : FixedRoutine) (computed : String) (approved : Lis
     throwError "{routine.symbol}: the approved statement or digest differs (approved \
       {recorded.statement} {recorded.digest}, now {routine.statement} {computed})."
 
-def checkedRegistry : CoreM (List (FixedRoutine × Name × Nat)) := do
+def checkedRegistry : CoreM (List (FixedRoutine × Certificate)) := do
   let env ← getEnv
   let some (.defnInfo registry) := env.find? ``Routines.registry
     | throwError "Routines.registry must be a definition"
@@ -104,20 +118,25 @@ def checkedRegistry : CoreM (List (FixedRoutine × Name × Nat)) := do
   unless (Routines.registry.map (·.symbol)).Nodup do
     throwError "Routines.registry: duplicate symbols"
   (Routines.registry.zip images).mapM fun (routine, image) => do
-    return (routine, image, ← checkCertificate routine image)
+    return (routine, ← checkCertificate routine image)
 
-def checkStatements : CoreM Unit := do
+def checkStatements : CoreM (List String) := do
   let text ← IO.FS.readFile approvedPath
   let approved ← match parseApproved text with
     | .ok entries => pure entries
     | .error reason => throwError "{reason}"
-  for (routine, _, stack) in ← checkedRegistry do
+  let mut incorrect := []
+  for (routine, kind) in ← checkedRegistry do
     requireApproval routine (← StatementDigest.compute routine.symbol routine.statement) approved
-    IO.println s!"{routine.symbol}: {routine.theoremName}; typed coverage checked, \
-      proven stack requirement {stack} bytes"
+    match kind with
+    | .correct stack =>
+      IO.println s!"{routine.symbol}: {routine.theoremName}; typed coverage checked, \
+        proven stack requirement {stack} bytes"
+    | .incorrect => incorrect := routine.symbol :: incorrect
   for entry in approved do
     unless Routines.registry.any (·.symbol == entry.symbol) do
       throwError "{approvedPath} approves {entry.symbol}, which no registered routine uses"
+  return incorrect.reverse
 
 /-! ## Linked code -/
 
@@ -248,15 +267,16 @@ def checkUncompressed (executable scratch : String) : IO Unit := do
 
 -- Keep diagnostics on Lean's normal output, and send timings separately to
 -- the recipe. A thrown check is timed before the original error propagates.
-def timedStage (scratch stage : String) (check : CoreM Unit) : CoreM Unit := do
+def timedStage {α : Type} (scratch stage : String) (check : CoreM α) : CoreM α := do
   let start ← IO.monoMsNow
   let record (status : String) := do
     let elapsed := (← IO.monoMsNow) - start
     IO.FS.writeFile s!"{scratch}/{stage}.timing" s!"{status} {elapsed}\n"
-  try check catch error =>
+  let result ← try check catch error =>
     record "FAIL"
     throw error
   record "PASS"
+  return result
 
 def checkLinkedBytes (object executable : String) : IO Unit := do
   checkObject object
@@ -302,9 +322,10 @@ executable that links it, and `scratch` receives corrupted copies and the
 axiom-path arguments. -/
 def run (object executable scratch : String) : CoreM Unit := do
   IO.FS.createDirAll scratch
-  timedStage scratch "statements" checkStatements
+  let incorrect ← timedStage scratch "statements" checkStatements
   timedStage scratch "linked-bytes" (checkLinkedBytes object executable)
   timedStage scratch "self-tests" (checkerSelfTests executable scratch)
+  IO.FS.writeFile s!"{scratch}/counterexamples" (String.join (incorrect.map (· ++ "\n")))
 
 /-- The infrastructure checks that need no proved routine: the fail-closed
 self-tests, the compressed-instruction check and its rejection of a corrupted
@@ -318,7 +339,7 @@ def setup (object executable scratch : String) : IO Unit := do
     !Routines.registry.any (·.symbol == name)
   IO.println "setup: the proof infrastructure builds and passes its checks."
   if unproved.isEmpty then
-    IO.println "setup: every exported routine has a registered proof; `just prove` verifies them."
+    IO.println "setup: every exported routine has a registered certificate."
   else
     IO.println s!"setup: not verified yet: {", ".intercalate unproved}. \
       `just prove` fails until each has an approved statement and a proof."

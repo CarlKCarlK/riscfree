@@ -49,15 +49,15 @@ theorem admissible :
     simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl <;> rfl
 
-theorem incorrect (stackBytes : Nat) (small : stackBytes ≤ Spec.stackBudget) :
-    ¬ CorrectCall Spec image stackBytes := by
+theorem noCertificate : IncorrectCall Spec image := by
   obtain ⟨endpoint, trace, returned, observed⟩ := execution
-  apply trace.rejectReturn (admissible.shrink small) returned
+  apply trace.rejectVerifiedReturn admissible returned
   change ¬ endpoint.regs.get? Register.x10 = some expected
   rw [observed, expectedCount]
   decide
 
-theorem noCertificate (stackBytes : Nat) : ¬ VerifiedCall Spec image stackBytes :=
-  fun certificate => incorrect stackBytes certificate.budget certificate.correct
+-- The registry checker must reject this narrower theorem, even though it is true.
+theorem noZeroCertificate : ¬ VerifiedCall Spec image 0 :=
+  noCertificate 0
 
 end Riscfree.RV32.Concrete.Wrong

@@ -147,6 +147,33 @@ The checker requires those exact names in the typed certificate and verifies
 the image against the ELF. List helper symbols in the same order as the
 image's helper tables.
 
+## Register a counterexample
+
+Import `Riscfree.RV32.ConcreteContract`. Build a `Witness.machine` loaded with
+the linked instructions, any linked constants, and concrete caller data.
+Prove `Admissible Spec linkedImage Spec.stackBudget …` for that starting
+machine. Use `concrete_run` and the checked decoding table to prove a
+`Concrete.Prefix`. Choose the endpoint for the violation you observed.
+
+- At the first return, use `trace.rejectVerifiedReturn` with the return PC
+  and a proof that the postcondition fails.
+- At an out-of-budget stack state, use `trace.rejectVerifiedStack` with a proof
+  that the stack pointer is outside the range for the full reviewed budget.
+- Immediately before a forbidden data access, use `trace.rejectVerifiedLoad`
+  or `trace.rejectVerifiedStore` with the Sail fetch, decode, and address
+  register facts and a proof that the full-budget policy forbids the access.
+
+State the theorem as `IncorrectCall Spec linkedImage`. It rules out
+`VerifiedCall Spec linkedImage stackBytes` for every `stackBytes`.
+In the routine's existing registry entry, set `theoremName` to the new theorem
+and use the linked image, helper symbols, and decoding theorem for the
+counterexample executable. Keep the approved `Spec`.
+
+Run `just check-counterexamples`. It checks every registered certificate,
+the approvals, the linked ELF, and the axiom audits, and succeeds when at
+least one refutation passes. `just prove` and `just verify` report proven
+incorrectness and fail after those checks pass.
+
 ## Pitfalls
 
 - `read_xreg 10` and `Sail.readReg Register.x10` are the same read, but the

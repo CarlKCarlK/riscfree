@@ -147,5 +147,9 @@ prove mode="verbose":
 verify mode="quiet":
     @bash infrastructure/scripts/verify_starter.sh verify {{quote(mode)}} {{quote(scratch)}}
 
+[doc("Check all registered certificates and require a proven counterexample")]
+check-counterexamples mode="quiet":
+    @bash infrastructure/scripts/verify_starter.sh check-counterexamples {{quote(mode)}} {{quote(scratch)}}
+
 # The longest replays, which `kernel-check` starts first.
 slowest-replays := "Riscfree.RV32.DecoderNormalForm"

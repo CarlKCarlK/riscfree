@@ -60,4 +60,7 @@ def image : ExecutableImage where
   constants := none
   reserved := [⟨0x80000000, 0x1c9c⟩, ⟨0x80001c9c, 0x2df⟩]
 
+theorem programDecodes : ProgramDecodes image.program :=
+  ⟨decodes, by simp [image]⟩
+
 end Riscfree.RV32.Concrete.OriginalRecursive

@@ -61,19 +61,10 @@ of existing definitions.
 
 ## Prove a concrete counterexample
 
-Import `Riscfree.RV32.ConcreteContract`. Use the checked linked instruction
-table and its `TableDecodes` proof. Set the initial PC and integer registers
-with `Concrete.Snapshot` over a `Witness.machine` containing the linked words
-and concrete data. Prove a `Concrete.Prefix` with
-`concrete_run <steps> from <table byte address> using <table>, <decoding proof>`.
-Choose the prefix that reaches the first return or the offending stack state.
-
-Prove `Admissible` against the unchanged approved behavior for that same
-starting machine. `Concrete.System.callEntry` supplies the ABI part from the
-witness's register configuration and your loaded-image and stack facts.
-Apply `trace.rejectReturn admissible returned badPost` for a wrong return,
-or `trace.rejectStack admissible outside` for a stack violation. The resulting
-theorem refutes `CorrectCall` for the stated stack requirement.
+Follow [Register a counterexample](docs/proof-guide.md#register-a-counterexample)
+to prove `IncorrectCall Spec linkedImage` for the approved behavior and register
+it in `proof/Routines.lean`. Run `just check-counterexamples` to check the
+certificate. `just prove` and `just verify` fail for a proven-incorrect routine.
 
 ## What you preserve
 

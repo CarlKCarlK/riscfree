@@ -42,18 +42,12 @@ theorem admissible :
     simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl <;> rfl
 
-theorem incorrect (stackBytes : Nat) (small : stackBytes ≤ Spec.stackBudget) :
-    ¬ CorrectCall Spec image stackBytes := by
+theorem noCertificate : IncorrectCall Spec image := by
   obtain ⟨endpoint, trace, observed⟩ := execution
-  apply trace.rejectStack (admissible.shrink small)
+  apply trace.rejectVerifiedStack admissible
   rintro ⟨sp, read, low, _⟩
   have same := Option.some.inj (read.symm.trans observed)
   subst sp
-  change 0x5000 - stackBytes ≤ (0x4fa0 : Nat) at low
-  change stackBytes ≤ 64 at small
-  omega
-
-theorem noCertificate (stackBytes : Nat) : ¬ VerifiedCall Spec image stackBytes :=
-  fun certificate => incorrect stackBytes certificate.budget certificate.correct
+  exact (by decide : ¬ (StackRange.below 0x5000 Spec.stackBudget).low ≤ (0x4fa0#32).toNat) low
 
 end Riscfree.RV32.Concrete.OriginalRecursive

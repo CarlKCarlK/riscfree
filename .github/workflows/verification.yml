@@ -169,7 +169,7 @@ jobs:
         run: /usr/bin/time -v just prove
       - name: Check linked helper calls and cumulative stack depth
         run: bash scripts/check-starter-linked-call.sh "$RUNNER_TEMP/linked-call"
-      - name: Check the three concrete counterexample ELFs
+      - name: Check registered concrete counterexamples and rejection cases
         run: bash scripts/build-concrete-fixtures.sh "$RUNNER_TEMP/concrete-fixtures"
       - name: Replay declarations through Lean's kernel
         if: ${{ inputs.full }}
