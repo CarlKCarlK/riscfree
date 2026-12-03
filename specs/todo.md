@@ -350,3 +350,12 @@ or the owner approves the work. Other project TODOs are also deferred.
   clean project proof build took 1,116 s, including 949 s for
   `DecoderNormalForm`. Its replay at about 210 s set the floor for
   `just kernel-check` in that measurement.
+
+
+- [ ] Simplify concrete counterexample witness construction.
+  - Generalize the existing `ConcretePopcountWitness` development fixture
+    into reusable infrastructure.
+  - Automate routine admissibility and initial machine-state proofs.
+  - Provide a worked counterexample example in riscfree-starter.
+  - Preserve the approved specification and existing trust model.
+  - Measure the improvement using independent coding-agent experiments.
