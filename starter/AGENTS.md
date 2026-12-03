@@ -100,6 +100,10 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
 
 ## How to proceed
 
+When asked to verify the current implementation against an existing approved
+specification, run `just verify` first. If it passes, report that the
+implementation is already verified and stop. Reuse the existing proof.
+
 1. **Run `just setup`.** The first run takes tens of minutes. It must pass,
    and it lists the routines that have no proof.
 2. **Run `just test`, then `just emulate`.** The test cases must pass, natively
