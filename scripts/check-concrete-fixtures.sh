@@ -21,9 +21,11 @@ def checkConcreteFixtures : IO Unit := do
     | throw (IO.userError "missing recursive ELF path")
   let some original ← IO.getEnv "RISCFREE_CONCRETE_ORIGINAL_RECURSIVE_ELF"
     | throw (IO.userError "missing original recursive ELF path")
-  for (path, image, helpers) in
-      [(wrongResult, Wrong.image, ["memcmp"]), (recursive, Recursive.image, ["count_words"]),
-        (original, OriginalRecursive.image, [])] do
+  for (name, path, image, helpers) in
+      [("four-222", wrongResult, Wrong.image, ["memcmp"]),
+        ("recursive", recursive, Recursive.image, ["count_words"]),
+        ("original-recursive", original, OriginalRecursive.image, [])] do
+    IO.println s!"checking concrete fixture {name}"
     verifyUncompressed path
     verifyFixedRoutine path {
       symbol := "popcount128"

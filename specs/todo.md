@@ -72,12 +72,10 @@ Improve reusable proof infrastructure only as needed by the approved work.
   from `PopcountSwar.instructions`: without the C extension, LLVM allocates
   registers differently. Compiling for `riscv32imc` reproduces the verified
   instructions exactly, before compression.
-- [ ] Deferred (owner, 0.1.4 review): automate the concrete counterexample
-  fixture ELF checks in development CI. `scripts/check-concrete-fixtures.sh`
-  ties the four-222, recursive, and original recursive instruction tables to
-  real linked executables, but it needs three ELFs from patched starter
-  exports, so it runs only by hand. Build those exports in the workflow, or
-  commit small fixture ELFs.
+- [x] Automate the concrete counterexample fixture ELF checks in development
+  CI. The proof job builds all three Rust variants from patched starter
+  exports and checks their linked ELFs against the Lean instruction tables.
+  See [reproduction](../docs/concrete-execution.md#reproduction).
 - [ ] Deferred (owner, 0.1.4 review): improve admissibility witness
   construction and consider shipping a worked counterexample in the starter.
   The reusable part of `InstructionTests.ConcretePopcountWitness` (about 110
