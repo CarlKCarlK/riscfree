@@ -108,17 +108,8 @@ expect_failure "bytes differ from the Lean proof" "an edited Rust function" just
 git -C "$reader" checkout -q -- src
 echo "| Editing the Rust function invalidates its verification | yes |" >> "$summary"
 
-# 4. A changed statement needs a new approval. The edit changes an approved
-# definition that every proof still accepts, so only the approval guard can
-# reject it, and the digest must change.
-spec="$reader/proof/Routines/Popcount128/Spec.lean"
-approved_digest=$(run just statement-digest popcount128 Routines.Popcount128.Spec)
-sed -i 's/^def stackBudget : Nat := 64$/def stackBudget : Nat := 128/' "$spec"
-grep -qx 'def stackBudget : Nat := 128' "$spec" || { echo "acceptance: the statement edit did not apply" >&2; exit 1; }
-edited_digest=$(run just statement-digest popcount128 Routines.Popcount128.Spec)
-[[ "$edited_digest" != "$approved_digest" ]] || { echo "acceptance: the statement edit did not change the digest" >&2; exit 1; }
-expect_failure "approved statement or digest differs" "an edited statement" just prove
-git -C "$reader" restore -- proof/Routines/Popcount128/Spec.lean
+# 4. A changed statement needs a new approval.
+run bash infrastructure/scripts/check_statement_edit.sh
 echo "| Editing the statement requires a new approval | yes |" >> "$summary"
 
 # 5. Resetting the proof leaves the infrastructure working.

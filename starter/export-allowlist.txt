@@ -1,10 +1,11 @@
 # riscfree files that `just export-starter` copies verbatim into the starter
 # project, one per line. A line ending in `/**` copies every tracked file below
 # that directory to the same path; `source -> destination` copies a file to
-# another path. Every other exported file comes from `starter/` (with that
+# another path. A line starting with `!` excludes a previously selected path.
+# Every other exported file comes from `starter/` (with that
 # prefix removed) or is generated. This file itself is not exported.
 #
-# Readers work in `routines/`, `proof/Routines/`, and `docs/`. Everything that
+# Readers work in `src/`, `proof/Routines/`, and `docs/`. Everything that
 # supports them goes under `infrastructure/`, except the files that tools look
 # for at the root (toolchain pins, Lake configuration) and `proof/Riscfree/`,
 # which Lake builds from `proof/`.
@@ -14,6 +15,10 @@ LICENSE-MIT
 lean-toolchain
 rust-toolchain.toml
 proof/Riscfree/**
+# CI builds and replays these development regressions in riscfree.
+!proof/Riscfree/RV32/AccessTests.lean
+!proof/Riscfree/RV32/CallContractTests.lean
+!proof/Riscfree/RV32/DecodeExamples.lean
 docs/supported-instructions.md
 verify.just -> infrastructure/verify.just
 build-support/rust_object.rs -> infrastructure/build-support/rust_object.rs
