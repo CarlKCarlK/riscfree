@@ -26,7 +26,7 @@ image, which takes seconds. Put a `Dockerfile` in an empty folder, for
 example to add the `nano` editor:
 
 ```dockerfile
-FROM ghcr.io/carlkcarlk/riscfree-starter:0.1.5
+FROM ghcr.io/carlkcarlk/riscfree-starter:0.1.6
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends nano \
     && rm -rf /var/lib/apt/lists/*
@@ -79,7 +79,7 @@ toolchain pins invalidate the layers that use those inputs.
 
 ## Use your image
 
-Replace `ghcr.io/carlkcarlk/riscfree-starter:0.1.5` with your image's name in
+Replace `ghcr.io/carlkcarlk/riscfree-starter:0.1.6` with your image's name in
 the `docker run` or `wslc run` commands of the [Docker](docker.md) and
 [WSL Containers](wsl-containers.md) guides, or in the `"image"` line of
 `.devcontainer/devcontainer.json` for VS Code. If your image's compiled
