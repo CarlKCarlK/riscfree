@@ -21,8 +21,11 @@ Each link points to the original files in Git history.
 
 The source verification workflow links a 10-instruction caller and helper.
 The Sail trace checks both returns and a 32-byte maximum stack depth on a
-concrete machine. A second ELF has matching table bytes but calls four bytes
-into the helper. The fixed-image checker must reject that target.
+concrete machine. Four more ELFs change only the caller's `jal ra` target, and
+each has matching table bytes. The fixed-image checker must accept a recursive
+call to the caller's own entry. It must reject a call four bytes into the
+helper, a call four bytes into the caller itself, and a call to a linked
+function that is neither a helper image nor a declared callee.
 
 The source workflow and container acceptance share one approval regression.
 It checks that the unedited digest is approved, changes the reviewed stack

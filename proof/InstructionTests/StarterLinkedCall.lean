@@ -26,26 +26,50 @@ private def ret : BitVec 32 × instruction := (0x00008067, .JALR (0, reg 1, reg 
 private def helperCode : Code :=
   [pushFrame, (0x00010513, .ITYPE (0, reg 2, reg 10, .ADDI)), popFrame, ret]
 
-private def program (wrongTarget : Bool := false) : Program where
+/-- The target of the caller's `jal ra`: the helper's entry, as the Sail trace
+uses, or one of the checker regressions in `scripts/StarterLinkedCall.lean`. -/
+inductive Call
+  | helper
+  | helperMiddle
+  | ownEntry
+  | ownMiddle
+  | undeclared
+
+/-- The `jal ra` at byte 8 of `caller`, as `scripts/fixtures/starter-linked-call.rs`
+links it for each `Call`. -/
+def Call.instruction : Call → BitVec 32 × instruction
+  | .helper => (0x010000ef, .JAL (16, reg 1))            -- jal ra, callee
+  | .helperMiddle => (0x014000ef, .JAL (20, reg 1))      -- jal ra, callee + 4
+  | .ownEntry => (0xff9ff0ef, .JAL (0x1ffff8, reg 1))    -- jal ra, caller (a recursive call)
+  | .ownMiddle => (0xffdff0ef, .JAL (0x1ffffc, reg 1))   -- jal ra, caller + 4
+  | .undeclared => (0x020000ef, .JAL (32, reg 1))        -- jal ra, other (not a declared callee)
+
+/-- Bytes of linked text: `caller` and `callee`, plus the 4-byte `other` that
+only the undeclared-call ELF links. -/
+def Call.textBytes : Call → Nat
+  | .helper | .helperMiddle | .ownEntry | .ownMiddle => 40
+  | .undeclared => 44
+
+private def program (call : Call := .helper) : Program where
   main := [
     pushFrame,
     (0x00008593, .ITYPE (0, reg 1, reg 11, .ADDI)), -- mv a1, ra
-    if wrongTarget then (0x014000ef, .JAL (20, reg 1)) else (0x010000ef, .JAL (16, reg 1)),
+    call.instruction,
     (0x00058093, .ITYPE (0, reg 11, reg 1, .ADDI)), -- mv ra, a1
     popFrame,
     ret]
   helpers := [⟨24, helperCode⟩]
 
-def routine (wrongTarget : Bool) : FixedRoutine where
+def routine (call : Call) : FixedRoutine where
   symbol := "caller"
-  image := ⟨base, program wrongTarget, none, [⟨base.toNat, 40⟩]⟩
+  image := ⟨base, program call, none, [⟨base.toNat, call.textBytes⟩]⟩
   helperSymbols := ["callee"]
   statement := .anonymous
   theoremName := .anonymous
   decoding := .anonymous
 
-private def code : Code := (program false).main ++ ((program false).helpers.flatMap (·.code))
-private def callerImage : LinkedImage := ⟨base, (program false).main⟩
+private def code : Code := (program .helper).main ++ ((program .helper).helpers.flatMap (·.code))
+private def callerImage : LinkedImage := ⟨base, (program .helper).main⟩
 private def calleeImage : LinkedImage := ⟨base + 24, helperCode⟩
 
 private structure Snapshot where
@@ -81,7 +105,7 @@ private theorem decodes (state : Machine)
     (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ code, ext_decode entry.1 state = .ok entry.2 state := by
-  simp only [code, program, helperCode, Bool.false_eq_true, ↓reduceIte, List.flatMap_cons, List.flatMap_nil,
+  simp only [code, program, helperCode, Call.instruction, List.flatMap_cons, List.flatMap_nil,
     List.append_nil, List.cons_append, List.nil_append]
   simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
   repeat' apply And.intro
@@ -102,7 +126,7 @@ private theorem fetchAndDecode (state : Snapshot) (index : Fin code.length)
 private abbrev stateAt (state : Snapshot) : Machine := sync base frame state
 private def noData : AccessPolicy := ⟨fun _ _ => False, fun _ _ => False⟩
 private abbrev Trace :=
-  LinkedTrace ((program false).images base) (StackRange.below stackTop 32) noData returnTo
+  LinkedTrace ((program .helper).images base) (StackRange.below stackTop 32) noData returnTo
 
 private theorem within (state : Snapshot) (low : 0x4fe0 ≤ state.sp.toNat)
     (high : state.sp.toNat ≤ stackTop.toNat) :
@@ -112,7 +136,7 @@ private theorem within (state : Snapshot) (low : 0x4fe0 ≤ state.sp.toNat)
     low, high⟩
 
 private theorem traceStep {state next : Snapshot} {count : Nat} {final : Machine} (image : LinkedImage)
-    (member : image ∈ (program false).images base) (index : Fin image.code.length)
+    (member : image ∈ (program .helper).images base) (index : Fin image.code.length)
     (flatIndex : Fin code.length) (pc : state.pc = BitVec.ofNat 32 (flatIndex.val * 4))
     (located : base + state.pc = image.address index)
     (fresh : image.address index ≠ returnTo)
@@ -155,8 +179,8 @@ private theorem returns {state next : Snapshot} (word : BitVec 32)
 -- the final state, and Trace checks the bound at every retired instruction.
 theorem trace :
     Trace 10 (stateAt {}) (stateAt { pc := returnTo - base, a0 := 0x4fe0, a1 := returnTo }) := by
-  have callerMember : callerImage ∈ (program false).images base := List.Mem.head _
-  have calleeMember : calleeImage ∈ (program false).images base := List.Mem.tail _ (List.Mem.head _)
+  have callerMember : callerImage ∈ (program .helper).images base := List.Mem.head _
+  have calleeMember : calleeImage ∈ (program .helper).images base := List.Mem.tail _ (List.Mem.head _)
   refine traceStep callerImage callerMember ⟨0, by decide⟩ ⟨0, by decide⟩ rfl rfl (by decide) rfl rfl
     (within _ (by decide) (by decide)) (next := { pc := 4, sp := 0x4ff0 }) ?_ ?_
   refine traceStep callerImage callerMember ⟨1, by decide⟩ ⟨1, by decide⟩ rfl rfl (by decide) rfl rfl
@@ -187,7 +211,7 @@ theorem trace :
     (.done _ (within _ (by decide) (by decide))) ?_
   all_goals
     intro fetched decoded
-    dsimp only [code, program, helperCode, pushFrame, popFrame, ret] at decoded
+    dsimp only [code, program, helperCode, Call.instruction, pushFrame, popFrame, ret] at decoded
     first
     | exact Step.addi fetched decoded (syncRead _ (by decide)) (by decide) (by unfold Writes; decide)
     | exact returns _ fetched decoded (by decide) (by decide) (by unfold Jumps; decide)

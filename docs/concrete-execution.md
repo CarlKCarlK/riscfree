@@ -134,7 +134,9 @@ operation. The original recursive export uses
 which reconstructs the earlier hand-proved implementation: its 57-step prefix
 to the first out-of-budget stack pointer matches that counterexample. Its
 recursive call targets `popcount128` itself, which the ELF checker accepts as
-a call to the routine's own checked entry.
+a call to the routine's own checked entry. The linked-call regression in
+`scripts/check-starter-linked-call.sh` checks that acceptance, and that calls
+into the middle of the routine or to an undeclared function are still rejected.
 
 Build each export without changing its harness tests. Use
 `python3 infrastructure/scripts/build_harness.py infrastructure/emulator` to

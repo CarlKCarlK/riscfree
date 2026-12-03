@@ -19,4 +19,7 @@ build() {
 }
 build correct
 build incorrect --cfg wrong_target
+build own-entry --cfg own_entry
+build own-middle --cfg own_middle
+build undeclared --cfg undeclared
 RISCFREE_LINKED_CALL_DIR="$scratch" lake env lean -DwarningAsError=true scripts/StarterLinkedCall.lean
