@@ -40,21 +40,19 @@ and `rejectVerifiedStore` use a caller admissible at the full reviewed budget
 to derive `IncorrectCall behavior image`. A smaller budget only narrows the
 stack range and its permissions. Each candidate certificate must handle that
 caller and stay within the reviewed budget.
-`System.callEntry` derives the ABI part of `Admissible` from a witness machine's
-registers and the caller's loaded-image and stack facts. `CodeImage.slice`,
-`left`, and `right` split one packed witness image into the linked symbols'
-images. `InstructionTests.ConcretePopcountWitness` builds the rest of
-`Admissible` for the starter's approved `popcount128` `Spec`, imported
-unchanged from `starter/proof` through the `StarterSpec` library. Each
-counterexample then concludes `¬ VerifiedCall Spec image stackBytes` for every
-stack budget, so no certificate can exist for that linked executable.
+`Riscfree.RV32.ConcreteWitness` builds the common `MachineEntry` proof
+for a concrete `Initial` witness. The byte map comes from the linked image
+and the caller's explicit memory initializers. `concrete_layout` proves the
+finite layout checks in Lean. The starter's popcount adapter supplies the
+proof of `Spec.bind` for four initialized words. Each counterexample
+concludes `¬ VerifiedCall Spec image stackBytes` for every stack budget.
 
-The tactic is scoped to the witness's whole-space PMA and fixed system-register
-configuration. It accepts a contiguous table packing the relevant linked
-images, tracks x1 through x31, and covers the step lemmas used in the fixtures.
-It also covers the `or`, `srli`, and `slli` lemmas that the original recursive
-implementation needs. It is suitable for concrete probes on the development branch. Wider platform
-or instruction coverage can be added when a concrete proof calls for it.
+The tactic tracks x1 through x31 and uses the witness's whole-space PMA and
+fixed system registers. `concrete_run steps using initial, programDecodes`
+selects the linked table at each PC, including helpers separated by gaps.
+`concrete_run steps from base using code, decodes` still accepts the
+contiguous table used by existing proofs. Both forms apply the Sail step
+lemmas for the instructions they encounter.
 
 ## Acceptance experiments
 
@@ -78,6 +76,39 @@ or instruction coverage can be added when a concrete proof calls for it.
   `∀ stackBytes, ¬ VerifiedCall Spec image stackBytes` against the starter's
   approved `popcount128` `Spec`, with `image` the checked linked executable.
 
+### Witness construction measurements
+
+The counts include nonblank lines for concrete register and memory setup,
+constant-byte correspondence, and the admissibility proof in each fixture.
+The decoder tables, execution traces, and refutation proofs are separate.
+
+| Fixture | Before | With the shared constructor |
+| --- | ---: | ---: |
+| Four-222 return | 56 | 3 |
+| Linked recursive helper | 31 | 3 |
+| Self-recursive popcount | 23 | 4 |
+| Total | 110 | 10 |
+
+Each fixture now discharges its shared layout premises with one
+`concrete_layout` invocation. The popcount-specific adapter uses 34
+nonblank lines, compared with 102 in the old shared fixture. The
+[starter’s worked example](../starter/docs/proof-guide.md#worked-example-for-the-four-222-fixture)
+shows the full four-222 certificate pattern.
+
+Direct `lake env lean` checks of the trace and certificate files took
+the following elapsed times with cached imports. Each figure is a single
+pass. Other verification jobs ran alongside the checks of the shared
+constructor, so these measurements include host contention.
+
+| Fixture | Before | With the shared constructor |
+| --- | ---: | ---: |
+| Four-222 return | 74.7 s | 131.4 s |
+| Linked recursive helper | 25.3 s | 39.8 s |
+| Self-recursive popcount | 39.2 s | 60.1 s |
+
+### Original concrete execution measurements
+
+These timings predate the shared image-based witness constructor.
 Proof-body line counts include the final register observations and exclude
 the statement, fixture data, and separately checked instruction tables.
 Proof construction is elapsed time with cached dependencies, including the
@@ -99,18 +130,6 @@ linked symbols and, for four-222, a constant pool. Each contract module takes
 about 6 s to construct and about 4.7 s to replay. The shared
 `ConcreteContract` and `ConcretePopcountWitness` modules took 12.58 s and
 5.83 s to construct.
-
-Proof-body line counts include the final register observations and exclude
-the statement, fixture data, and separately checked instruction tables.
-Proof construction is elapsed time with cached dependencies, including the
-ordinary kernel check. Kernel replay checks the saved module independently
-and includes import time. Decoder construction is a separate one-time cost.
-
-| Experiment | Steps | Proof body | Proof construction | Independent kernel replay |
-| --- | ---: | ---: | ---: | ---: |
-| Four-222 return | 130 | 7 lines | 79 s | 17.43 s |
-| Recursive stack prefix | 34 | 5 lines | 20 s | 7.03 s |
-| False four-222 claim | 130 | 7 lines | 77.68 s to rejection | No proof artifact |
 
 The decoder modules took 156 s for the four-222 fixture and 134 s for the
 recursive fixture, and 102.89 s for the original recursive fixture. Their
@@ -154,23 +173,25 @@ constant bytes. With the corresponding fixture patch applied,
 the source of the fixture tables.
 
 ```bash
-lake build Riscfree.Linked InstructionTests.ConcreteWrongContract \
-    InstructionTests.ConcreteRecursiveContract InstructionTests.ConcreteOriginalRecursiveRun
+lake build +Riscfree.Linked +InstructionTests.ConcreteWrongContract \
+    +InstructionTests.ConcreteRecursiveContract +InstructionTests.ConcreteOriginalRecursiveRun \
+    +InstructionTests.ConcreteWitnessLayout +InstructionTests.CounterexampleAccess
 bash scripts/build-concrete-fixtures.sh "${XDG_CACHE_HOME:-$HOME/.cache}/riscfree/concrete-fixtures"
 lake env lean --run scripts/KernelCheck.lean Riscfree.RV32.Concrete \
-    Riscfree.RV32.ConcreteContract InstructionTests.ConcretePopcountWitness \
+    Riscfree.RV32.ConcreteContract Riscfree.RV32.ConcreteWitness \
+    Routines.Popcount128.ConcreteWitness InstructionTests.ConcreteWitnessLayout \
     InstructionTests.ConcreteWrongCode InstructionTests.ConcreteRecursiveCode \
     InstructionTests.ConcreteOriginalRecursiveCode \
     InstructionTests.ConcreteWrongRun InstructionTests.ConcreteRecursiveRun \
     InstructionTests.ConcreteWrongContract InstructionTests.ConcreteRecursiveContract \
-    InstructionTests.ConcreteOriginalRecursiveRun
+    InstructionTests.ConcreteOriginalRecursiveRun InstructionTests.CounterexampleAccess
 ```
 
 The ELF checker verifies the symbol sizes, linked addresses and bytes, the
 constant pool, the reserved load ranges, the control-transfer targets, and the
 uncompressed instruction requirement. The kernel checks the separate
-`TableDecodes` theorems. The wrong-result proof also checks that its initial
-Sail memory matches all 16 bytes of the ELF-checked constant pool.
+`TableDecodes` theorems. The shared witness proof checks that initial Sail memory
+matches the exact ELF-checked constant bytes.
 
 To repeat the negative experiment with the same proof body, change only the
 expected register value in a copy of the execution theorem.

@@ -76,11 +76,10 @@ Improve reusable proof infrastructure only as needed by the approved work.
   CI. The proof job builds all three Rust variants from patched starter
   exports and checks their linked ELFs against the Lean instruction tables.
   See [reproduction](../docs/concrete-execution.md#reproduction).
-- [ ] Deferred (owner, 0.1.4 review): improve admissibility witness
-  construction and consider shipping a worked counterexample in the starter.
-  The reusable part of `InstructionTests.ConcretePopcountWitness` (about 110
-  lines) stays in riscfree. Decide after watching how CChat independently
-  builds counterexamples with `Concrete` and `ConcreteContract`.
+- [x] Generalize the concrete witness constructor and document a worked
+  counterexample in the starter. The three ELF-backed fixtures share the
+  popcount adapter and the same linked image for admissibility and execution.
+  See [the worked example](../starter/docs/proof-guide.md#worked-example-for-the-four-222-fixture).
 - [ ] Deferred (owner, 0.1.4 review): address custom-tactic I/O in the proof
   source audit. `check_proof_sources.py` forbids `#eval`, `run_cmd` and
   `initialize`, but not `elab` or `macro` definitions, so a proof author could

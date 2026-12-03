@@ -149,11 +149,71 @@ image's helper tables.
 
 ## Register a counterexample
 
-Import `Riscfree.RV32.ConcreteContract`. Build a `Witness.machine` loaded with
-the linked instructions, any linked constants, and concrete caller data.
-Prove `Admissible Spec linkedImage Spec.stackBudget …` for that starting
-machine. Use `concrete_run` and the checked decoding table to prove a
-`Concrete.Prefix`. Choose the endpoint for the violation you observed.
+Start from the exact linked image and its `ProgramDecodes` proof. An
+`Initial` witness loads the main routine, helpers, and constant pool from
+that image. Set the argument registers and initialize the caller data and
+any stack bytes the routine reads before writing them. Use `MemoryBlock.word`
+for one little-endian word, `MemoryBlock.words` for consecutive words, or
+a byte list for a non-word-sized block.
+
+For popcount, import `Routines.Popcount128.ConcreteWitness`. Its
+`initial` function sets the pointer and places the four input words in
+memory. Its `admissible` theorem connects those words to the approved
+`Spec`. For other routines, use `Initial.admissible` with their concrete
+arguments, input, and proofs of `Behavior.domain` and `Behavior.bind`.
+Use `by concrete_layout` for the layout argument when the image, registers,
+memory, and caller regions are concrete.
+
+### Worked example for the four-222 fixture
+
+In a disposable copy of the starter, insert this branch at the start of
+`popcount128` to reproduce the faulty implementation. The four words contain
+24 set bits.
+
+```rust
+if *words == [222; 4] {
+    return 0;
+}
+```
+
+Draft fresh tables with `just draft-table popcount128` and
+`just draft-table memcmp`. Use them to define the fixture executable's
+`linkedImage` and `programDecodes` in `Code.lean`, including the helper
+offset, constant bytes, and reserved ELF ranges described above. Register
+`memcmp` as a helper symbol. The example uses 130 steps for the fixture built
+with the starter's pinned toolchain.
+
+```lean
+import Routines.Popcount128.ConcreteWitness
+import Routines.Popcount128.Code
+
+open LeanRV32D LeanRV32D.Functions RV32IM
+open Riscfree.RV32 Riscfree.RV32.Concrete Routines.Popcount128
+
+private def initial : Initial := ConcreteWitness.initial linkedImage (fun _ => 222)
+
+set_option maxRecDepth 32768 in
+set_option maxHeartbeats 24000000 in
+private theorem execution : ∃ final,
+    Prefix 0x2000 130 initial.machine final ∧
+      final.regs.get? Register.PC = some 0x2000 ∧ final.regs.get? Register.x10 = some 0 := by
+  refine' ⟨_, _, _⟩
+  rotate_left
+  · concrete_run 130 using initial, programDecodes
+  · exact ⟨pcAt _, (readReg_succ (reg := Register.x10)).mp
+      (syncRead (S := Snapshot) _ (index := 10) (by decide))⟩
+
+theorem popcount128Incorrect : IncorrectCall Spec linkedImage := by
+  have caller := ConcreteWitness.admissible linkedImage (fun _ => 222) [] (by concrete_layout)
+  obtain ⟨final, trace, returned, observed⟩ := execution
+  apply trace.rejectVerifiedReturn caller returned
+  change ¬ final.regs.get? Register.x10 =
+    some (BitVec.ofNat 32 ((222#32 ++ 222#32 ++ 222#32 ++ 222#32).cpop.toNat))
+  rw [observed]
+  decide +kernel
+```
+
+Choose the endpoint that demonstrates the failure.
 
 - At the first return, use `trace.rejectVerifiedReturn` with the return PC
   and a proof that the postcondition fails.
