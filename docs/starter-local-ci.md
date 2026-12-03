@@ -61,8 +61,9 @@ A run requires a working sensor at startup and stops if readings remain
 unavailable for 30 seconds while it is running.
 
 The verify mode runs the hosted Rust and QEMU cases, reproducible export
-check, Lean and linked-ELF checks, starter setup, proof and native tests,
-and negative regressions. Add --full for independent kernel replay of
+check, Lean and linked-ELF checks (including the three concrete
+counterexample fixtures), starter setup, proof and native tests, and
+negative regressions. Add --full for independent kernel replay of
 the source and starter proofs. The fresh mode runs the hosted
 fresh-clone tests, including replay and proof reset, with a new clone
 each time. Use `--jobs N` to override the default of eight logical processors for
