@@ -117,6 +117,12 @@ structure VerifiedCall {Arguments Input : Type} (behavior : Behavior Arguments I
   inhabited : ∃ input, behavior.domain input
   coverage : CoversDomain behavior image stackBytes
 
+/-- The exact approved behavior and linked image admit no certificate at any
+stack requirement. A refutation at one candidate stack size is insufficient. -/
+def IncorrectCall {Arguments Input : Type} (behavior : Behavior Arguments Input)
+    (image : ExecutableImage) : Prop :=
+  ∀ stackBytes, ¬ VerifiedCall behavior image stackBytes
+
 /-! ## Callers that supply the reviewed budget
 
 A certificate's correctness clause names the implementation's own stack

@@ -35,8 +35,11 @@ out-of-range stack pointer at a prefix endpoint contradicts any such claim via
 `step`.
 
 `Riscfree.RV32.ConcreteContract` lifts these to the call contract.
-`Prefix.rejectReturn` and `Prefix.rejectStack` turn a prefix and an
-`Admissible` starting machine into `¬ CorrectCall behavior image stackBytes`.
+`Prefix.rejectVerifiedReturn`, `rejectVerifiedStack`, `rejectVerifiedLoad`,
+and `rejectVerifiedStore` use a caller admissible at the full reviewed budget
+to derive `IncorrectCall behavior image`. A smaller budget only narrows the
+stack range and its permissions. Each candidate certificate must handle that
+caller and stay within the reviewed budget.
 `System.callEntry` derives the ABI part of `Admissible` from a witness machine's
 registers and the caller's loaded-image and stack facts. `CodeImage.slice`,
 `left`, and `right` split one packed witness image into the linked symbols'
@@ -122,15 +125,17 @@ the three standard Lean axioms and the existing 69 Sail extern stubs.
 ## Reproduction
 
 The development proof job runs `scripts/build-concrete-fixtures.sh` after
-`just prove`. The script copies a clean starter export for each fixture,
-patches only `src/lib.rs`, and builds each linked RV32IM executable with the
-export's pinned Rust toolchain and locked Cargo settings. The four-222 export
-uses
+`just prove`. The script registers each fixture in a disposable starter
+export and runs `just check-counterexamples` on the linked RV32IM executable
+built with the pinned Rust toolchain and locked Cargo settings. The four-222
+variant uses
 [`starter-popcount128-four-222.patch`](../scripts/fixtures/starter-popcount128-four-222.patch).
 The recursive export uses
 [`starter-popcount128-recursive.patch`](../scripts/fixtures/starter-popcount128-recursive.patch).
 It implements a non-tail-recursive helper around the same population-count
-operation. The original recursive export uses
+operation. The checker validates the outer certificate and its helper image
+and rejects the global helper as an export without its own certificate.
+The original recursive export uses
 [`starter-popcount128-original-recursive.patch`](../scripts/fixtures/starter-popcount128-original-recursive.patch),
 which reconstructs the earlier hand-proved implementation: its 57-step prefix
 to the first out-of-budget stack pointer matches that counterexample. Its
@@ -140,7 +145,10 @@ a call to the routine's own checked entry. The linked-call regression in
 into the middle of the routine or to an undeclared function are still rejected.
 
 Run the same check locally from the riscfree root. The scratch directory
-retains the patched exports and ELFs for inspection. In those exports,
+retains the checked ELFs and logs for inspection. The regression expects
+`just verify` to fail on the registered four-222 refutation and checks
+rejection of a zero-stack-only theorem, changed instructions, and changed
+constant bytes. With the corresponding fixture patch applied,
 `just draft-table popcount128` and, for the two fixtures with helpers,
 `just draft-table memcmp` or `just draft-table count_words` can reproduce
 the source of the fixture tables.

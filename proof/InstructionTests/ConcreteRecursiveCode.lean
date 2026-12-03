@@ -78,4 +78,14 @@ def image : ExecutableImage where
   constants := none
   reserved := [⟨0x80000000, 0x1cc0⟩, ⟨0x80001cc0, 0x2df⟩]
 
+theorem programDecodes : ProgramDecodes image.program := by
+  refine ⟨?_, ?_⟩
+  · intro state privilege landingPad misa misaRead multiply entry member
+    exact decodes state privilege landingPad misaRead multiply entry (List.mem_append.mpr (Or.inr member))
+  · intro helper member
+    simp only [image, List.mem_singleton] at member
+    subst helper
+    intro state privilege landingPad misa misaRead multiply entry member
+    exact decodes state privilege landingPad misaRead multiply entry (List.mem_append.mpr (Or.inl member))
+
 end Riscfree.RV32.Concrete.Recursive

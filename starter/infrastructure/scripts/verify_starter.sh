@@ -6,6 +6,7 @@ scope=$1
 mode=$2
 logs=
 logs_root=$3/logs
+failure_reason="verification checks failed"
 
 now_ms() {
     python3 -c 'from time import monotonic_ns; print(monotonic_ns() // 1_000_000)'
@@ -27,7 +28,7 @@ finish() {
         printf '%s: PASS — all checks passed. Logs: %s\n' "$scope" "$logs"
     else
         report_time "" "Total elapsed" "$((ended - started))" >&2
-        printf '%s: FAIL — verification failed. Logs: %s\n' "$scope" "${logs:-not created}" >&2
+        printf '%s: FAIL — %s. Logs: %s\n' "$scope" "$failure_reason" "${logs:-not created}" >&2
     fi
 }
 trap finish EXIT
@@ -175,6 +176,20 @@ audit_status=0
 wait "$audit_job" || audit_status=$?
 report_stage axiom-audit "Declaration axiom audit" "$audit_status"
 if (( routine_status != 0 || audit_status != 0 )); then exit 1; fi
+
+mapfile -t counterexamples < "$logs/counterexamples"
+for symbol in "${counterexamples[@]}"; do
+    printf '%s: proven incorrect for the approved specification and linked executable.\n' "$symbol"
+done
+if [[ "$scope" == check-counterexamples ]]; then
+    if (( ${#counterexamples[@]} == 0 )); then
+        failure_reason="no counterexample certificate is registered"
+        exit 1
+    fi
+elif (( ${#counterexamples[@]} != 0 )); then
+    failure_reason="one or more routines are proven incorrect"
+    exit 1
+fi
 
 if [[ "$scope" == verify ]]; then
     mapfile -t checked_harness < "$logs/harness-paths"
