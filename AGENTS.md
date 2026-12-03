@@ -10,6 +10,27 @@ they are more specific.
 - This is a fast-moving preliminary project: commit and push to `main` without
   asking once a change is complete and its self-review and checks pass.
 
+## Starter releases: run local and hosted CI in parallel
+
+- Once a starter release candidate is committed, start local CI and hosted
+  GitHub Actions CI at the same time. Do not wait for one before starting
+  the other.
+- Local CI: the laptop image build and fresh-volume acceptance
+  (`scripts/ci/remote.py ... image --tag <tag>`), under the shared laptop
+  build lock and thermal guard.
+- Hosted CI, started immediately: push the candidate source to
+  `starter-export` and dispatch `Verification` with `full` and with
+  `fresh_starter`. Check that a fresh export of that source is byte-identical
+  to the reviewed export. Push that export to riscfree-starter `main` and
+  dispatch `Container image`.
+- As soon as local acceptance passes, give the owner the tested local image
+  and the commands to use it. Do not wait for hosted CI.
+- Push the version tag only after every local and hosted gate passes and
+  the owner has authorized the release. Then verify the tag, the published
+  image index, its provenance and its attestation.
+- The full sequence and per-release records are in
+  `docs/starter-maintenance.md` on the `starter-export` line.
+
 ## README credits
 
 - Keep the Credits section of `README.md` up to date. When the project starts
