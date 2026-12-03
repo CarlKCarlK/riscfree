@@ -99,14 +99,11 @@ variable {sp : Word}
 
 theorem frameAddress (fits : 32 ≤ sp.toNat) (offset : Word) (small : offset.toNat ≤ 28) :
     (frameBase sp + offset).toNat = sp.toNat - 32 + offset.toNat := by
-  have below := sp.isLt
-  have le : 32#32 ≤ sp := BitVec.le_def.mpr fits
   have lowered : frameBase sp = sp - 32#32 := by
     rw [frameBase, BitVec.sub_eq_add_neg]
     rfl
-  rw [lowered, BitVec.toNat_add, BitVec.toNat_sub_of_le le]
-  change (sp.toNat - 32 + offset.toNat) % 2 ^ 32 = _
-  exact Nat.mod_eq_of_lt (by omega)
+  rw [lowered]
+  exact Address.frameOffsetToNat fits (Nat.le_trans small (by decide))
 
 private theorem pushOutside (memory : ByteMemory) (offset value : Word) (fits : 32 ≤ sp.toNat)
     (small : offset.toNat ≤ 28) (byte : Nat) (outside : byte < sp.toNat - 32 ∨ sp.toNat ≤ byte) :

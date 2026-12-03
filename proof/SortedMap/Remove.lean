@@ -133,15 +133,12 @@ theorem frameLowered : frameBase sp = sp - 16#32 := by
   rw [frameBase, BitVec.sub_eq_add_neg]
   rfl
 
--- Without wrapping, because the frame lies above address 16. (`omega` on the
--- wrapped sum gives a term too deep for the kernel.)
+-- Express the frame base as a bounded subtraction before taking toNat.
+-- The wrapped sum can produce a proof term too deep for the kernel.
 theorem frameAddress (fits : 16 ≤ sp.toNat) (offset : Word) (small : offset.toNat ≤ 12) :
     (frameBase sp + offset).toNat = sp.toNat - 16 + offset.toNat := by
-  have below := sp.isLt
-  have le : 16#32 ≤ sp := BitVec.le_def.mpr fits
-  rw [frameLowered, BitVec.toNat_add, BitVec.toNat_sub_of_le le]
-  change (sp.toNat - 16 + offset.toNat) % 2 ^ 32 = _
-  exact Nat.mod_eq_of_lt (by omega)
+  rw [frameLowered]
+  exact Address.frameOffsetToNat fits (Nat.le_trans small (by decide))
 
 theorem frameAddresses (fits : 16 ≤ sp.toNat) :
     (frameBase sp + 12#32).toNat = sp.toNat - 4 ∧ (frameBase sp + 8#32).toNat = sp.toNat - 8 ∧

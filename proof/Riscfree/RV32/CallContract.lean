@@ -130,14 +130,27 @@ requirement. A caller that supplies more stack, up to the reviewed budget,
 satisfies the entry premises for the smaller requirement, so the certificate
 applies to every caller that supplies `behavior.stackBudget` bytes. -/
 
+/-- Disjointness persists when the second range's endpoints move inward.
+An empty outer range forces the inner range to be empty as well. -/
+theorem ByteRange.disjointRightSubrange {first outer inner : ByteRange}
+    (apart : first.disjoint outer) (startsAfter : outer.start ≤ inner.start)
+    (endsBefore : inner.start + inner.size ≤ outer.start + outer.size) :
+    first.disjoint inner := by
+  rcases apart with emptyFirst | emptyOuter | before | after
+  · exact Or.inl emptyFirst
+  · exact Or.inr (Or.inl (by omega))
+  · exact Or.inr (Or.inr (Or.inl (Nat.le_trans before startsAfter)))
+  · exact Or.inr (Or.inr (Or.inr (Nat.le_trans endsBefore after)))
+
 /-- A range disjoint from the `large` bytes below `sp` is disjoint from the
 `small` bytes below it. -/
 theorem ByteRange.disjointBelow {range : ByteRange} {sp : BitVec 32} {small large : Nat}
     (le : small ≤ large) (fits : large ≤ sp.toNat)
     (disjoint : range.disjoint ⟨sp.toNat - large, large⟩) :
     range.disjoint ⟨sp.toNat - small, small⟩ := by
-  simp only [ByteRange.disjoint] at disjoint ⊢
-  omega
+  apply ByteRange.disjointRightSubrange disjoint (Nat.sub_le_sub_left le _)
+  simp only [Nat.sub_add_cancel (Nat.le_trans le fits), Nat.sub_add_cancel fits]
+  exact Nat.le_refl _
 
 theorem MachineEntry.shrink {image : ExecutableImage} {resume sp : BitVec 32}
     {small large : Nat} {regions : List CallerRegion} {machine : Machine} (le : small ≤ large)

@@ -124,9 +124,12 @@ def StackRange.subrange (child parent : StackRange) : Prop :=
 
 theorem StackRange.containsParent {child parent : StackRange} (nested : child.subrange parent)
     {address width : Nat} (inside : child.contains address width) : parent.contains address width := by
-  unfold subrange at nested
-  unfold contains at *
-  omega
+  exact ⟨inside.1, Nat.le_trans nested.1 inside.2.1, Nat.le_trans inside.2.2 nested.2⟩
+
+/-- An access starting below the range cannot be contained in it. -/
+theorem StackRange.notContainsOfBelow {range : StackRange} {address width : Nat}
+    (below : address < range.low) : ¬ range.contains address width :=
+  fun inside => Nat.not_le_of_lt below inside.2.1
 
 theorem StackRange.spWithinParent {child parent : StackRange} (nested : child.subrange parent)
     {state : Machine} (inside : child.spWithin state) : parent.spWithin state := by
@@ -141,8 +144,7 @@ theorem StackRange.spAtTop {top : BitVec 32} {bytes : Nat} {state : Machine}
 /-- A smaller requirement gives a subrange of a larger one. -/
 theorem StackRange.belowSubrange {top : BitVec 32} {small large : Nat} (le : small ≤ large) :
     (StackRange.below top small).subrange (StackRange.below top large) := by
-  unfold StackRange.subrange StackRange.below
-  constructor <;> simp only <;> omega
+  exact ⟨Nat.sub_le_sub_left le _, Nat.le_refl _⟩
 
 /-- Each naturally aligned access of a supported width within the range is to
 readable and writable memory. An empty range needs no memory mapping. -/

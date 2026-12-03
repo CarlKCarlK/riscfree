@@ -50,7 +50,7 @@ example : IncorrectCall Spec (image AccessTests.storeGlobal) := by
       (List.mem_cons_self))
     (syncRead (initial _).snapshot (index := 11) (by decide))
   rintro ⟨_, stack | ⟨region, member, writable, _⟩⟩
-  · exact (by unfold StackRange.contains; decide : ¬ (StackRange.below 0x5000 64).contains 0 4) stack
+  · exact StackRange.notContainsOfBelow (by decide) stack
   · simp only [Spec, callerRegions, List.mem_map] at member
     obtain ⟨_, _, rfl⟩ := member
     cases writable
@@ -67,7 +67,7 @@ example : IncorrectCall Spec (image AccessTests.loadGlobal) := by
     (syncRead (initial _).snapshot (index := 11) (by decide))
   rintro ⟨_, caller | ⟨pool, member, _⟩⟩
   · rcases caller 0 (by decide) (by decide) with stack | ⟨region, member, _, inside⟩
-    · exact (by unfold StackRange.contains; decide : ¬ (StackRange.below 0x5000 64).contains 0 1) stack
+    · exact StackRange.notContainsOfBelow (by decide) stack
     · simp only [Spec, callerRegions, List.mem_map] at member
       obtain ⟨address, member, rfl⟩ := member
       simp only [inputAddresses, List.mem_cons, List.not_mem_nil,
