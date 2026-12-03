@@ -32,14 +32,25 @@ return PC. At a prefix endpoint with that PC, `Prefix.returnUnique` identifies
 the final state of any claimed `CallResult` for the same starting machine. An
 out-of-range stack pointer at a prefix endpoint contradicts any such claim via
 `Prefix.stackViolation`. Both arguments use determinism of the existing
-`step`. The fixtures exercise consequences for `CallResult` on the concrete
-starting machine. The starter's full `Admissible` witness and registration
-process remain separate work for any future starter example.
+`step`.
+
+`Riscfree.RV32.ConcreteContract` lifts these to the call contract.
+`Prefix.rejectReturn` and `Prefix.rejectStack` turn a prefix and an
+`Admissible` starting machine into `¬ CorrectCall behavior image stackBytes`.
+`System.callEntry` derives the ABI part of `Admissible` from a witness machine's
+registers and the caller's loaded-image and stack facts. `CodeImage.slice`,
+`left`, and `right` split one packed witness image into the linked symbols'
+images. `InstructionTests.ConcretePopcountWitness` builds the rest of
+`Admissible` for the starter's approved `popcount128` `Spec`, imported
+unchanged from `starter/proof` through the `StarterSpec` library. Each
+counterexample then concludes `¬ VerifiedCall Spec image stackBytes` for every
+stack budget, so no certificate can exist for that linked executable.
 
 The tactic is scoped to the witness's whole-space PMA and fixed system-register
 configuration. It accepts a contiguous table packing the relevant linked
 images, tracks x1 through x31, and covers the step lemmas used in the fixtures.
-It is suitable for concrete probes on the development branch. Wider platform
+It also covers the `or`, `srli`, and `slli` lemmas that the original recursive
+implementation needs. It is suitable for concrete probes on the development branch. Wider platform
 or instruction coverage can be added when a concrete proof calls for it.
 
 ## Acceptance experiments
@@ -53,6 +64,38 @@ or instruction coverage can be added when a concrete proof calls for it.
   The prefix rules out a `CallResult` within that range.
 - Changing only the four-222 execution theorem's claimed `a0` to 24 causes
   Lean to reject the final register-read proof with a type mismatch.
+- The original recursive implementation shifts the 128-bit input right by one
+  bit per call and recurses until it is zero. On input `[2, 0, 0, 0]` Sail
+  reaches `sp = 0x4fa0` after 57 steps, at the third 32-byte frame. The
+  96 bytes used exceed the 64-byte budget by 32 bytes. This is the
+  57-instruction prefix that the earlier hand-written counterexample
+  established instruction by instruction.
+- Specification level: `Wrong.noCertificate`, `Recursive.noCertificate`, and
+  `OriginalRecursive.noCertificate` each prove
+  `∀ stackBytes, ¬ VerifiedCall Spec image stackBytes` against the starter's
+  approved `popcount128` `Spec`, with `image` the checked linked executable.
+
+Proof-body line counts include the final register observations and exclude
+the statement, fixture data, and separately checked instruction tables.
+Proof construction is elapsed time with cached dependencies, including the
+ordinary kernel check. Kernel replay checks the saved module independently
+and includes import time. Decoder construction is a separate one-time cost.
+
+| Experiment | Steps | Proof body | Proof construction | Independent kernel replay |
+| --- | ---: | ---: | ---: | ---: |
+| Four-222 return | 130 | 7 lines | 79 s | 17.43 s |
+| Recursive stack prefix | 34 | 5 lines | 20 s | 7.03 s |
+| False four-222 claim | 130 | 7 lines | 77.68 s to rejection | No proof artifact |
+| Original recursive stack prefix | 57 | 5 lines | 42.50 s | 7.50 s |
+
+The original recursive row's construction time covers its whole module: the
+57-step prefix, the `Admissible` witness (19 lines), and the
+`noCertificate` refutation (12 lines). For the other two fixtures, the
+`Admissible` witness takes about 45 lines because their packed image holds two
+linked symbols and, for four-222, a constant pool. Each contract module takes
+about 6 s to construct and about 4.7 s to replay. The shared
+`ConcreteContract` and `ConcretePopcountWitness` modules took 12.58 s and
+5.83 s to construct.
 
 Proof-body line counts include the final register observations and exclude
 the statement, fixture data, and separately checked instruction tables.
@@ -67,7 +110,8 @@ and includes import time. Decoder construction is a separate one-time cost.
 | False four-222 claim | 130 | 7 lines | 77.68 s to rejection | No proof artifact |
 
 The decoder modules took 156 s for the four-222 fixture and 134 s for the
-recursive fixture. Their independent kernel replays took 70.33 s and 54.39 s,
+recursive fixture, and 102.89 s for the original recursive fixture. Their
+independent kernel replays took 70.33 s, 54.39 s, and 51.27 s,
 respectively.
 
 A store-load-return smoke test passed using both `run` and `Prefix`. An untaken
@@ -77,7 +121,7 @@ the three standard Lean axioms and the existing 69 Sail extern stubs.
 
 ## Reproduction
 
-From the branch worktree, use `just export-starter` on two disposable directories
+From the branch worktree, use `just export-starter` on three disposable directories
 outside the repository. The fixture Rust and harness are from riscfree
 `867e9feec38e`, using Rust 1.100.0 and the starter's `riscv32im` build.
 For the wrong-result export, insert
@@ -85,9 +129,12 @@ For the wrong-result export, insert
 `src/lib.rs`. The recursive export uses
 [`starter-popcount128-recursive.patch`](../scripts/fixtures/starter-popcount128-recursive.patch).
 It implements a non-tail-recursive helper around the same population-count
-operation. The handover did not identify the sources of the earlier 635-line
-attempt, so this experiment uses a new recursive fixture and provides its
-source patch.
+operation. The original recursive export uses
+[`starter-popcount128-original-recursive.patch`](../scripts/fixtures/starter-popcount128-original-recursive.patch),
+which reconstructs the earlier hand-proved implementation: its 57-step prefix
+to the first out-of-budget stack pointer matches that counterexample. Its
+recursive call targets `popcount128` itself, which the ELF checker accepts as
+a call to the routine's own checked entry.
 
 Build each export without changing its harness tests. Use
 `python3 infrastructure/scripts/build_harness.py infrastructure/emulator` to
@@ -98,11 +145,17 @@ From the riscfree worktree, run the independent ELF check after building the
 fixture modules.
 
 ```bash
-lake build Riscfree.Linked InstructionTests.ConcreteWrongRun InstructionTests.ConcreteRecursiveRun
-bash scripts/check-concrete-fixtures.sh /path/to/wrong-result-elf /path/to/recursive-elf
+lake build Riscfree.Linked InstructionTests.ConcreteWrongContract \
+    InstructionTests.ConcreteRecursiveContract InstructionTests.ConcreteOriginalRecursiveRun
+bash scripts/check-concrete-fixtures.sh /path/to/wrong-result-elf /path/to/recursive-elf \
+    /path/to/original-recursive-elf
 lake env lean --run scripts/KernelCheck.lean Riscfree.RV32.Concrete \
+    Riscfree.RV32.ConcreteContract InstructionTests.ConcretePopcountWitness \
     InstructionTests.ConcreteWrongCode InstructionTests.ConcreteRecursiveCode \
-    InstructionTests.ConcreteWrongRun InstructionTests.ConcreteRecursiveRun
+    InstructionTests.ConcreteOriginalRecursiveCode \
+    InstructionTests.ConcreteWrongRun InstructionTests.ConcreteRecursiveRun \
+    InstructionTests.ConcreteWrongContract InstructionTests.ConcreteRecursiveContract \
+    InstructionTests.ConcreteOriginalRecursiveRun
 ```
 
 The ELF checker verifies the symbol sizes, linked addresses and bytes, the

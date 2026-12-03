@@ -27,3 +27,9 @@ roots = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.Nonvacuit
   "Riscfree.RV32", "Riscfree.StateRun"]
 globs = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.+", "SortedMap.+", "RangeInsert.+", "Riscfree.Elf", "Riscfree.FixedElf", "Riscfree.Linked", "Riscfree.NormalForm",
   "Riscfree.RV32.+", "InstructionTests.+", "Riscfree.StateRun"]
+
+# Counterexample tests import the exact statement shipped in the starter.
+[[lean_lib]]
+name = "StarterSpec"
+srcDir = "starter/proof"
+globs = ["Routines.Popcount128.Spec"]

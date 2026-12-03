@@ -59,6 +59,22 @@ Import `Riscfree.RV32.Instructions` and reuse the step lemmas listed in
 lemmas under `proof/Riscfree/` when a routine needs one. Preserve the meaning
 of existing definitions.
 
+## Prove a concrete counterexample
+
+Import `Riscfree.RV32.ConcreteContract`. Use the checked linked instruction
+table and its `TableDecodes` proof. Set the initial PC and integer registers
+with `Concrete.Snapshot` over a `Witness.machine` containing the linked words
+and concrete data. Prove a `Concrete.Prefix` with
+`concrete_run <steps> from <table byte address> using <table>, <decoding proof>`.
+Choose the prefix that reaches the first return or the offending stack state.
+
+Prove `Admissible` against the unchanged approved behavior for that same
+starting machine. `Concrete.System.callEntry` supplies the ABI part from the
+witness's register configuration and your loaded-image and stack facts.
+Apply `trace.rejectReturn admissible returned badPost` for a wrong return,
+or `trace.rejectStack admissible outside` for a stack violation. The resulting
+theorem refutes `CorrectCall` for the stated stack requirement.
+
 ## What you preserve
 
 Never edit these to make a check pass. If one seems wrong, stop and ask.

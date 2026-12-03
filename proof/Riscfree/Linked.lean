@@ -221,7 +221,9 @@ def verifyRoutine (path : String) (routine : Routine) : IO Unit := do
         let calleeAddress ← symbolAddress path callee
         pure (if calleeAddress == target && (address : Int) + offset == (calleeAddress : Int) then
           some callee else none)
-      unless helper || !declared.isEmpty do
+      -- A resolved call back to this image's entry is a recursive call.
+      let selfCall := (address : Int) + imageOffset == (target : Int)
+      unless selfCall || helper || !declared.isEmpty do
         throw (IO.userError s!"{symbol}: the transfer at byte offset {4 * transfer.index} \
           reaches 0x{String.ofList (Nat.toDigits 16 target)}, which is neither a helper image of \
           {routine.symbol} nor a declared callee at the offset its proof assumes")
