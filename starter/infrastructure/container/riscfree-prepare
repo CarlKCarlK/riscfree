@@ -1,9 +1,7 @@
 #!/bin/sh
-# The container's entry point. It gives the current user a writable home, and
-# in a riscfree starter checkout with no `.lake` yet it copies the image's
-# prebuilt Lean build into it (as the current user, so the host user owns the
-# files). Then it runs the given command. Lake's traces decide what may be
-# reused: a module whose sources or options differ from the image's is rebuilt.
+# The container entry point also runs before the starter's Lake recipes.
+# Give the user a writable home and seed a fresh checkout with the compatible
+# image build. Lake rechecks source and dependency traces before reuse.
 set -eu
 prebuilt=/opt/riscfree-starter
 
@@ -21,25 +19,47 @@ if [ "${HOME:-}" = /home/ubuntu ] && [ "$(id -un 2>/dev/null)" = ubuntu ] &&
     (umask 077 && mkdir -p "$HOME/.codex")
 fi
 
-# Copy the image's compiled Lean build into `.lake` unless it is there already.
-# `.lake` may be missing, or exist but be empty (for example a mount point), so
-# copy into it in place. The marker makes an interrupted copy start over: a copy
-# overwrites whatever it finds.
 copying=.lake/.riscfree-copying
-if [ -f lakefile.toml ] && [ -f infrastructure/RISCFREE_EXPORT.toml ] \
-    && { [ ! -e .lake/packages ] || [ -e "$copying" ]; }; then
-    echo "riscfree-prepare: copying the prebuilt Lean build into .lake (about 8 GB, once)" >&2
-    rm -rf .lake.partial  # left by earlier versions of this script
-    mkdir -p .lake
-    touch "$copying"
-    # A plain copy: it preserves no timestamps, owner, or permissions, which some
-    # mounts refuse to set. Lake does not need them: it decides what to rebuild
-    # from content hashes. The files belong to the current user.
-    if ! cp -R "$prebuilt/lake/." .lake/; then
-        echo "riscfree-prepare: copying into .lake failed (see the messages above);" \
-            "the next start tries again" >&2
-        exit 1
+needs_seed() {
+    # Read the marker after the directories. The copier creates the marker
+    # first and removes it only once both directories are ready.
+    [ ! -L .lake ] && [ ! -L .lake/packages ] && [ ! -L .lake/build ] \
+        && [ ! -L "$copying" ] \
+        && { { [ ! -e .lake/packages ] && [ ! -e .lake/build ]; } || [ -f "$copying" ]; }
+}
+
+seed_lake() {
+    if [ ! -d "$prebuilt/lake" ] || [ ! -f lakefile.toml ] \
+        || [ ! -f infrastructure/RISCFREE_EXPORT.toml ] || ! needs_seed; then
+        return
     fi
-    rm "$copying"
-fi
+
+    for pin in lean-toolchain lake-manifest.json; do
+        [ -f "$pin" ] || return 0
+        checksum=$(sha256sum "$pin")
+        if ! grep -Fxq "\"$pin\" = \"${checksum%% *}\"" "$prebuilt/RISCFREE_EXPORT.toml"; then
+            echo "riscfree-prepare: image artifacts have different Lean pins; Lake will build the checkout" >&2
+            return
+        fi
+    done
+
+    mkdir -p .lake
+    (
+        # The marker belongs to the copy under this lock. Other startup and
+        # verification processes must wait until the cache is ready.
+        flock -x 9
+        needs_seed || exit 0
+        echo "riscfree-prepare: copying the prebuilt Lean build into .lake (about 8 GB, once)" >&2
+        touch "$copying"
+        # Copy in place to support a mounted .lake directory. A plain copy
+        # lets the files belong to the current user, including on Windows mounts.
+        if ! cp -R "$prebuilt/lake/." .lake/; then
+            echo "riscfree-prepare: copying into .lake failed; retry to finish seeding" >&2
+            exit 1
+        fi
+        rm "$copying"
+    ) 9>>.lake/.riscfree-seed.lock
+}
+
+seed_lake
 exec "$@"

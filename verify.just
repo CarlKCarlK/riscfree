@@ -68,9 +68,20 @@ kernel-check jobs="auto":
     rm -r "$results"
     exit "$status"
 
+# The starter may have been cloned after the container's entry point ran.
+# Native riscfree and the image build stage have no prebuilt image cache here.
+[private]
+seed-proof-cache:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    prepare="{{verify-scripts}}/../container/riscfree-prepare"
+    if [[ -x "$prepare" && -d /opt/riscfree-starter/lake ]]; then
+        "$prepare" true
+    fi
+
 # Fetch the locked sources before restoring artifacts or scanning proof sources.
 [private]
-fetch-proof-deps:
+fetch-proof-deps: seed-proof-cache
     #!/usr/bin/env bash
     set -euo pipefail
     if diagnostics=$(lake --no-ansi env true 2>&1); then
@@ -86,7 +97,7 @@ fetch-proof-deps:
 
 # Fetch Mathlib's official artifacts when needed, then build the project proofs.
 [private]
-build-proofs:
+build-proofs: seed-proof-cache
     #!/usr/bin/env bash
     set -euo pipefail
     mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }

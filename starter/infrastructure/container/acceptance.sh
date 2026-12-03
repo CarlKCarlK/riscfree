@@ -93,7 +93,8 @@ container --rm --tmpfs /home/ubuntu:uid=1000,gid=1000,mode=0700 \
     "$image" sh -ec "$check_development_home"
 echo "| Private agent state directory writable by the development user | yes |" >> "$summary"
 
-# 1. A fresh clone, then `just verify`.
+# 1. A fresh clone, then verification with startup already out of the way,
+# as when a reader clones inside a running container.
 start=$(date +%s)
 if [[ "$engine" == wslc ]]; then
     "$cli" clone-volume "$source" "$volume" "$image" "$owner"
@@ -101,7 +102,14 @@ else
     git clone -q "$source" "$reader"
 fi
 verify_output="$work/verify-output.log"
-run just verify | tee "$verify_output"
+container --rm --user "$owner" "${workspace[@]}" --entrypoint sh "$image" -ec '
+    if [ ! -w "${HOME:-/}" ]; then
+        HOME=$(mktemp -d)
+        export HOME
+    fi
+    just verify
+    grep -Fq "copying the prebuilt Lean build" target/checks/logs/verify.*/dependencies.log
+' | tee "$verify_output"
 grep -Eq '^PASS QEMU tests[[:blank:]]+[0-9]+\.[0-9]{3} s$' "$verify_output"
 grep -q '^verify: PASS' "$verify_output"
 if grep -q ': rejected as expected$' "$verify_output"; then
