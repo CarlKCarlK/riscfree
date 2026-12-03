@@ -17,7 +17,7 @@ git pull
 rm -rf .lake
 ```
 
-and pull the image (`docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.3`, or
+and pull the image (`docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.4`, or
 `wslc pull` with WSL Containers). A Codespace picks up a new image when you
 create a new codespace.
 
