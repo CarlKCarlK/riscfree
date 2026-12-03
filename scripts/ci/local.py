@@ -211,9 +211,11 @@ def host_proof(run, directory, args):
         linked_call = "Check linked helper calls and cumulative stack depth"
         if linked_call in proof_steps:
             run.step("proof-linked-call", directory, [*BASH, proof_steps[linked_call]], env)
-        concrete_fixtures = "Check the three concrete counterexample ELFs"
-        if concrete_fixtures in proof_steps:
-            run.step("proof-concrete-fixtures", directory, [*BASH, proof_steps[concrete_fixtures]], env)
+        for concrete_fixtures in ("Check registered concrete counterexamples and rejection cases",
+                                  "Check the three concrete counterexample ELFs"):
+            if concrete_fixtures in proof_steps:
+                run.step("proof-concrete-fixtures", directory, [*BASH, proof_steps[concrete_fixtures]], env)
+                break
         if args.full:
             run.step("proof-kernel", directory, ["just", "kernel-check"], env)
 
