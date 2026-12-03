@@ -80,9 +80,6 @@ with the interactive approval command after reviewing the behavior and
 shared machine contract. Before approval, use the linked checks and kernel
 replay independently. A passing QEMU run is a separate cross-check.
 
-The older variant patches and experiment runner remain in the source tree.
-Their release-era layout is at source commit `0a04689`, with standalone
-export `94a1c417`. The earlier PIC worktree is
-`../worktrees/riscfree-starter-export-constant-data` and its scratch evidence
-is in `~/deldir/starter-export-constant-data`. The redesign's verification
-job exercises its own constant-pool fixture and four-222 counterexample.
+The development checks keep the constant-pool fixture and four-222
+counterexample. The [historical fixture index](starter-fixture-history.md)
+records the earlier optimization and behavioral experiments.

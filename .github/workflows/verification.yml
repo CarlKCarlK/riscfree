@@ -167,6 +167,8 @@ jobs:
       # The cache actions save only after this job succeeds. Always run the verifier.
       - name: Elaborate proofs, audit axioms, and check the linked ELFs
         run: /usr/bin/time -v just prove
+      - name: Check linked helper calls and cumulative stack depth
+        run: bash scripts/check-starter-linked-call.sh "$RUNNER_TEMP/linked-call"
       - name: Replay declarations through Lean's kernel
         if: ${{ inputs.full }}
         run: /usr/bin/time -v just kernel-check 2
@@ -210,17 +212,7 @@ jobs:
             "$RUNNER_TEMP/approvals" > "$approvals"
           expect_rejection 'approved statement or digest differs' 'a statement whose digest differs'
           cp "$RUNNER_TEMP/approvals" "$approvals"
-          spec=proof/Routines/Popcount128/Spec.lean
-          cp "$spec" "$RUNNER_TEMP/starter-spec"
-          # Edit an approved definition that every proof still accepts, so only
-          # the approval guard can reject it, and require the digest to change.
-          approved_digest=$(just statement-digest popcount128 Routines.Popcount128.Spec)
-          sed -i 's/^def stackBudget : Nat := 64$/def stackBudget : Nat := 128/' "$spec"
-          grep -Fx 'def stackBudget : Nat := 128' "$spec"
-          edited_digest=$(just statement-digest popcount128 Routines.Popcount128.Spec)
-          [[ "$edited_digest" != "$approved_digest" ]] || { echo "the specification edit did not change the digest" >&2; exit 1; }
-          expect_rejection 'approved statement or digest differs' 'a statement with an edited approved definition'
-          cp "$RUNNER_TEMP/starter-spec" "$spec"
+          bash infrastructure/scripts/check_statement_edit.sh
           git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -q -m export
           just reset-proof popcount128
           just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"

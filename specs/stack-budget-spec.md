@@ -14,7 +14,7 @@ Chat 3 added a volatile write of 42 to an unrelated `static mut CANARY` at
 linked code ends with `lui a2, 0x80002; zext.b a0, a1; li a1, 42;
 sw a1, -0xa8(a2); ret`, and `just verify` passes every stage against the
 approved digest. The implementation, its proof, and its modified nonvacuity
-witness are preserved as `scripts/fixtures/starter-popcount128-canary-loophole.patch`.
+witness are indexed in the [historical fixture record](../docs/starter-fixture-history.md).
 
 ### Root cause
 
@@ -238,10 +238,10 @@ All are kernel-checked, and each test fails before the change and passes after:
   global, a volatile store of the value already there, a store later undone, a
   load from memory that is neither stack nor readable, a load of the routine's
   own code, and positive frame-slot and declared-byte cases). The experiments
-  script applies `starter-popcount128-canary-ported.patch`, the CANARY
-  implementation with its proof ported to the new contract, and requires two
-  rejections: over budget (`stackBytes ≤ stackBudget` is false), and, with a
-  64-byte stack, at the store (no `sp` puts `0x80001f58` inside the stack).
+  script applied the [ported CANARY fixture](../docs/starter-fixture-history.md).
+  The over-budget variant failed `stackBytes ≤ stackBudget`. The 64-byte
+  variant failed at the store because some admissible stacks excluded
+  `0x80001f58`.
   Both alternative implementations, including the 16-byte stack one, prove
   the new statement.
 
