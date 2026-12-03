@@ -522,6 +522,8 @@ for use with [Dev Containers](https://containers.dev),
 
 The check recipes use [just](https://github.com/casey/just), and
 [GitHub Actions](https://docs.github.com/en/actions) runs them on hosted Linux.
+The local CI runner reads the hosted workflow's shell steps with
+[PyYAML](https://pyyaml.org/).
 
 The bounded-vector research uses
 [`heapless`](https://github.com/rust-embedded/heapless), by Jorge Aparicio,
