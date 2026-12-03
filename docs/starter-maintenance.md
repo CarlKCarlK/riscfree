@@ -49,6 +49,46 @@ gh workflow run verification.yml -R CarlKCarlK/riscfree --ref starter-export -f 
 gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
 ```
 
+## 0.1.4 handoff
+
+- Source `ac8d25800ff79f62a544159efc3691d0a9c63195` integrates Chat 2's
+  concrete-execution branch (`9e946c0`, which includes the starter
+  simplification `29a551d`) and the 0.1.3 publication record. The owner
+  accepted the integration review and approved the 0.1.4 scope. The
+  approved statement digest is unchanged:
+  `de50a07be5da24ae753a7cd54dffdd366086d973ae8c5c6a507f6894822d188a`.
+- Source `ac8d258` passed normal verification, full verification with kernel
+  replay, and the fresh-clone workflow. The integration candidate `80cfd06`,
+  whose export differs only in provenance, passed them too.
+  [Source verification](https://github.com/CarlKCarlK/riscfree/actions/runs/47038687987) · [Full verification](https://github.com/CarlKCarlK/riscfree/actions/runs/47038686021) · [Fresh-clone acceptance](https://github.com/CarlKCarlK/riscfree/actions/runs/47038689690)
+- Public export `b9808ec6376e4f01eea18e72657d56822e29781d` passed the public
+  proof and QEMU jobs. Its development images passed amd64 and arm64 image
+  acceptance and published the combined development index.
+  [Public verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47038755252) · [Image acceptance](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47038753716)
+- The owner authorized publishing 0.1.4. The `v0.1.4` tag is at export
+  `b9808ec6`. Both tag verification jobs passed. Both architecture images
+  passed acceptance, and the workflow published the multi-architecture index
+  and provenance attestation. The independently verified index digest is
+  `sha256:3ebd5d363bbcbbb4b96c1c30477dfda72b83eb7bcb911dc285323232c9f2fb9d`.
+  `gh attestation verify` confirms that digest, built by `image.yml` at
+  `refs/tags/v0.1.4`.
+  [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47051529837) · [Tag image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47051529875)
+
+The release ships the concrete Sail execution infrastructure
+(`Riscfree.RV32.Concrete` and `ConcreteContract`) and starter guidance for
+proving counterexamples. The ELF checker now accepts a routine's recursive
+call to its own entry. A shared script tests that an edited approved statement
+needs a new approval. The starter no longer ships riscfree's internal test
+modules. riscfree keeps the kernel-checked counterexamples that refute
+`VerifiedCall` for the four-222, recursive, and original recursive
+implementations against the approved statement. Three follow-ups are deferred
+in `specs/todo.md`: CI for the counterexample fixture ELF checks, admissibility
+helpers or a worked starter counterexample, and custom-tactic I/O in the
+source audit. riscfree-starter had no open issues or pull requests at the tag
+check. riscfree's only open pull request, the unrelated XIAO ESP32-C3 blinky
+firmware, is deferred. The tagged standalone source had no release-blocking
+markers.
+
 ## 0.1.3 handoff
 
 - On December 2, 2026, the owner approved the fixed-address `popcount128`
