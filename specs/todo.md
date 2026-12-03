@@ -124,6 +124,26 @@ Use the same initial prompt for comparable trials:
 
 ## Starter release status and completed development
 
+### After 0.1.7: reusable address and layout proofs
+
+- [x] Run the proof automation pilot on Lean 4.28.0-rc1 with nine extracted
+  correctness and counterexample obligations. Targeted `simp only` followed
+  by `omega` closed four. The same preprocessing followed by `lia` or
+  `grind` closed three each. Hinted `grind` closed five, and 231 timed
+  declarations passed independent kernel replay. The explicit
+  `grind only` header-offset proof survived removal of its default
+  `BitVec.toNat_add` registration. The wrapped frame reproduced the
+  kernel recursion failure. The benchmark, inputs, and rerun instructions
+  are in `experiments/lean-automation/` on `post-017-proof-layout`.
+- [ ] After 0.1.7, integrate the separate `post-017-proof-layout` candidate.
+  It shares no-wrap frame and array bounds, composes layout facts directly
+  in RawVec and the counterexample contracts, and adds checked examples to
+  the starter proof guide. Keep the cache recovery release scope intact.
+  Re-export from the eventual integration revision and run the standard
+  starter gates with the existing approved statement and trust checks.
+  Try the guide and lemmas in fresh reader experiments before claiming any
+  reduction in proof-construction effort.
+
 ### 0.1.7: reader cache recovery
 
 - [x] Implement a candidate fix for the clone-after-start workflow reported
