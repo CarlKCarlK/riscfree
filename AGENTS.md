@@ -107,9 +107,12 @@ the linked-code checks, and the platform premises.
      tag refuses `:dev` references.
   2. `just export-starter <clone of riscfree-starter>`, commit there as
      "Starter <version> exported from riscfree <commit>", and push `main`.
-  3. In riscfree-starter, run the `Container image` workflow manually (after
-     the local tests pass); it builds both architectures and runs
-     `infrastructure/container/acceptance.sh`.
+  3. In riscfree-starter, run the `Container image` workflow manually; it
+     builds both architectures and runs
+     `infrastructure/container/acceptance.sh`. Start it, and riscfree's
+     `Verification` runs, in parallel with the local laptop image build and
+     acceptance, not after them. Hand the owner the local image as soon as
+     local acceptance passes, without waiting for hosted CI.
   4. The maintainer pushes the tag `v<version>` to riscfree-starter (agents
      prepare the command but do not push tags). The workflow then publishes
      `ghcr.io/carlkcarlk/riscfree-starter:<version>` with a provenance

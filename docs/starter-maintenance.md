@@ -44,6 +44,13 @@ same version against the export manifest and any release tag.
    succeed. A GitHub Release entry is a separate operation from the tag
    and image workflow.
 
+Run local and hosted CI in parallel. Once the candidate source is committed,
+start the laptop image build and fresh-volume acceptance
+(`scripts/ci/remote.py ... image --tag <tag>`) and, at the same time, steps
+2 through 4. Neither waits for the other. Give the owner the tested local
+image as soon as local acceptance passes. The tag in step 5 waits for every
+local and hosted gate.
+
 Use `gh run view -R OWNER/REPO RUN --json jobs` for job URLs and
 `gh run watch -R OWNER/REPO RUN --exit-status` for monitoring. Review the
 [past behavioral handoff](../specs/handoff.md) for the container cache and
