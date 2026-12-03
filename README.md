@@ -1,8 +1,8 @@
 # riscfree
 
-ESP32-C3 firmware for the LuatOS Core Board. Rust places a fixed `u128` on the
+Firmware for the Seeed Studio XIAO ESP32-C3. Rust places a fixed `u128` on the
 stack in data RAM, passes its address to an assembly popcount, and reports the
-returned `u8` over serial:
+returned `u8` over the board's native USB serial port.
 
 ```text
 popcount(0xd3a57c1902efb6489d306a17c2f5804b) = 61
@@ -417,7 +417,9 @@ After installing the build tools above, install the flashing tool:
 cargo install espflash --locked --version 4.5.0
 ```
 
-In WSL 2, attach the board with `hey attach-esp` if the global recipe is installed.
+Connect the XIAO ESP32-C3 over USB-C. In WSL 2, attach the board with
+`hey attach-esp` if the global recipe is installed. The popcount demos print
+their results in the USB serial monitor at 115200 baud.
 
 ```bash
 just check     # Type-check the firmware

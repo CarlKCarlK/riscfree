@@ -35,7 +35,7 @@ build-raw-vec: fetch-range-insert
         printf '%s\n' '#eval linkedBytes ["range-insert", "{{firmware_release}}/examples/raw_vec", "range-insert-shim", "{{firmware_release}}/examples/raw_vec", "sorted-map", "{{firmware_release}}/examples/raw_vec"]'
     } | lake env lean -DwarningAsError=true --stdin
 
-# Flash the checked demo and print its UART test results.
+# Flash the checked demo and print its USB serial test results.
 run-raw-vec: build-raw-vec
     espflash flash --monitor {{firmware_release}}/examples/raw_vec
 
