@@ -3,33 +3,56 @@
 These rules add to the shared preferences in `~/.codex/AGENTS.md` and win where
 they are more specific.
 
+## Starting a task
+
+- Fetch `origin/main` and read the canonical checklist with
+  `git show origin/main:specs/todo.md`. Do not use a stale branch copy as
+  the project-wide checklist.
+- For starter development, release engineering, or reader infrastructure,
+  also read [starter workflow](docs/starter-workflow.md) and
+  [local starter CI](docs/starter-local-ci.md). In older worktrees, read
+  these from `origin/main`. Read the current maintenance record from
+  `origin/starter-export:docs/starter-maintenance.md` for release work.
+- Check the assigned scope, existing worktrees, exact revisions, active
+  jobs, and relevant handoff records before changing anything. Do not
+  repeat completed work or interfere with another agent's job.
+- Record significant results, limitations, and next steps in durable
+  files. Coordinate updates to the canonical checklist on `main`.
+
 ## Branches
 
 - Work on `main`. Create or switch to another branch only when given
-  permission.
+  permission. An explicit assignment to an existing branch or worktree
+  grants permission to use it for that task.
 - This is a fast-moving preliminary project: commit and push to `main` without
   asking once a change is complete and its self-review and checks pass.
+- Do not merge unrelated development branches, overwrite another agent's
+  work, or advance shared starter release refs outside the assigned scope.
 
-## Starter releases: run local and hosted CI in parallel
+## Starter releases: prioritize local experiments and parallel CI
 
-- Once a starter release candidate is committed, start local CI and hosted
-  GitHub Actions CI at the same time. Do not wait for one before starting
-  the other.
-- Local CI: the laptop image build and fresh-volume acceptance
+- Deliver a reproducible local alpha suitable for reader experiments as
+  early as possible. Reuse compatible Lean artifacts without weakening
+  verification. Distinguish alpha, locally accepted production candidate,
+  and public release.
+- Once a production candidate is committed, start local CI and hosted
+  GitHub Actions CI concurrently. Start eligible hosted checks on the
+  candidate while respecting active release reservations on shared refs.
+  Keep optional benchmarks off the critical path.
+- Local CI uses the laptop image build and fresh-volume acceptance
   (`scripts/ci/remote.py ... image --tag <tag>`), under the shared laptop
-  build lock and thermal guard.
-- Hosted CI, started immediately: push the candidate source to
-  `starter-export` and dispatch `Verification` with `full` and with
-  `fresh_starter`. Check that a fresh export of that source is byte-identical
-  to the reviewed export. Push that export to riscfree-starter `main` and
-  dispatch `Container image`.
-- As soon as local acceptance passes, give the owner the tested local image
-  and the commands to use it. Do not wait for hosted CI.
-- Push the version tag only after every local and hosted gate passes and
-  the owner has authorized the release. Then verify the tag, the published
-  image index, its provenance and its attestation.
-- The full sequence and per-release records are in
-  `docs/starter-maintenance.md` on the `starter-export` line.
+  build lock and thermal guard. Give the owner usable desktop artifacts
+  and commands as soon as they are ready.
+- Hosted CI covers normal and full source verification, fresh-starter
+  acceptance, reproducible export, standalone verification, and both
+  architecture image builds. Coordinate shared refs with the active
+  release owner; never displace an in-flight release. See the workflow
+  document and the maintenance record for dispatch and publication steps.
+- Push the version tag only after every required local and hosted gate
+  passes and the owner has authorized that release. Then verify the tag,
+  published image index, provenance, and attestation.
+- Start preparing subsequent versions without waiting for public
+  publication, while preserving distinct revisions, images and baselines.
 
 ## README credits
 

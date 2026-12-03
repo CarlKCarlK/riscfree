@@ -29,11 +29,13 @@ accelerate an experiment or a release.
 - [ ] Run independent reader experiments on the locally accepted 0.1.5
   image, beginning with four-222 and then the original recursive popcount.
   Repeat on 0.1.6. Compare results with the 0.1.4 experiments below.
-- [ ] Consolidate durable project workflow instructions in a repository
+- [x] Consolidate durable project workflow instructions in a repository
   document referenced by `AGENTS.md`. Cover worktrees, handoffs, laptop
   access and build lock, thermal safeguards, local alphas, CI, publication,
   and experimental baseline setup. Avoid requiring new chats to reconstruct
   operational knowledge from old conversations.
+  See the [starter workflow](../docs/starter-workflow.md) and
+  [local starter CI runbook](../docs/starter-local-ci.md).
 - [ ] Review the reader results before choosing further proof infrastructure
   work. Prioritize observed blockers over speculative improvements.
 
