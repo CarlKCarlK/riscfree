@@ -50,15 +50,20 @@ In VS Code on Windows:
 Use a local VS Code window (if its bottom-left corner says "WSL: Ubuntu",
 choose **File → New Window**):
 
-1. Press Ctrl+Shift+P and run **Dev Containers: Attach to Running
-   Container...**, then pick `riscfree-starter`.
-2. In the new window, choose **File → Open Folder** and enter
-   `/workspace/riscfree-starter`.
+Press Ctrl+Shift+P and run **Dev Containers: Attach to Running
+Container...**, then pick `riscfree-starter`.
 
 The first time, VS Code installs its server in the container, which takes a
-minute or two.
+minute or two. The first attachment opens an empty VS Code window.
 
-### 4. Check the Lean and Rust extensions
+### 4. Open the starter folder
+
+**In the attached window, choose File → Open Folder and enter
+`/workspace/riscfree-starter`.** The Explorer should show `justfile`, `src`,
+and `proof`. The folder you open here becomes the working directory for new
+integrated terminals.
+
+### 5. Check the Lean and Rust extensions
 
 The starter asks for **Lean 4** (publisher `leanprover`) and
 **rust-analyzer** (publisher `rust-lang`) in two ways. The image's dev
@@ -72,10 +77,17 @@ Windows copy can be ignored.) Thanks to the home volume, they stay installed.
 Open `proof/Routines/Popcount128/Spec.lean` and hover over a name to see
 Lean's information; open `src/lib.rs` to see rust-analyzer's types.
 
-### 5. Verify
+### 6. Verify
 
-In the integrated terminal (**Terminal → New Terminal**), which runs in the
-container:
+Choose **Terminal → New Terminal**. The prompt should look like this:
+
+```text
+(riscfree-starter) /workspace/riscfree-starter$
+```
+
+If `just` reports `error: no justfile found`, you are probably in the wrong
+directory. Use **File → Open Folder** to open `/workspace/riscfree-starter`,
+then open a new terminal. Run:
 
 ```bash
 just verify
@@ -87,8 +99,9 @@ at the end. Use `just verify verbose` for the full terminal output.
 ### Later
 
 - **Resume:** after restarting Windows, start the container again in
-  PowerShell with `wslc start riscfree-starter`, then attach as in step 3
-  (**File → Open Recent** lists the folder).
+  PowerShell with `wslc start riscfree-starter`, then attach as in step 3.
+  If the Explorer is empty, open the folder as in step 4
+  (**File → Open Recent** also lists it after the first time).
 - **Stop** it with `wslc stop riscfree-starter`.
 - **A terminal without VS Code:** `wslc exec -it riscfree-starter bash`.
 - **Coding agents:** install your agent (for example Claude Code or Codex,
