@@ -1,4 +1,5 @@
 import RawVec.Access
+import Riscfree.RV32.Address
 
 /-!
 # The size-independent part of `RawVec<T>::insert`
@@ -158,9 +159,8 @@ theorem ofWordNat (word : Word) : BitVec.ofNat 32 word.toNat = word := by
 
 theorem headerOffset {original : Machine} {call : Call α} (header : Header original call) (offset : Nat) (bound : offset ≤ 8) :
     (call.header + BitVec.ofNat 32 offset).toNat = call.header.toNat + offset := by
-  have fits := header.fits
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : offset < 2 ^ 32)]
-  exact Nat.mod_eq_of_lt (by omega)
+  exact Address.addOffsetToNat (Address.offset_lt header.fits
+    (Nat.lt_of_le_of_lt bound (by decide)))
 
 variable [Element α]
 
@@ -206,20 +206,15 @@ def unchanged (call : Call α) (before after : ByteMemory) : Prop :=
 
 theorem slotSucc (call : Call α) (index : Nat) :
     call.slot (index + 1) = call.slot index + Element.bytes α := by
-  unfold slot
-  rw [Nat.mul_succ]
-  omega
+  simp only [slot, Nat.mul_succ, Nat.add_assoc]
 
 theorem slotMono (call : Call α) {low high : Nat} (le : low ≤ high) :
     call.slot low ≤ call.slot high := by
-  unfold slot
-  have := Nat.mul_le_mul_left (Element.bytes α) le
-  omega
+  exact Nat.add_le_add_left (Nat.mul_le_mul_left (Element.bytes α) le) _
 
 theorem slotBefore (call : Call α) {low high : Nat} (lt : low < high) :
     call.slot low + Element.bytes α ≤ call.slot high := by
-  rw [← slotSucc]
-  exact call.slotMono lt
+  exact Address.slotEnd_le lt
 
 end Call
 
@@ -247,9 +242,7 @@ variable {codeBytes : Nat} {base : Word} {original : Machine} {call : Call α}
 -- Every byte of every element up to the spare slot is addressable.
 theorem slotFits (buffer : Buffer codeBytes base original call) {index : Nat}
     (bound : index ≤ call.length.toNat) : call.slot index + Element.bytes α ≤ 2 ^ 32 := by
-  have before := call.slotBefore (show index < call.length.toNat + 1 by omega)
-  have fits := buffer.fits
-  omega
+  exact Nat.le_trans (call.slotBefore (Nat.lt_succ_of_le bound)) buffer.fits
 
 theorem slotNat (buffer : Buffer codeBytes base original call) {index : Nat}
     (bound : index ≤ call.length.toNat) : (call.wordSlot index).toNat = call.slot index := by
@@ -262,10 +255,10 @@ theorem slotNat (buffer : Buffer codeBytes base original call) {index : Nat}
 theorem slotOffset (buffer : Buffer codeBytes base original call) {index offset : Nat}
     (bound : index ≤ call.length.toNat) (inside : offset < Element.bytes α) :
     (call.wordSlot index + BitVec.ofNat 32 offset).toNat = call.slot index + offset := by
-  have fits := slotFits buffer bound
-  rw [BitVec.toNat_add, slotNat buffer bound, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (show offset < 2 ^ 32 by omega)]
-  exact Nat.mod_eq_of_lt (show call.slot index + offset < 2 ^ 32 by omega)
+  have addressFits : (call.wordSlot index).toNat + offset < 2 ^ 32 := by
+    rw [slotNat buffer bound]
+    exact Address.offset_lt (slotFits buffer bound) inside
+  rw [Address.addOffsetToNat addressFits, slotNat buffer bound]
 
 -- `slli` by `shift` and `add` compute an element's address when elements
 -- occupy `2 ^ shift` bytes.
