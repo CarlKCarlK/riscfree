@@ -246,10 +246,28 @@ transfer benchmarks.
 ## Local alpha development
 
 A production image build need not block an independent reader experiment.
-Use a separate image tag or isolated checkout, exact committed export,
-compatible cached artifacts, and the alpha checks in
-[starter workflow](starter-workflow.md). Verify artifact invalidation for
-changed Lean inputs. Do not copy a stale `.lake/build` tree over a changed
-source tree and assume it is valid. Check the actual available patching or
-seeding commands in the assigned revision; this runbook does not claim a
-tested incremental alpha recipe yet. Record the recipe once validated.
+The 0.1.6 desktop alpha reused the accepted AMD64 0.1.5 image to seed a
+fresh checkout of the exact committed 0.1.6 export. Use this procedure
+when the previous image's Lean and Rust pins, Lake lockfile, and container
+tooling match the new export.
+
+1. Check the accepted base image ID and tag the image with a distinct
+   local alpha name. The alpha tag identifies the seed image. The
+   committed export in the reader volume identifies the starter version.
+2. Run `clone-volume` through the source revision's
+   `starter/infrastructure/container/wslc.sh` helper with the committed
+   standalone export and a new workspace volume. Verify the checkout SHA
+   and the source SHA in `infrastructure/RISCFREE_EXPORT.toml`.
+3. Run `just verify verbose` from the checkout inside the container. The
+   entry point seeds `.lake` and the standard verification recipe rehashes
+   the inputs. Check the build log for recompilation of affected modules.
+   Run focused regressions for changed proof infrastructure and record
+   the toolchain pins, approved digest, image ID, and exact revisions.
+4. Give each independent reader trial its own workspace and home volumes.
+   Have the owner run `just mark-baseline` on the fresh checkout before the
+   trial begins.
+
+The 0.1.6 proof build rebuilt four Lean modules in 45.564 seconds, and the
+full `just verify` took 89.825 seconds after the initial artifact copy.
+See [starter workflow](starter-workflow.md) for the checks required before
+handing over an alpha and the separate production acceptance gates.
