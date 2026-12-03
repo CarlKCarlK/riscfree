@@ -124,6 +124,15 @@ Use the same initial prompt for comparable trials:
 
 ## Starter release status and completed development
 
+### 0.1.7: reader cache recovery
+
+- [ ] Fix the clone-after-start workflow reported by a 0.1.5 reader. When
+  the repository is cloned inside an already running container, startup
+  misses the checkout and `just verify` can silently launch an hour-long
+  Lean infrastructure build. Seed compatible image artifacts before Lake
+  starts, including for this workflow, and preserve existing reader caches.
+  Keep the pinned 0.1.6 production acceptance independent.
+
 ### 0.1.6: desktop alpha ready, production acceptance running
 
 - [x] Generalize concrete witness construction and automate initial machine
