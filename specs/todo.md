@@ -27,8 +27,8 @@ active release paths.
   [faster recursive proof construction](#faster-recursive-proof-construction).
   Chat 3's proposed reprioritization toward this work is unconfirmed; do not
   assume the assignment was received.
-- [ ] Finish [0.1.5 tagged publication](#015-tagged-publication-pending).
-  Chat 1 owns publication.
+- [ ] Let the running [0.1.5 tagged publication](#015-tagged-publication-pending)
+  finish; do not retry it if it fails. Low priority: 0.1.6 does not wait for it.
 - [ ] Finish [0.1.6 production acceptance](#016-desktop-alpha-ready-production-acceptance-running)
   while independent reader experiments use the desktop alpha.
 - [ ] Confirm [0.1.7](#017-reader-cache-recovery) production integration
@@ -336,9 +336,14 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
   [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323547)
 - [ ] Finish tagged image publication, verify the image index, provenance,
   and attestation, and record the release. Chat 1 owns publication.
-  At the 15:26 PST check, the tag image run was in progress: its toolchain
-  and ARM64 jobs passed, while the AMD64 job had not finished. The public
-  image index, provenance, and attestation are not yet verified.
+  The owner deprioritized it on December 3: let the current run finish,
+  do not retry on failure, and do not block 0.1.6 or later releases.
+  At the 15:58 PST check, the toolchain and ARM64 jobs had passed (ARM64 in
+  24 minutes). The AMD64 job had spent 70 minutes in its build step, against
+  22 minutes for the whole 0.1.4 tag job and a 59-minute cold build step in
+  the 0.1.5 development run, probably because of
+  [shared image cache contention](#starter-and-ci). The public image index,
+  provenance, and attestation are not yet verified.
   [Tag images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323784)
 
 ### 0.1.4 and earlier: published
@@ -682,6 +687,17 @@ or the owner approves the work. Do not put optional optimizations on the
 critical path for current experiments.
 
 ### Starter and CI
+
+- [ ] Stop concurrent releases from evicting each other's image build cache.
+  `image.yml` reads and writes one registry cache per architecture
+  (`riscfree-starter-cache:amd64` and `:arm64`, `mode=max`) for every branch
+  and tag. On December 3 the 0.1.6 candidate image run wrote that cache while
+  the 0.1.5 tag build was running. The 0.1.5 AMD64 tag build then spent more
+  than 70 minutes in its build step instead of reusing cached layers. This is
+  suspected, not confirmed from the build log. Consider a cache ref per
+  release line or per Lean infrastructure input hash, read from the previous
+  release's cache as a fallback. Check the tag build logs for `CACHED` steps
+  to confirm the cause.
 
 - [ ] Investigate seeding GitHub Actions with locally compiled Lean artifacts.
   Test portability between WSL and hosted Linux, including Lake dependency
