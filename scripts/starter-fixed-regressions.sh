@@ -37,7 +37,7 @@ cmp "$approval_path" "$scratch/approval"
 restore
 
 editing_wrong=1
-sed -i '/    let mut total = 0u8;/i\    if *words == [222; 4] { return 0; }' src/lib.rs
+git apply "$source_directory/fixtures/starter-popcount128-four-222.patch"
 sed -i 's/; 6] = \[/; 7] = [/; /    (\[0, 0, 0, 0\], 0),/a\    ([222; 4], 24),' tests/integration.rs
 if just emulate > "$scratch/four-222.log" 2>&1; then
     printf '%s\n' 'the incorrect four-222 implementation passed QEMU' >&2

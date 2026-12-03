@@ -121,12 +121,13 @@ the three standard Lean axioms and the existing 69 Sail extern stubs.
 
 ## Reproduction
 
-From the branch worktree, use `just export-starter` on three disposable directories
-outside the repository. The fixture Rust and harness are from riscfree
-`867e9feec38e`, using Rust 1.100.0 and the starter's `riscv32im` build.
-For the wrong-result export, insert
-`if *words == [222; 4] { return 0; }` before `let mut total = 0u8;` in
-`src/lib.rs`. The recursive export uses
+The development proof job runs `scripts/build-concrete-fixtures.sh` after
+`just prove`. The script copies a clean starter export for each fixture,
+patches only `src/lib.rs`, and builds each linked RV32IM executable with the
+export's pinned Rust toolchain and locked Cargo settings. The four-222 export
+uses
+[`starter-popcount128-four-222.patch`](../scripts/fixtures/starter-popcount128-four-222.patch).
+The recursive export uses
 [`starter-popcount128-recursive.patch`](../scripts/fixtures/starter-popcount128-recursive.patch).
 It implements a non-tail-recursive helper around the same population-count
 operation. The original recursive export uses
@@ -138,19 +139,16 @@ a call to the routine's own checked entry. The linked-call regression in
 `scripts/check-starter-linked-call.sh` checks that acceptance, and that calls
 into the middle of the routine or to an undeclared function are still rejected.
 
-Build each export without changing its harness tests. Use
-`python3 infrastructure/scripts/build_harness.py infrastructure/emulator` to
-obtain the executable and object paths. The first path is the linked ELF.
-`just draft-table popcount128` and `just draft-table memcmp` or
-`just draft-table count_words` reproduce the source of the fixture tables.
-From the riscfree worktree, run the independent ELF check after building the
-fixture modules.
+Run the same check locally from the riscfree root. The scratch directory
+retains the patched exports and ELFs for inspection. In those exports,
+`just draft-table popcount128` and, for the two fixtures with helpers,
+`just draft-table memcmp` or `just draft-table count_words` can reproduce
+the source of the fixture tables.
 
 ```bash
 lake build Riscfree.Linked InstructionTests.ConcreteWrongContract \
     InstructionTests.ConcreteRecursiveContract InstructionTests.ConcreteOriginalRecursiveRun
-bash scripts/check-concrete-fixtures.sh /path/to/wrong-result-elf /path/to/recursive-elf \
-    /path/to/original-recursive-elf
+bash scripts/build-concrete-fixtures.sh "${XDG_CACHE_HOME:-$HOME/.cache}/riscfree/concrete-fixtures"
 lake env lean --run scripts/KernelCheck.lean Riscfree.RV32.Concrete \
     Riscfree.RV32.ConcreteContract InstructionTests.ConcretePopcountWitness \
     InstructionTests.ConcreteWrongCode InstructionTests.ConcreteRecursiveCode \
