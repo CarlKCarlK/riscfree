@@ -359,3 +359,24 @@ or the owner approves the work. Other project TODOs are also deferred.
   - Provide a worked counterexample example in riscfree-starter.
   - Preserve the approved specification and existing trust model.
   - Measure the improvement using independent coding-agent experiments.
+
+  Update the canonical TODO list with today's findings. Consolidate with existing entries rather than duplicating them.
+
+**Release workflow improvements:**
+- Prioritize time to first local reader experiment.
+- Distinguish local alpha, locally accepted release candidate, and public release.
+- Investigate incremental desktop image patching and Lean artifact reuse.
+- Run local and hosted CI concurrently.
+- Keep performance benchmarks off the release critical path.
+- Automate reliable laptop-to-desktop image transfer, with error checking.
+- Continue development of the next version during public release checks.
+
+**Research experiments:**
+- Repeat the four-222 and recursive counterexample experiments independently with 0.1.5 and 0.1.6.
+- Compare elapsed time, handwritten Lean code, human interventions, and mechanically accepted incorrectness certificates.
+- Test unfamiliar correct implementations, including Kernighan's popcount algorithm.
+- Eventually develop a systematic suite of correct implementations and deliberately incorrect variants, including held-out examples.
+
+Record the completed 0.1.4 experiments and distinguish their partial successes from fully checked incorrectness certificates.
+
+Commit and push only the TODO file, then stop.
