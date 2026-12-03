@@ -49,6 +49,48 @@ gh workflow run verification.yml -R CarlKCarlK/riscfree --ref starter-export -f 
 gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
 ```
 
+## 0.1.3 handoff
+
+- On December 2, 2026, the owner approved the fixed-address `popcount128`
+  statement with digest
+  `de50a07be5da24ae753a7cd54dffdd366086d973ae8c5c6a507f6894822d188a` after
+  reviewing [the review document](../specs/popcount128-fixed-address-review.md)
+  (Revision 2), and asked for it to be recorded (`0240a39`).
+- The approval-mutation regression had edited the obsolete, undigested
+  `Premises`. Source CI and container acceptance now edit the approved stack
+  budget, which every proof still accepts, and require the digest to change
+  (`65f2c6d`).
+- The full run on `98a09a2` failed because riscfree's own library did not
+  build `Riscfree.FixedElf`, which its axiom audit loads.
+  [Failed full run](https://github.com/CarlKCarlK/riscfree/actions/runs/46999360787)
+  Source `55d1abecc9d08e443e0b7e894da32f13e38436b4` adds it.
+- Source `55d1abe` passed normal verification, full verification with kernel
+  replay, and the fresh-clone workflow.
+  [Source verification](https://github.com/CarlKCarlK/riscfree/actions/runs/47007886167) · [Full verification](https://github.com/CarlKCarlK/riscfree/actions/runs/47007887880) · [Fresh-clone acceptance](https://github.com/CarlKCarlK/riscfree/actions/runs/47007892973)
+- A clean local export of `98a09a2`, byte-identical to the published export
+  apart from its provenance, passed `just verify`, kernel replay, the
+  fixed-address regressions, and the approval guard.
+- Public export `4c9d37fd09138517eeba4291a904e7c913f83282` passed the public
+  proof and QEMU jobs. Its development images passed amd64 and arm64 image
+  acceptance and published the combined development index.
+  [Public verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47020420144) · [Image acceptance](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47020463172)
+- The owner authorized publishing 0.1.3. The `v0.1.3` tag is at export
+  `4c9d37fd`. Both tag verification jobs passed. Both architecture images
+  passed acceptance, and the workflow published the multi-architecture index
+  and provenance attestation. The independently verified index digest is
+  `sha256:cacff9cebcc6f8b3b49e9c37f1586b109e1abeed6f7af901d071f2ba8d2bb57f`.
+  `gh attestation verify` confirms that digest, built by `image.yml` at
+  `refs/tags/v0.1.3`.
+  [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47033929414) · [Tag image run](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47033929368)
+
+The release ships the fixed-address framework: proofs bound to one checked
+executable, verified constant data, the shared `Behavior`, `MachineEntry` and
+`VerifiedCall` contract, the full-budget guarantee, and a `just statement`
+listing of every digested riscfree definition. Both repositories had no open
+issues or pull requests at the tag check, and the tagged standalone source had
+no release-blocking markers. Concrete-execution counterexamples and the
+starter simplification are deferred to 0.1.4.
+
 ## 0.1.2 handoff
 
 - Source `0a04689bdc92f81c4f3e4892c1626b709c8dda56` passed normal verification
@@ -75,10 +117,11 @@ tag check, and the tagged standalone source had no release-blocking markers.
 
 ## Redesign review and preserved experiments
 
-The fixed-address candidate has its own statement digest. Record acceptance
-with the interactive approval command after reviewing the behavior and
-shared machine contract. Before approval, use the linked checks and kernel
-replay independently. A passing QEMU run is a separate cross-check.
+The fixed-address statement was approved and published in 0.1.3. For a future
+statement change, record acceptance with the interactive approval command
+after reviewing the behavior and shared machine contract. Before approval, use
+the linked checks and kernel replay independently. A passing QEMU run is a
+separate cross-check.
 
 The older variant patches and experiment runner remain in the source tree.
 Their release-era layout is at source commit `0a04689`, with standalone
