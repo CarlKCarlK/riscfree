@@ -268,3 +268,80 @@ OOM Spec addition:
       including MSRV 1.89. A first medium mixed `i64` timing on Rust 1.89
       was 13.3% slower, but paired reruns on fixed cores measured −1.5%
       and +2.6%, so no consistent regression.
+
+- [ ] Investigate seeding GitHub CI caches with locally compiled Lean
+  artifacts to avoid hour-long cold builds. Test portability between WSL
+  and GitHub-hosted Linux runners, including Lake's dependency traces.
+  Consider versioned GitHub release assets as a fallback cache source.
+  Preserve cache invalidation, source correspondence, and manual full
+  verification from a clean checkout.
+
+  No restart. A higher thread count wouldn't speed up what's left.
+
+Nearly done: Lake has finished 8,074 of 8,187 build jobs.
+Two files are the bottleneck: only two Lean processes are running, RangeInsert/Bounded/InsertTable and RangeInsert/Bounded/DeleteTable. They're among the slowest modules in the repository, and everything still left waits on them.
+The thread cap isn't binding: each process is using about one core, although LEAN_NUM_THREADS=2 would let it use two. A vmstat sample shows 6% of the 32 CPUs busy, and the load average is 2.0. So these files are limited by their sequential work, not by the cap. Raising it would just leave more cores idle.
+A restart would cost time: Lake keeps every finished module, so a restart wouldn't lose the 8,074 completed jobs. But it would throw away the two files' 2 to 2.5 minutes of progress, and those are the only things running.
+Memory is fine: each process holds about 7.7 GB. 81 GiB is still available, and swap use is 0 with no swap activity.
+The thread cap would matter during the wide middle of a cold build, when many modules are ready at once. That phase is over.
+
+Since you want verification finished quickly, I plan one addition: when just prove finishes, I'll run just kernel-check 16 on the laptop. That's the independent kernel replay from the "full" CI mode. With 16 workers it took about 4 minutes on your desktop, where memory peaked 17 GiB above idle, well within the laptop's RAM. I'll watch memory and swap while it runs. Tell me if you'd rather stop after just prove.
+
+## riscfree-starter (branch `starter-export`)
+
+- [ ] Change the default `popcount128` to a `u8` accumulator and keep the
+  approved digest `f08c29f3…8e52`. The edits are in the worktree; the
+  behavioral experiments are running in the WSL dev copy. Commit and push
+  after they pass.
+- [ ] Add `just reset-experiment` (with `just mark-baseline`): a Git-based,
+  human-only reset to the installed, verified baseline that keeps `.lake`,
+  `target/`, the home volume, and editor and agent settings. Document it in
+  the README, recommend a new AI conversation per experiment, test a reset
+  followed by `just verify` with no new approval, and give the owner steps
+  to set the baseline in `riscfree-starter-next` (do not modify that
+  container).
+- [ ] **Priority (2026-12-01):** close the CANARY stack loophole in the
+  approved `popcount128` statement. Proposal: `specs/stack-budget-spec.md` on
+  `starter-export`; waiting for owner review. Do not publish the current
+  statement as the final starter specification.
+- [ ] Deferred: the rustfmt/Clippy/reset image (built and tested locally as
+  `riscfree-starter-local:reset-rustfmt`) and its publication.
+- [ ] Deferred (owner chose no result reuse): one compiled checker that
+  imports the environment once and runs the digest, nonvacuity, and both
+  axiom audits; digest hashing without the Python pipe. Measured floor about
+  18–20 s for an unchanged run (the axiom audit alone is about 11 s). Done:
+  skipping the duplicate Mathlib rehash (`9db8a6a`).
+- [ ] Speed up repeated `just verify` runs, aiming for a few seconds or
+  less when nothing changed. First measure each stage and component (the
+  pause after `PASS RV32IM harness build`: statement digest, linked bytes,
+  self-tests, axiom audits; Lean startup, imports, script elaboration;
+  `lake build --rehash`) for unchanged, Rust-only, proof-only, and
+  specification changes. Report the measurements before any architectural
+  change. Never reuse stale results for changed code or specifications, and
+  keep a way to force every check.
+- [ ] Add the `rustfmt` component of the pinned Rust toolchain to the
+  starter container image, and check that it is available in the image
+  acceptance tests (found missing by Chat 3).
+
+
+### Automate concrete execution proofs
+
+Develop a reusable Lean tactic or proof generator that constructs kernel-checked proofs of concrete Sail execution traces and prefixes.
+
+The recursive `popcount128` counterexample required hundreds of lines of repetitive instruction-by-instruction reasoning to establish a 57-instruction execution prefix.
+
+Given an initial machine state and an instruction count, automate register updates, memory updates, instruction decoding, branch decisions, and trace construction.
+
+This could substantially reduce AI proof-construction time and simplify counterexamples involving incorrect results, unauthorized memory accesses, and excessive stack usage.
+
+Do not introduce new trusted axioms or rely on unverified simulation results. The Lean kernel must check the resulting proof.
+
+### Avoid rebuilding Lean infrastructure when the starter version changes
+
+The starter Dockerfile copies `lakefile.toml` before building the Lean infrastructure. Consequently, a version bump invalidates the expensive infrastructure layer even when the dependency pins and infrastructure sources are unchanged.
+
+During the 0.1.3 → 0.1.4 local build, this caused unnecessary recompilation, including `DecoderNormalForm.lean`, which takes approximately 24 minutes on a single core.
+
+Separate version-dependent package metadata from infrastructure build inputs so that Docker and WSL Containers can reuse compiled infrastructure layers across releases.
+
+Preserve cache invalidation when relevant sources, dependencies, toolchains, or build settings change. Verify correctness and measure incremental build times before and after the change.
