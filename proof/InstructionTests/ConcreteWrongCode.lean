@@ -64,32 +64,24 @@ def secondText : Code :=
   , (0x00008067, .JALR (0, reg 1, reg 0))  --  44: ret
   ]
 
-def code : Code := firstText ++ secondText
-
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 16000000 in
-theorem decodes : TableDecodes code := by
-  intro state privilege landingPad misa misaRead multiply
-  unfold code
-  rw [List.forall_mem_append]
-  constructor
-  · decode_table firstText [privilege, landingPad, misaRead, multiply]
-  · decode_table secondText [privilege, landingPad, misaRead, multiply]
-
 def image : ExecutableImage where
   entry := 0x80001bfc
   program := ⟨firstText, [⟨0xa4, secondText⟩]⟩
   constants := some ⟨0x80001cd0, [222, 0, 0, 0, 222, 0, 0, 0, 222, 0, 0, 0, 222, 0, 0, 0]⟩
   reserved := [⟨0x80000000, 0x1cd0⟩, ⟨0x80001cd0, 0x2ef⟩]
 
+set_option maxRecDepth 32768 in
+set_option maxHeartbeats 16000000 in
 theorem programDecodes : ProgramDecodes image.program := by
-  refine ⟨?_, ?_⟩
-  · intro state privilege landingPad misa misaRead multiply entry member
-    exact decodes state privilege landingPad misaRead multiply entry (List.mem_append.mpr (Or.inl member))
+  constructor
+  · change TableDecodes firstText
+    intro state privilege landingPad misa misaRead multiply
+    decode_table firstText [privilege, landingPad, misaRead, multiply]
   · intro helper member
     simp only [image, List.mem_singleton] at member
     subst helper
-    intro state privilege landingPad misa misaRead multiply entry member
-    exact decodes state privilege landingPad misaRead multiply entry (List.mem_append.mpr (Or.inr member))
+    change TableDecodes secondText
+    intro state privilege landingPad misa misaRead multiply
+    decode_table secondText [privilege, landingPad, misaRead, multiply]
 
 end Riscfree.RV32.Concrete.Wrong

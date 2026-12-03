@@ -59,6 +59,121 @@ theorem witnessSystem (code : Code) (data : List (Nat × BitVec 32)) (base : Bit
     Witness.systemRead code data valid (by decide) (by simp [Witness.system, Std.ExtDHashMap.get?_insert]),
     Witness.systemRead code data valid (by decide) (by simp [Witness.system])⟩
 
+/-- A contiguous run of initial bytes at a physical address. -/
+structure MemoryBlock where
+  start : Nat
+  bytes : List (BitVec 8)
+
+private def wordBytes (value : BitVec 32) : List (BitVec 8) :=
+  List.ofFn (fun index : Fin 4 => value.extractLsb' (8 * index.val) 8)
+
+/-- The four little-endian bytes of an RV32 word. -/
+def MemoryBlock.word (address : Nat) (value : BitVec 32) : MemoryBlock :=
+  ⟨address, wordBytes value⟩
+
+/-- Lay out consecutive RV32 words in little-endian byte order. -/
+def MemoryBlock.words (start : Nat) (values : List (BitVec 32)) : List MemoryBlock :=
+  values.zipIdx.map fun (value, index) => MemoryBlock.word (start + index * 4) value
+
+theorem MemoryBlock.wordMember (start : Nat) (values : List (BitVec 32))
+    (index : Nat) (bound : index < values.length) :
+    MemoryBlock.word (start + index * 4) values[index] ∈ MemoryBlock.words start values :=
+  List.mem_map.mpr ⟨(values[index], index),
+    List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem bound), rfl⟩
+
+private def MemoryBlock.entries (block : MemoryBlock) : List (Nat × BitVec 8) :=
+  block.bytes.zipIdx.map fun (value, index) => (block.start + index, value)
+
+private theorem MemoryBlock.entry {block : MemoryBlock} {index : Nat} {value : BitVec 8}
+    (selected : block.bytes[index]? = some value) :
+    (block.start + index, value) ∈ block.entries :=
+  List.mem_map.mpr ⟨(value, index), List.mk_mem_zipIdx_iff_getElem?.mpr selected, rfl⟩
+
+/-- The routine's entry, linked text, and constant pool come from the image.
+Caller data and any preinitialized stack bytes use the same byte map. -/
+structure Initial where
+  image : ExecutableImage
+  resume : BitVec 32 := Witness.returnTo
+  stackTop : BitVec 32 := 0x5000
+  registers : List (Fin 32 × BitVec 32) := []
+  memory : List MemoryBlock := []
+
+def Initial.snapshot (initial : Initial) : Snapshot :=
+  ⟨initial.image.entry, fun index =>
+    if index = 1 then initial.resume else if index = 2 then initial.stackTop else
+      ((initial.registers.find? fun entry => entry.1 == index).map Prod.snd).getD 0⟩
+
+def Initial.blocks (initial : Initial) : List MemoryBlock :=
+  ((initial.image.program.images initial.image.entry).flatMap fun text =>
+    MemoryBlock.words text.base.toNat (text.code.map Prod.fst)) ++
+  (initial.image.constants.toList.map fun pool =>
+    ⟨pool.address, pool.bytes.map fun byte => BitVec.ofNat 8 byte.toNat⟩) ++ initial.memory
+
+private def byteMemory (entries : List (Nat × BitVec 8)) : ByteMemory :=
+  entries.foldr (fun (address, value) memory => memory.insert address value) ∅
+
+private theorem byteMemoryGet (entries : List (Nat × BitVec 8)) (address : Nat) :
+    (byteMemory entries)[address]? = (entries.find? fun entry => entry.1 == address).map Prod.snd := by
+  induction entries with
+  | nil => simp [byteMemory]
+  | cons entry rest previous =>
+    obtain ⟨key, value⟩ := entry
+    change ((byteMemory rest).insert key value)[address]? =
+      (((key, value) :: rest).find? fun entry => entry.1 == address).map Prod.snd
+    rw [Std.ExtHashMap.getElem?_insert, List.find?_cons]
+    by_cases same : key = address
+    · subst key
+      simp
+    · have unequal : (key == address) = false := by simpa using same
+      simp [unequal, previous]
+
+def Initial.frame (initial : Initial) : Machine :=
+  { Witness.machine [] [] [] initial.image.entry with
+    mem := byteMemory (initial.blocks.flatMap MemoryBlock.entries) }
+
+def Initial.machine (initial : Initial) : Machine :=
+  sync 0 initial.frame initial.snapshot
+
+theorem Initial.system (initial : Initial) : System initial.frame :=
+  (witnessSystem [] [] initial.image.entry).withMemory _
+
+theorem Initial.frameByte (initial : Initial) (address : Nat) :
+    initial.frame.mem[address]? =
+      ((initial.blocks.flatMap MemoryBlock.entries).find? fun entry => entry.1 == address).map Prod.snd :=
+  byteMemoryGet _ _
+
+/-- Check actual byte agreement, allowing overlapping views with equal bytes.
+Registers x0, ra and sp get their values from the ABI. -/
+def Initial.valid (initial : Initial) : Bool :=
+  let entries := initial.blocks.flatMap MemoryBlock.entries
+  ((initial.registers.all fun entry => entry.1.val ≥ 3) &&
+    (initial.registers.map Prod.fst).Nodup &&
+    (initial.blocks.all fun block => block.start + block.bytes.length ≤ 2 ^ 32)) &&
+    (entries.all fun (address, value) =>
+      ((entries.find? fun entry => entry.1 == address).map Prod.snd) == some value)
+
+theorem Initial.blockByte {initial : Initial} (valid : initial.valid = true)
+    {block : MemoryBlock} (member : block ∈ initial.blocks)
+    {index : Nat} {value : BitVec 8} (selected : block.bytes[index]? = some value) :
+    initial.frame.mem[block.start + index]? = some value := by
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2
+    (block.start + index, value) (List.mem_flatMap.mpr ⟨block, member, block.entry selected⟩)
+  rw [Initial.frameByte]
+  exact beq_iff_eq.mp checked
+
+theorem Initial.blockFits {initial : Initial} (valid : initial.valid = true)
+    {block : MemoryBlock} (member : block ∈ initial.blocks) :
+    block.start + block.bytes.length ≤ 2 ^ 32 :=
+  of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).2 block member)
+
+theorem Initial.wordAt {initial : Initial} (valid : initial.valid = true)
+    {address : Nat} {value : BitVec 32}
+    (member : MemoryBlock.word address value ∈ initial.blocks) :
+    WordAt initial.frame.mem address value := by
+  intro byte
+  apply initial.blockByte valid member
+  rw [MemoryBlock.word, wordBytes, List.getElem?_ofFn, dif_pos byte.isLt]
+
 theorem System.misaAt {frame : Machine} (system : System frame) (state : Snapshot) :
     Sail.readReg Register.misa (sync 0 frame state) = .ok Witness.misaValue (sync 0 frame state) :=
   syncReadFrame state _ (by decide) (by decide) (by decide) system.misa
@@ -226,11 +341,13 @@ private partial def systemProof (frame : Expr) : MetaM Expr := do
     mkAppM ``System.afterStore #[← systemProof arguments[0]!, arguments[1]!, arguments[2]!]
   else if frame.isAppOfArity ``Witness.machine 4 then
     mkAppM ``witnessSystem #[arguments[0]!, arguments[1]!, arguments[3]!]
+  else if frame.isAppOfArity ``Initial.frame 1 then
+    mkAppM ``Initial.system #[arguments[0]!]
   else
-    throwError "expected a Witness.machine frame or a word store over it"
+    throwError "expected a concrete initial frame or a word store over it"
 
 macro "concrete_byte" : tactic => `(tactic|
-  (simp only [setWord, storeWord, Witness.machine, wordMemoryGet, Std.ExtHashMap.getElem?_insert]
+  (simp only [setWord, storeWord, Witness.machine, wordMemoryGet, Initial.frameByte, Std.ExtHashMap.getElem?_insert]
    rfl))
 
 macro "concrete_read" : tactic => `(tactic|
@@ -249,15 +366,54 @@ elab "concrete_literal" : tactic => withMainContext do
   let proof ← Term.exprToSyntax (← mkEqRefl value)
   evalTactic (← `(tactic| exact $proof))
 
-private def proveStep (frame state : Expr) (code decodes : Term) (base : Nat) : TacticM Unit := do
+private def instructionLocation (initial : Initial) (pc : Nat) : Option (Nat × Nat) := do
+  let images := initial.image.program.images initial.image.entry
+  let imageIndex ← images.findIdx? fun image => decide (image.base.toNat ≤ pc ∧ pc < image.base.toNat + 4 * image.code.length)
+  let image ← images[imageIndex]?
+  let offset := pc - image.base.toNat
+  if offset % 4 = 0 then some (imageIndex, offset / 4) else none
+
+private theorem linkedDecodes {program : Program} (decodes : ProgramDecodes program)
+    {entry : BitVec 32} {text : LinkedImage} (member : text ∈ program.images entry) :
+    TableDecodes text.code := by
+  simp only [Program.images, List.mem_cons, List.mem_map] at member
+  rcases member with rfl | ⟨helper, member, rfl⟩
+  · exact decodes.1
+  · exact decodes.2 helper member
+
+private inductive TraceSource where
+  | contiguous (base : Nat) (code decodes : Term)
+  | linked (initial decodes : Term)
+
+private def TraceSource.instruction (source : TraceSource) (pc : Nat) : TacticM (Term × Term × TSyntax `num) := do
+  match source with
+  | .contiguous base code decodes =>
+    if pc < base || (pc - base) % 4 != 0 then
+      throwError "PC {pc} is not a word address in the supplied instruction table"
+    return (code, decodes, Syntax.mkNumLit (toString ((pc - base) / 4)))
+  | .linked initial decodes =>
+    let location ← elabTerm (← `(term| instructionLocation $initial $(Syntax.mkNatLit pc))) none
+    let location ← withTransparency .all (whnf location)
+    unless location.isAppOfArity ``Option.some 2 do
+      throwError "PC {pc} is not an instruction address in the linked image"
+    let location ← whnf location.appArg!
+    let some imageIndex ← getNatValue? (← whnf location.getAppArgs[2]!)
+      | throwError "could not reduce the linked image index"
+    let some instructionIndex ← getNatValue? (← whnf location.getAppArgs[3]!)
+      | throwError "could not reduce the linked instruction index"
+    let imageIndex := Syntax.mkNumLit (toString imageIndex)
+    let images ← `(term| Program.images (Initial.image $initial).program (Initial.image $initial).entry)
+    let code ← `(term| ($images[$imageIndex]).code)
+    let decodes ← `(term| linkedDecodes $decodes (show $images[$imageIndex] ∈ $images from List.getElem_mem _))
+    return (code, decodes, Syntax.mkNumLit (toString instructionIndex))
+
+private def proveStep (frame state : Expr) (source : TraceSource) : TacticM Unit := do
   let stateSyntax ← Term.exprToSyntax state
   let pcSyntax ← `(term| (Snapshot.pc $stateSyntax).toNat)
   let system ← Term.exprToSyntax (← systemProof frame)
   let some pc ← getNatValue? (← whnf (← elabTerm pcSyntax (some (mkConst ``Nat))))
     | throwError "could not reduce snapshot PC"
-  if pc < base || (pc - base) % 4 != 0 then
-    throwError "PC {pc} is not a word address in the supplied instruction table"
-  let index := Syntax.mkNumLit (toString ((pc - base) / 4))
+  let (code, decodes, index) ← source.instruction pc
   evalTactic (← `(tactic| (
     have concreteSystem := $system
     have concreteFetched := System.fetchWord concreteSystem $stateSyntax
@@ -304,7 +460,7 @@ private def proveStep (frame state : Expr) (code decodes : Term) (base : Nat) : 
         (concreteSystem.loadByte _ _ _ (by decide) (by concrete_byte)) (by decide) (by apply writes <;> concrete_literal)
     | fail "no concrete step lemma applies")))
 
-private def runSteps (steps : Nat) (code decodes : Term) (base : Nat) : TacticM Unit := do
+private def runSteps (steps : Nat) (source : TraceSource) : TacticM Unit := do
   let isPrefix := (← getMainTarget).getAppFn.isConstOf ``Prefix
   for remaining in (List.range steps).reverse do
     let count := Syntax.mkNumLit (toString remaining)
@@ -322,15 +478,18 @@ private def runSteps (steps : Nat) (code decodes : Term) (base : Nat) : TacticM 
       let target ← getMainTarget
       let some (_, lhs, _) := target.eq? | throwError "expected a concrete Sail step"
       let machine ← instantiateMVars lhs.appArg!
+      let machine ← if machine.isAppOfArity ``Initial.machine 1 then
+          unfoldDefinition machine
+        else pure machine
       unless machine.getAppFn.isConstOf ``sync do
         throwError "expected a synchronized snapshot, got {machine}"
-      proveStep machine.appFn!.appArg! machine.appArg! code decodes base
+      proveStep machine.appFn!.appArg! machine.appArg! source
     if isPrefix then
       let goals ← getUnsolvedGoals
       let some before ← goals.findM? fun goal => return (← goal.getType).isAppOfArity ``Ne 3
         | throwError "expected a before-return goal"
       setGoals (before :: goals.erase before)
-      evalTactic (← `(tactic| rw [pcAt]; decide))
+      evalTactic (← `(tactic| simp only [Initial.machine, pcAt]; decide))
     let goals ← getUnsolvedGoals
     let some rest ← goals.findM? fun goal => do
       let target ← goal.getType
@@ -349,6 +508,10 @@ private def runSteps (steps : Nat) (code decodes : Term) (base : Nat) : TacticM 
 the existing step theorems. The initial state is `sync 0 frame snapshot`.
 The supplied code table is contiguous, beginning at the given byte address. -/
 elab "concrete_run" steps:num "from" base:num "using" code:term "," decodes:term : tactic =>
-  runSteps steps.getNat code decodes base.getNat
+  runSteps steps.getNat (.contiguous base.getNat code decodes)
+
+/-- Prove a concrete Sail run using the witness's linked instruction tables. -/
+elab "concrete_run" steps:num "using" initial:term "," decodes:term : tactic =>
+  runSteps steps.getNat (.linked initial decodes)
 
 end Riscfree.RV32.Concrete

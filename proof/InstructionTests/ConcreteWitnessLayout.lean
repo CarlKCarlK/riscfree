@@ -1,0 +1,77 @@
+import Riscfree.RV32.ConcreteWitness
+
+namespace Riscfree.RV32.Concrete
+open LeanRV32D LeanRV32D.Functions RV32IM
+
+private def mainText : Code := [(0x1000006f, .JAL (0x100, reg 0))]
+
+private def helperText : Code :=
+  [(0xffc12503, .LOAD (0xffc, reg 2, reg 10, false, 4)),
+   (0x0005c583, .LOAD (0, reg 11, reg 11, true, 1)),
+   (0x00008067, .JALR (0, reg 1, reg 0))]
+
+private def initial : Initial where
+  image := ⟨0x6000, ⟨mainText, [⟨0x100, helperText⟩]⟩,
+    some ⟨0x6301, [0xab, 0xcd, 0xef]⟩, [⟨0x6000, 0x304⟩]⟩
+  registers := [(11, 0x6303)]
+  memory := [MemoryBlock.word 0x4ffc 0xcafebabe]
+
+private theorem decodes : ProgramDecodes initial.image.program := by
+  constructor
+  · change TableDecodes mainText
+    intro state privilege landingPad misa misaRead multiply
+    decode_table mainText [privilege, landingPad, misaRead, multiply]
+  · intro helper member
+    simp [initial] at member
+    subst helper
+    intro state privilege landingPad misa misaRead multiply
+    decode_table helperText [privilege, landingPad, misaRead, multiply]
+
+/-- The linked helper loads a stack word and the last byte of the constant pool. -/
+example : ∃ final, Prefix initial.resume 4 initial.machine final ∧
+    final.regs.get? Register.x10 = some 0xcafebabe ∧
+    final.regs.get? Register.x11 = some 0xef := by
+  refine' ⟨_, _, _, _⟩
+  rotate_left
+  · concrete_run 4 using initial, decodes
+  · exact (readReg_succ (reg := Register.x10)).mp (syncRead _ (index := 10) (by decide))
+  · exact (readReg_succ (reg := Register.x11)).mp (syncRead _ (index := 11) (by decide))
+
+-- Keep the original contiguous-table entry point usable.
+example : ∃ final,
+    Prefix 0x2000 1 (sync 0 (Witness.machine mainText [] [] 0x6000) initial.snapshot) final := by
+  refine' ⟨_, _⟩
+  rotate_left
+  concrete_run 1 from 0x6000 using mainText, decodes.1
+
+example : MachineEntry initial.image initial.resume initial.stackTop 16 [] initial.machine :=
+  initial.machineEntry (by concrete_layout)
+
+example : MachineEntry initial.image initial.resume initial.stackTop 0 [] initial.machine :=
+  initial.machineEntry (by concrete_layout)
+
+example : initial.frame.mem[0x6004]? = none := by concrete_byte
+example : initial.frame.mem[0x6304]? = none := by concrete_byte
+
+-- An agreeing alias is permitted. A conflicting initializer and an address
+-- beyond RV32's physical witness range both fail the finite checks.
+example : ({ initial with memory := ⟨0x6303, [0xef]⟩ :: initial.memory }).valid = true := by
+  decide +kernel
+
+example : ({ initial with memory := ⟨0x6303, [0xee]⟩ :: initial.memory }).valid = false := by
+  decide +kernel
+
+example : ({ initial with memory := [⟨2 ^ 32 - 1, [0xaa, 0xbb]⟩] }).valid = false := by
+  decide +kernel
+
+-- Writable grants cannot overlap reserved ELF ranges. The read-only alias
+-- uses the same exact layout check.
+example : initial.Layout 16 [⟨⟨0x6303, 1⟩, true, false⟩] := by concrete_layout
+
+example : ¬ initial.Layout 16 [⟨⟨0x6303, 1⟩, true, true⟩] := by
+  intro layout
+  have owned := layout.callerOwned
+  revert owned
+  decide +kernel
+
+end Riscfree.RV32.Concrete

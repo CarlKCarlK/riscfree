@@ -32,4 +32,4 @@ globs = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.+", "Sort
 [[lean_lib]]
 name = "StarterSpec"
 srcDir = "starter/proof"
-globs = ["Routines.Popcount128.Spec"]
+globs = ["Routines.Popcount128.Spec", "Routines.Popcount128.ConcreteWitness"]
