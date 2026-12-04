@@ -236,7 +236,7 @@ proved. Each violates the full approved machine-level contract.
   on December 3, neither production integration nor acceptance was
   confirmed; the changed acceptance script awaits a 0.1.7 image run.
 
-### 0.1.6: desktop alpha ready, production acceptance running
+### 0.1.6: laptop production acceptance passed, desktop transfer underway
 
 - [x] Generalize concrete witness construction and automate initial machine
   state and admissibility checks (`1e92829`, branch
@@ -265,17 +265,21 @@ proved. Each violates the full approved machine-level contract.
   [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47210617890) ·
   [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210615329) ·
   [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47210623959)
-- [ ] Finish normal hosted source verification and full kernel replay on
-  the exact candidate. Their host and QEMU test jobs passed. Both Lean
-  proof jobs were still running at the 15:26 PST check, about 1 h 38 min
-  after they started.
-  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351) ·
+- [x] Pass normal hosted source verification, including the Rust host,
+  QEMU, Lean proof, and linked-ELF checks.
+  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351)
+- [ ] Finish the full hosted source workflow on the exact candidate. Its
+  Rust host and QEMU tests passed.
   [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210613129)
-- [ ] Finish independent laptop fresh-volume acceptance and transfer the
-  production image to the desktop. Record and compare image identities.
-  In the guarded retry (run `30c05460`), `build-image` passed in
-  4,173.80 s and `image-acceptance` was running at 15:26 PST. The
-  transfer was waiting for a successful acceptance exit.
+- [x] Pass independent laptop fresh-volume acceptance. The guarded retry
+  (run `30c05460`) built the image in 4,173.80 s and passed acceptance
+  in 1,105.87 s. Fresh and warm verification took 166 s and 46 s.
+  ACPI CPUZ peaked at 66.05°C. Production image
+  `riscfree-starter-local:candidate-016-4a5f047`, laptop image ID
+  `sha256:5da7b8eca69350f969ae2cac3f69b72b8549208e3a7be685e5bed89b5d694968`.
+- [ ] Finish desktop transfer and compare image identities. The initial
+  transfer saved the laptop archive. A retry uses that archive and checks
+  the checksum before loading.
 - [ ] Record elapsed time from assignment to a usable desktop alpha and
   quantify Lean infrastructure reuse and rebuild cost. The assignment start
   time is not recorded. The candidate source was committed at 13:47:22 PST
