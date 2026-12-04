@@ -26,7 +26,9 @@ bound separately. Supported ALU operations are ADDI, ANDI, OR, ADD, SRLI,
 and SLLI with a nonzero destination. Use `symbolic_beq context at index`
 at the end of a block. Prove target alignment and both stack facts. The
 ending PC is conditional, so prove the two reachable continuations
-separately.
+separately. For an unconditional JAL with x0 as its link destination, use
+`symbolic_jump context at index` and prove the target alignment and stack
+bounds.
 
 For a memory edge use `symbolic_memory sw context at index` or
 `symbolic_memory sb context at index`. For a load use
@@ -48,9 +50,13 @@ with the matching entry and exit:
 ```
 
 The start index labels diagnostics for this form. The supplied proofs
-determine the actual instructions and addresses. For a custom snapshot
+determine the actual instructions and addresses. To apply your own
+checked rule while retaining automatic composition, write
+`symbolic_run from 7 for 3 via index, state => ...`. The second name binds
+the starting snapshot read from the edge's goal. This form also works with
+a routine-specific register view or access policy. For a custom snapshot
 with fetched and decoded instruction proofs, use
-`symbolic_alu fetched, decoded writes update` on the Sail step equality.
+`symbolic_alu fetched, decoded with update` on the Sail step equality.
 Supply `update` as a `Writes` proof for your snapshot, with the destination
 value, next relative PC, and unchanged tracked registers. Compose
 completed blocks with `LinkedTrace.append`.

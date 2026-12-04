@@ -61,6 +61,18 @@ private def runBlock (start count : Nat) (proveEdge : Nat → TacticM Unit) : Ta
           pure <| logged.map (·.data) |>.getD (m!"Lean could not elaborate the edge; check the PC, opcode, and snapshot")
       throwError "symbolic_run: table index {tableIndex} (relative byte PC {tableIndex * 4}):{indentD detail}"
 
+private def startingSnapshot (requireConcrete : Bool) : TacticM Term := do
+  let goal ← whnf (← getMainTarget)
+  unless goal.isAppOfArity ``LinkedTrace 7 do
+    throwError "expected a LinkedTrace edge"
+  let start ← instantiateMVars goal.getAppArgs[5]!
+  unless start.isAppOfArity ``sync 5 do
+    throwError "expected a synchronized starting state; expose it with change"
+  if requireConcrete then
+    unless ← isDefEq (← inferType start.appArg!) (mkConst ``Concrete.Snapshot) do
+      throwError "expected Concrete.Snapshot; bind the starting snapshot to apply a custom edge rule"
+  Term.exprToSyntax start.appArg!
+
 /-- Prove a finite block. The body proves one `LinkedTrace` edge using
 the supplied table index. Start a new block after a control transfer. -/
 elab "symbolic_run" "from" start:num "for" count:num "via" index:ident "=>" body:tacticSeq :
@@ -68,6 +80,16 @@ elab "symbolic_run" "from" start:num "for" count:num "via" index:ident "=>" body
   runBlock start.getNat count.getNat fun offset => do
     let sourceIndex := Syntax.mkNumLit (toString (start.getNat + offset))
     evalTactic (← `(tactic| let $index : Nat := $sourceIndex))
+    evalTactic body
+
+/-- Also bind the synchronized starting snapshot for a custom edge rule. -/
+elab "symbolic_run" "from" start:num "for" count:num "via" index:ident "," snapshot:ident
+    "=>" body:tacticSeq : tactic => do
+  runBlock start.getNat count.getNat fun offset => withMainContext do
+    let sourceIndex := Syntax.mkNumLit (toString (start.getNat + offset))
+    let state ← startingSnapshot false
+    evalTactic (← `(tactic| let $index : Nat := $sourceIndex))
+    evalTactic (← `(tactic| let $snapshot := $state))
     evalTactic body
 
 /-- Compose explicit checked edge proofs at a boundary where the standard
@@ -89,7 +111,7 @@ macro "symbolic_read" : tactic => `(tactic|
 
 /-- Close a Sail `step` goal for a supported ALU opcode. Fetch and decode
 come from the caller's linked context. Other opcodes use their explicit rules. -/
-macro "symbolic_alu " fetched:term ", " decoded:term "writes" update:term : tactic => `(tactic|
+macro "symbolic_alu " fetched:term ", " decoded:term "with" update:term : tactic => `(tactic|
   first
   | exact Step.mv $fetched $decoded (by symbolic_read) (by exact of_decide_eq_true rfl) $update
   | exact Step.addi $fetched $decoded (by symbolic_read) (by exact of_decide_eq_true rfl) $update
@@ -101,7 +123,7 @@ macro "symbolic_alu " fetched:term ", " decoded:term "writes" update:term : tact
   | fail "symbolic_alu: expected ADDI, ANDI, OR, ADD, SRLI, or SLLI with a tracked destination and the computed next snapshot")
 
 macro "symbolic_alu " fetched:term ", " decoded:term : tactic =>
-  `(tactic| symbolic_alu $fetched, $decoded writes (writesNext _ _))
+  `(tactic| symbolic_alu $fetched, $decoded with (writesNext _ _))
 
 /-- Advance the PC without writing a general-purpose register. -/
 theorem nextPC {state : Concrete.Snapshot} (target : BitVec 32) :
@@ -114,21 +136,10 @@ theorem spWithinSync {base : BitVec 32} {frame : Machine} {range : StackRange}
     range.spWithin (sync base frame state) :=
   ⟨_, (readReg_succ (reg := Register.x2)).mp (syncRead state (index := 2) (by exact of_decide_eq_true rfl)), low, high⟩
 
-private def startingSnapshot : TacticM Term := do
-  let goal ← whnf (← getMainTarget)
-  unless goal.isAppOfArity ``LinkedTrace 7 do
-    throwError "expected a LinkedTrace edge"
-  let start ← instantiateMVars goal.getAppArgs[5]!
-  unless start.isAppOfArity ``sync 5 do
-    throwError "expected a synchronized starting state; expose it with change"
-  unless ← isDefEq (← inferType start.appArg!) (mkConst ``Concrete.Snapshot) do
-    throwError "expected Concrete.Snapshot; use an explicit edge proof or symbolic_alu with writes"
-  Term.exprToSyntax start.appArg!
-
 /-- Start a pure ALU edge with the ordinary checked linked context.
 The two remaining goals are the starting and ending stack bounds. -/
 elab "symbolic_pure" context:term "at" index:term : tactic => withMainContext do
-  let state ← startingSnapshot
+  let state ← startingSnapshot true
   evalTactic (← `(tactic| (
     obtain ⟨fetched, decoded⟩ := WordContext.fetched $context $state ⟨$index, by exact of_decide_eq_true rfl⟩ (by rfl)
     refine WordContext.pureOne $context (state := $state) ⟨$index, by exact of_decide_eq_true rfl⟩
@@ -137,18 +148,25 @@ elab "symbolic_pure" context:term "at" index:term : tactic => withMainContext do
 /-- End a block at a BEQ. The exit snapshot retains a symbolic PC
 conditional on the comparison. Prove target alignment and both stack facts. -/
 elab "symbolic_beq" context:term "at" index:term : tactic => withMainContext do
-  let state ← startingSnapshot
+  let state ← startingSnapshot true
   evalTactic (← `(tactic|
     refine WordContext.beq $context (state := $state)
       ⟨$index, by exact of_decide_eq_true rfl⟩ rfl rfl (by symbolic_read)
       (by symbolic_read) ?_ (nextPC _) ?_ ?_))
+
+/-- End a block at a JAL to x0. Prove target alignment and both stack facts. -/
+elab "symbolic_jump" context:term "at" index:term : tactic => withMainContext do
+  let state ← startingSnapshot true
+  evalTactic (← `(tactic|
+    refine WordContext.jump $context (state := $state)
+      ⟨$index, by exact of_decide_eq_true rfl⟩ rfl rfl ?_ (nextPC _) ?_ ?_))
 
 /-- Set up a memory edge, leaving policy, memory-content, and stack facts
 as goals. WordContext supplies the proved word permission. Byte permissions
 are separate. -/
 private def memoryEdge (opcode : Name) (context index : Term) (value : Option Term) :
     TacticM Unit := withMainContext do
-  let state ← startingSnapshot
+  let state ← startingSnapshot true
   let edgeTactic ← match opcode, value with
     | `lw, some loaded => `(tactic|
       refine WordContext.lw $context (state := $state) (value := $loaded)
