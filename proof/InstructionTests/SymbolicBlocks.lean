@@ -1,4 +1,4 @@
-import Riscfree.RV32.Symbolic
+import Riscfree.RV32.SymbolicContinuation
 import Riscfree.RV32.Address
 import Riscfree.RV32.Decode
 
@@ -247,5 +247,43 @@ theorem saveWitness : ∃ final,
       (sync 0x1000 (fixtureFrame saveCode) (⟨0, fixtureRegisters 17⟩ : Snapshot)) final :=
   ⟨_, saveReload saveFixtureContext (fixtureRegisters 17)
     (by decide) (by decide) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩⟩
+
+-- A byte spill that changes an initialized word cannot justify the old value.
+example (memory : ByteMemory) (start : Nat) :
+    ¬ WordAt (storeByte (storeWord memory (start + 20) 0x00123456) (start + 23) 0xff)
+      (start + 20) 0x00123456 := by
+  intro stale
+  have byte := stale.byteAt 3 (by decide)
+  rw [Nat.add_assoc, storeByteSame] at byte
+  exact (by decide : (some 0xff : Option (BitVec 8)) ≠ some 0) byte
+
+-- The no-wrap bridge is inapplicable at the machine address limit.
+example : ((0xffffffff#32) + (1#12).signExtend 32).toNat ≠ (0xffffffff#32).toNat + 1 :=
+  by decide
+
+-- A continuation cannot use a false observation about a named register.
+example (registers : Fin 32 → BitVec 32) {index : Fin 32} {expected : BitVec 32}
+    (different : registers index ≠ expected) :
+    ¬ ∃ named : Fin 32 → BitVec 32, (∀ key, named key = registers key) ∧ named index = expected := by
+  rintro ⟨named, agree, observation⟩
+  exact different ((agree index).symm.trans observation)
+
+example (state : Snapshot) (value : BitVec 32) :
+    (state.write 4 10 value).value 2 = state.value 2 :=
+  writeValueOther state 4 value (by decide)
+
+-- A decreasing invariant can supply each iteration as a checked block.
+theorem loopFromBlocks {images : List LinkedImage} {range : StackRange}
+    {policy : AccessPolicy} {stop : BitVec 32}
+    (atHeader : Nat → Machine) (final : Machine) (remaining exitCount backCount : Nat)
+    (exit : LinkedTrace images range policy stop exitCount (atHeader 0) final)
+    (exitPositive : 0 < exitCount)
+    (back : ∀ index < remaining, LinkedTrace images range policy stop backCount
+      (atHeader (index + 1)) (atHeader index)) :
+    Reaches images range policy stop (· = final) (atHeader remaining) := by
+  induction remaining with
+  | zero => exact Reaches.finish exit exitPositive rfl
+  | succ previous ih =>
+    exact (ih (fun index bound => back index (by omega))).prepend (back previous (by omega))
 
 end Riscfree.RV32.Symbolic
