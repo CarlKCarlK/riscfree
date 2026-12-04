@@ -863,7 +863,8 @@ critical path for current experiments.
   `just kernel-check` in that measurement.
 
 
-- [ ] Simplify the specification review and approval workflow.
+- [x] Implement and independently validate the specification review and
+  approval workflow for 0.1.8.
   - Accept a `.lean` file path as an alternative to a Lean module name.
   - Prefer `just approve-statement popcount128`, resolving the specification
     automatically from the routine registry.
@@ -872,3 +873,22 @@ critical path for current experiments.
   - Preserve explicit human approval and all existing digest and dependency
     checks.
   - Update the starter documentation accordingly.
+  - Candidate `e0518b700c7ebcce84e05fe724377c945509ea88` on
+    `starter-statement-review` captures the actual working sources at
+    approval, including uncommitted edits, and binds its snapshot checksum
+    to the Lean approval digest. Missing or inconsistent snapshots show the
+    full current contract with no source diff. The historical approval
+    digest and verifier checks are unchanged.
+  - The disposable export passed the uncommitted-source, shared-contract,
+    missing and inconsistent snapshot, and stale-approval regressions.
+    Standalone `just verify` passed in 40.222 s with 18 expected rejections.
+    Native `just test`, snapshot cleanup on proof reset, and two identical
+    committed exports also passed.
+    [Candidate source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47281028289)
+  - Chat 2 can cherry-pick the candidate alongside Chat 3's arithmetic and
+    layout commit `c3bfcbc` onto accepted 0.1.7 for the 0.1.8 alpha. Re-export
+    and run the focused review regressions and regular acceptance gates on
+    the combined source. See `~/deldir/riscfree-statement-review/handoff.md`.
+    The shorthand requires a buildable registry. Use an explicit module or
+    path during proof development. Older approvals get a source baseline
+    when the reviewer next approves them.
