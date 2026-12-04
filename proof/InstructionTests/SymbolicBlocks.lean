@@ -38,12 +38,23 @@ theorem orBlock {base stop : BitVec 32} {policy : AccessPolicy} {range : StackRa
         decide
     all_goals exact spWithinSync low high
 
--- The call's post-recursion spill and reload, at offsets 116 and 120.
+-- The archived ascent from the address calculation through the jump.
 private def spillCode : Code :=
-  [(0x00a10ba3, .STORE (23, reg 10, reg 2, 1)),
-    (0x01714503, .LOAD (23, reg 2, reg 10, true, 1))]
+  [(0x01710593, .ITYPE (23, reg 2, reg 11, .ADDI)),
+    (0x00a10ba3, .STORE (23, reg 10, reg 2, 1)),
+    (0x01714503, .LOAD (23, reg 2, reg 10, true, 1)),
+    (0x00147413, .ITYPE (1, reg 8, reg 8, .ANDI)),
+    (0x00850533, .RTYPE (reg 8, reg 10, reg 10, .ADD)),
+    (0x0080006f, .JAL (8, reg 0))]
 
 private def spillImage (base : BitVec 32) : LinkedImage := ⟨base, spillCode⟩
+
+private def spillResult (registers : Fin 32 → BitVec 32) : Snapshot :=
+  let byte := (registers 10).setWidth 8
+  let lowBit := registers 8 &&& 1
+  let entry : Snapshot := ⟨0, registers⟩
+  (((entry.write 4 11 (registers 2 + 23)).write 12 10 (byte.setWidth 32)).write 16 8 lowBit).write
+    28 10 (byte.setWidth 32 + lowBit)
 
 theorem spillBlock {base stop : BitVec 32} {policy : AccessPolicy} {range : StackRange}
     {frame : Machine} (context : WordContext (spillImage base) policy stop frame)
@@ -55,26 +66,31 @@ theorem spillBlock {base stop : BitVec 32} {policy : AccessPolicy} {range : Stac
     (readPermission : BytePermission (setByte frame (registers 2 + 23).toNat
       ((registers 10).setWidth 8)) (registers 2 + 23) false)
     (outside : (registers 2 + 23).toNat < base.toNat ∨
-      base.toNat + 8 ≤ (registers 2 + 23).toNat) :
-    LinkedTrace [spillImage base] range policy stop 2 (sync base frame (⟨0, registers⟩ : Snapshot))
+      base.toNat + 24 ≤ (registers 2 + 23).toNat) :
+    LinkedTrace [spillImage base] range policy stop 6 (sync base frame (⟨0, registers⟩ : Snapshot))
       (sync base (setByte frame (registers 2 + 23).toNat ((registers 10).setWidth 8))
-        ((⟨4, registers⟩ : Snapshot).write 8 10 (((registers 10).setWidth 8).setWidth 32))) := by
+        (spillResult registers)) := by
   have after := context.afterByteStore _ ((registers 10).setWidth 8) outside
-  symbolic_run from 0 for 2 via index =>
+  symbolic_run from 0 for 6 via index, state =>
     first
     | have : index = 0 := by rfl
+      symbolic_pure context at index
+    | have : index = 1 := by rfl
       symbolic_memory sb context at index
       · exact write
       · exact writePermission
-      · exact spWithinSync low high
-      · exact spWithinSync low high
-    | have : index = 1 := by rfl
+    | have : index = 2 := by rfl
       symbolic_memory lbu after at index returning ((registers 10).setWidth 8)
       · exact read
       · exact readPermission
       · exact storeByteSame _ _ _
-      · exact spWithinSync low high
-      · exact spWithinSync low high
+    | have : index < 5 := by exact of_decide_eq_true rfl
+      symbolic_pure after at index
+    | have : state.pc = 20#32 := by rfl
+      symbolic_jump after at index
+      · change (28 : Nat) % 4 = 0
+        decide
+    all_goals exact spWithinSync low high
 
 -- A word save and reload exercise the two word-memory handlers.
 private def saveCode : Code :=
@@ -132,8 +148,8 @@ private def onlyAccess (address width : Nat) : AccessPolicy :=
   ⟨fun other bytes => other = address ∧ bytes = width,
     fun other bytes => other = address ∧ bytes = width⟩
 
-private theorem fixtureContext (code : Code) (address width : Nat) (short : code.length ≤ 4)
-    (apart : 0x1010 ≤ address) (decodes : TableDecodes code)
+private theorem fixtureContext (code : Code) (address width : Nat) (short : code.length ≤ 6)
+    (apart : 0x1018 ≤ address) (decodes : TableDecodes code)
     (uncompressed : ∀ entry ∈ code, isRVC (entry.1.extractLsb' 0 16) = false)
     (permission : ∀ (pointer : BitVec 32) (write : Bool),
       pointer.toNat = address → width = 4 → WordPermission (fixtureFrame code) pointer write) :
@@ -215,14 +231,16 @@ theorem orFallthroughWitness : ∃ final,
   exact readReg_succ.mp (syncReadPC _)
 
 theorem spillWitness : ∃ final,
-    LinkedTrace [spillImage 0x1000] fixtureRange (onlyAccess 0x5017 1) Witness.returnTo 2
-      (sync 0x1000 (fixtureFrame spillCode) (⟨0, fixtureRegisters 0x1ff⟩ : Snapshot)) final := by
+    LinkedTrace [spillImage 0x1000] fixtureRange (onlyAccess 0x5017 1) Witness.returnTo 6
+      (sync 0x1000 (fixtureFrame spillCode) (⟨0, fixtureRegisters 0x1ff⟩ : Snapshot)) final ∧
+    final.regs.get? Register.PC = some 0x101c ∧ final.regs.get? Register.x10 = some 0x100 := by
   have regions := readReg_succ.mp (Concrete.witnessSystem spillCode [] 0x1000).regions
-  exact ⟨_, spillBlock spillFixtureContext (fixtureRegisters 0x1ff) (by decide) (by decide)
+  refine ⟨_, spillBlock spillFixtureContext (fixtureRegisters 0x1ff) (by decide) (by decide)
     ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
     ⟨[wholeSpaceRegion], wholeSpaceRegion, regions, wholeSpaceMatches _ 1 (by decide) (by decide), rfl⟩
     ⟨[wholeSpaceRegion], wholeSpaceRegion, regions, wholeSpaceMatches _ 1 (by decide) (by decide), rfl⟩
-    (by decide)⟩
+    (by decide), readReg_succ.mp (syncReadPC _), ?_⟩
+  exact readReg_succ.mp (syncRead (spillResult _) (index := 10) (by decide))
 
 theorem saveWitness : ∃ final,
     LinkedTrace [saveImage 0x1000] fixtureRange (onlyAccess 0x501c 4) Witness.returnTo 2

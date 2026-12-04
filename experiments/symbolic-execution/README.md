@@ -80,15 +80,81 @@ those proofs can be removed. The automatic examples still leave stack
 bounds after each edge, BEQ target alignment, the load's initialized
 contents, and the policy and byte permission goals described above. The
 examples include concrete witnesses for both exits and both memory paths.
-A paired comparison of automatically executed exact-image blocks, a full
-replacement of the archived routine, loop induction, and automatic
-recursive call framing remain separate evaluation steps.
+The exact recursive replacement below evaluates automatic
+execution on more than one stretch of the archived image. Loop
+induction and automatic recursive call framing remain separate
+evaluation steps.
 
 Keep theorem-backed execution for the next increment. Before adding
 reflection, test whether the forward rules eliminate hand-written steps
 across a full mixed block, improve failing obligations, and make proofs
 easier to assemble in a fresh reader trial. Compare actual proof effort
 before setting a numerical adoption threshold.
+
+## Exact recursive proof replacement
+
+The [archive patch](archived-popcount-blocks.patch) removes all six
+per-instruction lemmas for the ascent (offsets 112–132), including the
+byte spill, reload, and final jump to offset 140. It also removes ten
+individual shift and OR lemmas in the descent (offsets 44–80). Both
+replacements keep the archived snapshot, stack policy, phase statements,
+and outer trace guard. The population-count argument, recursive
+composition, and `VerifiedCall Spec linkedImage 4128` are the archived
+ones. The standalone instruction test runs the six ascent instructions
+using the standard snapshot and uses a concrete witness to check both the
+result register and the outgoing PC. In the isolated archive checkout,
+`just verify verbose` passed in 85.092 s, including statement approval,
+typed coverage, linked-byte verification, both axiom audits, and QEMU.
+The linked executable and approval record matched the reproduced baseline
+byte for byte.
+
+| Proof measure | Archive | Replacement |
+| --- | ---: | ---: |
+| Single-instruction theorems in `Steps` | 40 | 24 |
+| Nonblank lines in `Steps` and `Phases` | 538 | 478 |
+| Main proof file lines | 1,631 | 1,560 |
+
+Counts include the archive adapter, snapshot update proof, and new block
+callbacks in the routine file. The adapter reuses the existing frame
+rules to discharge the original policy. The ascent still spells out the
+spill address, initialization, and alignment evidence. The descent
+still has explicit word stores and link-register evidence at the call.
+
+Seven archive-integration builds failed before this result, consuming
+283.80 seconds of Lean wall time. The first failure was exposing a
+constant PC through the custom snapshot. Isolating the phase also
+exposed unused section parameters and jump-target normalization. Full
+integration uncovered a global tactic-keyword collision with the
+archive's `writes` binders. Two attempts at changing the prologue then
+hit the default elaboration heartbeat limit even after moving the cut
+past the initial loads. The accepted patch leaves the prologue in its
+archived form and builds with its original limits. Regression-fixture
+development also needed one correction for jump-target normalization and
+one for the concrete result witness. This was an assisted, iterative
+rewrite using the available solution. It measures removed mechanical
+work and observed debugging costs. An independent reader comparison
+still has to establish a reduction in construction effort.
+
+To reproduce the replacement, create a disposable checkout of archive
+`f538f3a7617be33ff3d4462f225197260b5c97d4` in a separate directory. From
+the research worktree, run the following with `trial` set to the absolute
+path of that disposable checkout. Leave the baseline checkout and the
+original bundle intact.
+
+```bash
+set -euo pipefail
+test "$(git -C "$trial" rev-parse HEAD)" = f538f3a7617be33ff3d4462f225197260b5c97d4
+git -C "$trial" diff HEAD --exit-code
+git -C "$trial" apply --unidiff-zero "$PWD/experiments/symbolic-execution/archived-popcount-blocks.patch"
+cp proof/Riscfree/RV32/Symbolic.lean "$trial/proof/Riscfree/RV32/"
+(cd "$trial" && just verify && just kernel-check 2)
+```
+
+The next measurement is a fresh proof-construction trial. Use a new
+non-held-out routine or a separately selected experiment. Record the
+first build and replay that pass, failed attempts and their diagnostics,
+manual proof lines, and human interventions. Keep reflection deferred.
+RawVec insertion remains held out.
 
 ## Rerun
 
