@@ -76,6 +76,10 @@ Report local and public status separately.
   production candidate is committed. Keep optional performance benchmarks
   off the critical path. Prepare the next version while public release
   checks run, subject to the shared laptop resource lock.
+- [x] Make desktop smoke-test volumes disposable after successful
+  validation. The next starter integration source has the tested
+  `test-volume` helper in `5046426`. It preserves a failed test volume
+  for diagnosis. See [disposable desktop checks](../docs/starter-local-ci.md#disposable-desktop-checks).
 - [ ] Automate reliable laptop-to-desktop image transfer: check exit status
   at each stage, use the actual `wslc` interface, verify image identity,
   record timings, and clean up temporary archives only after confirmation.

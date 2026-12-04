@@ -84,6 +84,13 @@ fixture, and kernel checks required by the release. Transfer the accepted
 image to the desktop and verify its identity. Report acceptance separately
 from transfer and desktop availability.
 
+Give each desktop verification or launcher smoke check its own disposable
+workspace and, when needed, home volume. Remove those test volumes once
+validation succeeds and the logs are recorded. Keep failed checks available
+for diagnosis when using the desktop test helper. Reader experiment
+workspaces, home volumes, and archives persist across releases. See
+[disposable desktop checks](starter-local-ci.md#disposable-desktop-checks).
+
 Keep optional benchmarking outside the critical path. Measure real
 elapsed time, and distinguish cold, warm, and incremental builds. Do not
 attribute timing changes to an optimization if the comparison is confounded.

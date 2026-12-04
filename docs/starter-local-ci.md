@@ -192,6 +192,25 @@ For heavy work, prefer the SSH launcher, which adds the thermal guard.
 Direct `just local-ci` runs take the build lock and need separate thermal
 monitoring.
 
+### Disposable desktop checks
+
+Use a unique workspace volume for each smoke check. The image acceptance
+script already removes its temporary WSL Containers workspace. On starter
+source revisions containing the `test-volume` helper, run an exact
+committed standalone export against an existing local image as follows:
+
+```bash
+export RISCFREE_WSLC='/mnt/c/Program Files/WSL/wslc.exe'
+starter/infrastructure/container/wslc.sh test-volume "$export_checkout" "$image" just verify
+```
+
+The helper clones into a new volume and removes it after the check
+succeeds. On failure it reports the volume name for diagnosis. The
+`just starter-image-test` recipe uses the same helper for its two
+verification runs. For a manual launcher check with a dedicated home
+volume, save the logs and remove both volumes once the check succeeds.
+Keep all named reader workspaces and home volumes.
+
 ## Moving an accepted image to the desktop
 
 Use distinct tags for each source revision. Prefer an existing tested
