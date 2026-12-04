@@ -39,13 +39,15 @@ jobs:
       - name: Flag approval changes
         run: |
           approvals=proof/Routines/approved-statements.txt
+          snapshots=${approvals%/*}/approval-snapshots
           if ! git rev-parse -q --verify HEAD~1 > /dev/null; then
             echo "no previous commit to compare"
-          elif git diff --quiet HEAD~1 HEAD -- "$approvals"; then
+          elif git diff --quiet HEAD~1 HEAD -- "$approvals" "$snapshots"; then
             echo "no approval changes"
           else
             git diff HEAD~1 HEAD -- "$approvals"
-            echo "::warning title=Statement approval changed::$approvals changed in this commit; confirm that a person reviewed and approved it."
+            git diff --stat HEAD~1 HEAD -- "$snapshots"
+            echo "::warning title=Statement approval changed::Approval records or review snapshots changed; confirm that a person reviewed and approved them."
           fi
       - name: Install tools
         run: |

@@ -48,70 +48,20 @@ draft-table symbol:
 # The Sail model and Lean's library are digested but not printed.
 [doc("Print a behavioral statement and the shared definitions it is approved with")]
 statement name:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    statement="{{name}}"
-    [[ "$statement" =~ ^Routines(\.[A-Za-z_][A-Za-z0-9_]*)+\.Spec$ ]]
-    lake build "$statement"
-    {
-        printf 'import %s\n' "$statement"
-        cat infrastructure/scripts/StatementDigest.lean
-        printf 'set_option pp.fieldNotation false\nrun_cmd StatementDigest.printReview "%s".toName\n' "$statement"
-    } | lake env lean -DwarningAsError=true --stdin
+    @python3 -B infrastructure/scripts/review_statement.py statement {{quote(name)}}
+
+[doc("Review a routine's specification and shared contract changes since approval")]
+review-statement symbol name="":
+    @python3 -B infrastructure/scripts/review_statement.py review {{quote(symbol)}} {{quote(name)}}
 
 [doc("Compute the approval digest without writing an approval")]
-statement-digest symbol name:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    symbol="{{symbol}}"
-    statement="{{name}}"
-    [[ "$symbol" =~ ^[A-Za-z_][A-Za-z0-9_]*$ && "$statement" =~ ^Routines(\.[A-Za-z_][A-Za-z0-9_]*)+\.Spec$ ]]
-    lake build "$statement" >&2
-    { printf 'import %s\n' "$statement"
-      cat infrastructure/scripts/StatementDigest.lean
-      printf '#eval StatementDigest.printDigest "%s" "%s".toName\n' "$symbol" "$statement"
-    } | lake env lean -DwarningAsError=true --stdin
+statement-digest symbol name="":
+    @python3 -B infrastructure/scripts/review_statement.py digest {{quote(symbol)}} {{quote(name)}}
 
 # For reviewers only: record the digest of behavior and coverage you have read.
 [doc("Reviewers only: approve a behavioral statement and coverage")]
-approve-statement symbol name:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Approval is a person's decision. Refuse without an interactive terminal
-    # (coding agents usually run commands without one), and require the
-    # reviewer to type the symbol. `RISCFREE_APPROVE_IN_TEST=1` is for the
-    # checker's own automated tests; agents must never set it. This guards
-    # against accidents; the trusted record is the reviewed Git history.
-    if [[ "${RISCFREE_APPROVE_IN_TEST:-}" != 1 ]]; then
-        if [[ ! -t 0 || ! -t 1 ]]; then
-            echo "approve-statement: run this yourself, in a terminal; approvals are for people" >&2
-            exit 1
-        fi
-    fi
-    record=$(just statement-digest "{{symbol}}" "{{name}}")
-    if [[ "${RISCFREE_APPROVE_IN_TEST:-}" != 1 ]]; then
-        just statement "{{name}}"
-        echo "Digest record: $record"
-        read -r -p "To approve this statement for {{symbol}}, type {{symbol}}: " answer
-        if [[ "$answer" != "{{symbol}}" ]]; then
-            echo "approve-statement: not approved" >&2
-            exit 1
-        fi
-    fi
-    python3 - "{{symbol}}" "{{name}}" "$record" <<'PYTHON'
-    import re
-    import sys
-    from pathlib import Path
-
-    symbol, name, record = sys.argv[1:]
-    fields = record.split()
-    if len(fields) != 3 or fields[:2] != [symbol, name] or not re.fullmatch(r"[0-9a-f]{64}", fields[2]):
-        sys.exit(f"could not compute the digest of {name}")
-    path = Path("proof/Routines/approved-statements.txt")
-    lines = [line for line in path.read_text().splitlines() if line.split()[:1] not in ([symbol], [name])]
-    path.write_text("\n".join(lines + [record]) + "\n")
-    print(f"approved {record}")
-    PYTHON
+approve-statement symbol name="":
+    @python3 -B infrastructure/scripts/review_statement.py approve {{quote(symbol)}} {{quote(name)}}
 
 # For people only: start the next experiment from the verified baseline. It
 # archives the current changes as the local ref `refs/experiments/<time>`
@@ -133,7 +83,7 @@ mark-baseline:
 # approval, keeping its Rust code and test cases, to reconstruct the proof.
 [doc("Remove a routine's proof to reconstruct it; `git restore proof` undoes it")]
 reset-proof symbol:
-    python3 infrastructure/scripts/reset_proof.py "{{symbol}}"
+    python3 -B infrastructure/scripts/reset_proof.py {{quote(symbol)}}
 
 # Verify every routine: the proofs, their axioms, the approved statements, and
 # the linked machine code. Fails unless every function in `src/lib.rs` has an

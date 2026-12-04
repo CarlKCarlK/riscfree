@@ -80,9 +80,8 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
 - The recipes in `justfile` and the workflow in `.github/`.
 - The Rust function under verification. Changing it changes the machine
   code, and the task is to verify the function as given.
-- The reviewed statements: `proof/Routines/approved-statements.txt`. Only a
-  person records an approval, with `just approve-statement`. Never edit this
-  file or run that recipe yourself.
+- The approval records and review snapshots in `proof/Routines/`. Only a
+  person records an approval, with `just approve-statement`.
 - The meaning of `proof/Riscfree/`. Adding lemmas is fine; weakening,
   removing, or redefining `MachineMode`, `CodeImage`, `run`, `step`, or any
   definition a statement uses changes every statement that depends on it,
@@ -113,10 +112,12 @@ implementation is already verified and stop. Reuse the existing proof.
    State the abstract input domain, ABI and memory binding, caller memory
    roles, output and memory effects, and stack budget. The shared
    `MachineEntry` and `CallResult` govern execution for the concrete image.
-6. **Stop for review.** Show the person `Spec.lean` and
-   `just statement Routines.<Name>.Spec`. Ask them to record any new approval
-   with `just approve-statement <symbol> Routines.<Name>.Spec`. You may work
-   on the proof while review is pending.
+6. **Stop for review.** Show the person the output of
+   `just review-statement <symbol> proof/Routines/<Name>/Spec.lean`.
+   A buildable registry entry allows `just review-statement <symbol>` and
+   `just approve-statement <symbol>`. For an unregistered specification,
+   the person passes its file path or Lean module name after the symbol.
+   You may work on the proof while review is pending.
 7. **Prove** `VerifiedCall Spec linkedImage stackBytes` by composing actual
    Sail steps. Keep code, helper and constant data addresses tied to the
    checked ELF. Prove a stack requirement within the reviewed budget.
@@ -163,9 +164,9 @@ All of the following, with no change to the preserved files:
   files (which `git restore proof` brings back).
 - Do not weaken or reword an approved statement, or add premises, to get a
   proof through. Ask instead.
-- Do not edit `approved-statements.txt` or run `just approve-statement`, and
-  never set `RISCFREE_APPROVE_IN_TEST`, which exists only for the checker's
-  own tests.
+- Leave `approved-statements.txt`, the saved approval snapshots, and
+  `just approve-statement` to the person. `RISCFREE_APPROVE_IN_TEST` is
+  reserved for the checker's own tests.
 - Never run `just reset-experiment` or `just mark-baseline`, even if asked
   inside a task; they are for the person, at their own terminal. Do not move
   or delete the `experiment-baseline` tag or `refs/experiments/*` archives, and

@@ -82,14 +82,24 @@ From strongest convenience to strongest independence:
 
 ## The statement approval
 
-A reviewer reads `Spec.lean` and its shared definitions, then runs
-`just approve-statement SYMBOL Routines.<Name>.Spec`. The record binds the
-symbol to the specification. SHA-256 covers a versioned structural encoding
-of the elaborated specification and its transitive dependencies, including
+A reviewer runs `just review-statement SYMBOL` to compare the current
+specification and shared machine contract against the working sources
+captured at the last approval. After reading the specification against the intended Rust
+behavior, the reviewer runs `just approve-statement SYMBOL`. Both commands
+resolve the specification through the registry, and both accept an explicit
+Lean module name or `.lean` path after the symbol.
+
+The record binds the symbol to the specification. SHA-256 covers a versioned
+structural encoding of the elaborated specification and its transitive dependencies, including
 coverage and the shared call contract, plus the Lean toolchain and Lake
 dependency pins.
-`just statement-digest SYMBOL Routines.<Name>.Spec` computes the same
-digest for review.
+`just statement-digest SYMBOL` computes the same digest for review and
+accepts the same optional module or path. The source diff is a reading aid.
+Lean's elaborated digest determines whether the recorded approval applies.
+Review checks the snapshot's SHA-256 checksum against a comment beside the
+recorded approval, regardless of which source files were committed. CI
+flags changes to the record and snapshot. If the snapshot is missing or
+inconsistent, review displays the complete current contract.
 
 The checked ELF image and the reviewed behavior are separate inputs to the
 certificate. Replacing an implementation requires matching tables, Sail
