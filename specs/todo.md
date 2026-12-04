@@ -25,8 +25,6 @@ active release paths.
   final linked verification outcome. Defer further concrete-execution
   redesign until that evaluation. See
   [faster recursive proof construction](#faster-recursive-proof-construction).
-- [ ] Let the running [0.1.5 tagged publication](#015-tagged-publication-pending)
-  finish; do not retry it if it fails. Low priority: 0.1.6 does not wait for it.
 - [ ] Finish [0.1.6 production acceptance](#016-desktop-alpha-ready-production-acceptance-running)
   while independent reader experiments use the desktop alpha.
 - [ ] Confirm [0.1.7](#017-reader-cache-recovery) production integration
@@ -285,7 +283,7 @@ proved. Each violates the full approved machine-level contract.
   three minutes later. The handoff records reuse of the accepted image's
   cache and a 45.564 s proof build for the four rebuilt modules.
 
-### 0.1.5: tagged, publication pending
+### 0.1.5: published
 
 Source candidate `e6c94b62a881cabacc039644c5a1a4e078af6e86`, standalone
 export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
@@ -336,16 +334,17 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
 - [x] Push `v0.1.5` at standalone export `9f7e82d`. Tagged verification
   passed.
   [Tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323547)
-- [ ] Finish tagged image publication, verify the image index, provenance,
-  and attestation, and record the release. Chat 1 owns publication.
-  The owner deprioritized it on December 3: let the current run finish,
-  do not retry on failure, and do not block 0.1.6 or later releases.
-  At the 15:58 PST check, the toolchain and ARM64 jobs had passed (ARM64 in
-  24 minutes). The AMD64 job had spent 70 minutes in its build step, against
-  22 minutes for the whole 0.1.4 tag job and a 59-minute cold build step in
-  the 0.1.5 development run, probably because of
-  [shared image cache contention](#starter-and-ci). The public image index,
-  provenance, and attestation are not yet verified.
+- [x] Publish the tagged multi-architecture image (finished 16:19 PST).
+  The owner deprioritized publication on December 3 and asked that it not be
+  retried or block later releases; the first run succeeded. ARM64 took 24
+  minutes. AMD64 took 94 minutes because its build cache missed and it rebuilt
+  all 8,107 Lean infrastructure jobs (see
+  [shared image cache contention](#starter-and-ci)).
+  Index `ghcr.io/carlkcarlk/riscfree-starter:0.1.5` has digest
+  `sha256:2ca74666db45d976c4697ae044b09cee893d9525f30ba01bd5da100e67d53166`
+  (checked against the registry; linux/amd64 and linux/arm64).
+  `gh attestation verify` confirms that digest, signed by
+  `image.yml@refs/tags/v0.1.5` from source `9f7e82d`.
   [Tag images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47220323784)
 
 ### 0.1.4 and earlier: published
@@ -692,12 +691,13 @@ critical path for current experiments.
   `image.yml` reads and writes one registry cache per architecture
   (`riscfree-starter-cache:amd64` and `:arm64`, `mode=max`) for every branch
   and tag. On December 3 the 0.1.6 candidate image run wrote that cache while
-  the 0.1.5 tag build was running. The 0.1.5 AMD64 tag build then spent more
-  than 70 minutes in its build step instead of reusing cached layers. This is
-  suspected, not confirmed from the build log. Consider a cache ref per
-  release line or per Lean infrastructure input hash, read from the previous
-  release's cache as a fallback. Check the tag build logs for `CACHED` steps
-  to confirm the cause.
+  the 0.1.5 tag build was running. The 0.1.5 AMD64 tag build log shows the
+  cache miss: 5 cached steps against 18 on ARM64, and a full rebuild of all
+  8,107 Lean infrastructure jobs (`DecoderNormalForm` 1,010 s), for a
+  94-minute job. ARM64 reused its cache and took 24 minutes. The 0.1.6 run
+  overwriting the AMD64 cache is the likely cause but not proven. Consider a
+  cache ref per release line or per Lean infrastructure input hash, read from
+  the previous release's cache as a fallback.
 
 - [ ] Investigate seeding GitHub Actions with locally compiled Lean artifacts.
   Test portability between WSL and hosted Linux, including Lake dependency
