@@ -39,11 +39,12 @@ active release paths.
 - [x] Deliver the verified [0.1.8 desktop alpha](#018-arithmetic-and-layout-proofs-and-specification-review).
 - [x] Complete [0.1.8 production acceptance](#018-arithmetic-and-layout-proofs-and-specification-review)
   and verify the desktop transfer. Public publication is deferred.
-- [ ] When the next research candidate has an independently validated
-  handoff, integrate it from accepted 0.1.8 and prioritize a verified
-  desktop alpha. Chat 3's symbolic-execution work is at the design-review
-  stage. Preparation record:
+- [x] Integrate Chat 3's symbolic-execution milestone (`9998e2d`) and
+  disposable-volume cleanup (`5046426`) on accepted 0.1.8 for a private
+  research alpha. Preparation and verification record:
   `~/deldir/riscfree-starter-next-research/handoff.md`.
+- [ ] Run an independent trial from the research alpha. Keep the existing
+  insertion reader and the archived solutions outside the trial.
 - [x] Complete both 0.1.5 counterexample trials. Four-222 and recursive
   popcount are both complete successes, unlike the partial 0.1.4 results.
   See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
@@ -550,6 +551,18 @@ specifications.
 
 ### Kernel-checked symbolic execution research
 
+- [x] Integrate the research alpha at source `e6356266b02afb1442b4ce622c3eda654aac0ef0`,
+  standalone export `b0342fc03e089f5ca932c75421381f1890f0b9e8`. The export
+  includes the checked symbolic block tactic, its guide, and test-volume
+  cleanup. The archived solutions and research fixtures remain in source.
+  The 0.1.8 version metadata identifies the base. Public publication is
+  deferred.
+- [x] Verify the desktop research alpha in a fresh volume. Baseline
+  `just verify` passed in 100.908 s. Independent replay of the symbolic
+  module and the focused block fixtures passed, and the cleanup helper
+  removed that test volume. Start a named, detached reader with
+  `bash ~/deldir/riscfree-starter-next-research/research-reader.sh <trial-name>`.
+  The launcher reuses that named container and its workspace and home.
 - [x] Record CChat's independent 0.1.6 recursive correctness result.
   Commit `f538f3a` proves the exact 40-instruction, 160-byte implementation
   correct against the human-approved 4,128-byte budget for every 128-bit
