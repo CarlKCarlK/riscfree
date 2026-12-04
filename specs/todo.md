@@ -37,7 +37,13 @@ active release paths.
   workflow (`e0518b7`, `starter-statement-review`). Coordination record:
   `~/deldir/riscfree-starter-0.1.8/integration-handoff.md`.
 - [x] Deliver the verified [0.1.8 desktop alpha](#018-arithmetic-and-layout-proofs-and-specification-review).
-- [ ] Complete 0.1.8 production acceptance. Public publication is deferred.
+- [x] Complete [0.1.8 production acceptance](#018-arithmetic-and-layout-proofs-and-specification-review)
+  and verify the desktop transfer. Public publication is deferred.
+- [ ] When the next research candidate has an independently validated
+  handoff, integrate it from accepted 0.1.8 and prioritize a verified
+  desktop alpha. Chat 3's symbolic-execution work is at the design-review
+  stage. Preparation record:
+  `~/deldir/riscfree-starter-next-research/handoff.md`.
 - [x] Complete both 0.1.5 counterexample trials. Four-222 and recursive
   popcount are both complete successes, unlike the partial 0.1.4 results.
   See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
@@ -232,13 +238,21 @@ proved. Each violates the full approved machine-level contract.
   address module and the combined statement-review regressions passed.
   Use `bash ~/deldir/riscfree-starter-0.1.8/alpha-reader.sh <trial-name>`
   for a separate reader workspace and home.
-- [ ] Finish parallel guarded laptop acceptance and hosted checks for the
-  exact candidate. Verify production image transfer to the desktop.
+- [x] Pass guarded laptop acceptance and all five hosted workflows for
+  the exact candidate. The laptop built the image in 3,656.68 s and
+  passed fresh-volume acceptance in 971.06 s. Fresh and warm verification
+  took 161 s and 49 s. ACPI CPUZ peaked at 62.05°C.
   [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47281344391) ·
   [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47281347142) ·
   [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47281350604) ·
   [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47281347721) ·
   [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47281354867)
+- [x] Verify the production image's desktop transfer. The archive SHA-256
+  passed and the laptop and desktop image IDs matched at 23:56:33 PST on
+  December 3. Image `riscfree-starter-local:candidate-018-f91fb30`, ID
+  `sha256:cfe2c9d83a63efa365c95debad1b822db80a513d2cd86e26349f6aafe0b2fb49`.
+  Use `bash ~/deldir/riscfree-starter-0.1.8/production-reader.sh <trial-name>`
+  for a separate reader workspace and home.
 
 ### 0.1.7: reader cache recovery
 
