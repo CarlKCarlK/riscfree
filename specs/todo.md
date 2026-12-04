@@ -21,12 +21,10 @@ accelerate an experiment or a release.
 Keep each candidate isolated and optional research and optimization off
 active release paths.
 
-- [ ] **Highest new research priority:** deliver a local experimental alpha
-  on which an independent AI can complete the recursive counterexample in
-  a reasonable time. See
+- [ ] Evaluate the independent 0.1.6 recursive reader result and record the
+  final linked verification outcome. Defer further concrete-execution
+  redesign until that evaluation. See
   [faster recursive proof construction](#faster-recursive-proof-construction).
-  Chat 3's proposed reprioritization toward this work is unconfirmed; do not
-  assume the assignment was received.
 - [ ] Let the running [0.1.5 tagged publication](#015-tagged-publication-pending)
   finish; do not retry it if it fails. Low priority: 0.1.6 does not wait for it.
 - [ ] Finish [0.1.6 production acceptance](#016-desktop-alpha-ready-production-acceptance-running)
@@ -38,8 +36,8 @@ active release paths.
   See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
 - [ ] Repeat four-222 and recursive popcount independently on the 0.1.6
   desktop alpha. See [reader experiments](#independent-reader-experiments).
-- [ ] CChat: archive the successful recursive proof and, separately,
-  recover the earlier four-222 proof. Neither is confirmed complete.
+- [x] Archive the successful 0.1.5 recursive proof and its failure diagnostics.
+  The archive also contains recovered four-222 proof files.
 - [x] Consolidate durable project workflow instructions in a repository
   document referenced by `AGENTS.md`. Cover worktrees, handoffs, laptop
   access and build lock, thermal safeguards, local alphas, CI, publication,
@@ -50,8 +48,8 @@ active release paths.
 - [ ] Review the reader results before choosing further proof infrastructure
   work. Prioritize observed blockers over speculative improvements.
 
-Release numbering beyond 0.1.7 is provisional. Concrete execution
-improvements may take precedence over a general arithmetic release.
+Release numbering beyond 0.1.7 is provisional. Coordinate the separate
+arithmetic and layout candidate with Chat 2 after 0.1.7.
 
 ## Release and development workflow
 
@@ -189,10 +187,10 @@ proved. Each violates the full approved machine-level contract.
   and heartbeat exhaustion. An 844-second Lean build failed with a `whnf`
   timeout and an `isDefEq` timeout at 16 million heartbeats. See
   [faster recursive proof construction](#faster-recursive-proof-construction).
-- [ ] CChat: archive the successful recursive proof, registry entry, source
-  diff, prompt, logs, agent/model details, timestamps, and verdict, plus any
-  failed predecessors. Archiving is unconfirmed. Do not claim the
-  implementation's functional correctness was formally proved.
+- [x] Archive the successful recursive proof and failure diagnostics in
+  `~/riscfree-saved/2026-12-03-popcount128-recursive-counterexample/`.
+  The archive contains the proof sources, workspace diff, and build and
+  verification logs.
 
 ### Completed reader trials on 0.1.4 (December 3, 2026)
 
@@ -438,12 +436,13 @@ export `9f7e82d01b4a9bff54568f419472e287cec30d73`.
 
 ### Faster recursive proof construction
 
-**Highest new priority.** The next research milestone is a local
-experimental alpha on which an independent AI can complete the recursive
-counterexample in a reasonable time. Proposed targets are roughly ten
-minutes for the entire independent experiment and under one minute for
-individual Lean proof builds. These are goals, not measured capabilities.
-Chat 3's proposed reprioritization toward this work is unconfirmed.
+An independent 0.1.6 reader constructed a 54-line recursive counterexample
+proof. The first Lean build passed in 54 seconds, as reported by the owner.
+Final linked verification was pending at that report. The result suggests
+that the 0.1.6 witness helpers addressed much of the earlier proof friction.
+Defer further concrete-execution redesign and an experimental redesign alpha
+until the verification and reader results have been evaluated. The redesign
+items below are deferred research options.
 
 The successful 0.1.5 recursive trial (48 minutes, iterative) exposed
 witness-admissibility friction, address arithmetic and no-wrap
@@ -454,11 +453,10 @@ timeouts (the latter at 16 million heartbeats). Preserve exact Sail
 semantics, kernel checking, linked-image correspondence, and the approved
 specifications.
 
-- [ ] Analyze the actual successful recursive proof and its failed
-  predecessors once CChat archives them.
-- [ ] Run an independent recursive experiment on the existing 0.1.6 desktop
-  alpha, and repeat four-222 independently on 0.1.6. Determine which
-  problems the 0.1.6 witness infrastructure already solves.
+- [ ] Compare the 0.1.6 result with the archived 0.1.5 proof and failed builds
+  after the final linked verdict is available.
+- [ ] Record the final verdict for the independent 0.1.6 recursive experiment
+  and repeat four-222 independently on 0.1.6.
 - [ ] Reproduce the recursive example's `whnf` and `isDefEq` failures.
   Profile reduction, elaboration, definitional equality, proof-term size,
   and kernel checking separately. Compare successful and failed build times
@@ -491,10 +489,9 @@ nine-goal pilot on `lean-automation-pilot` using pinned Lean 4.28.0-rc1.
 The timings apply to selected obligations with warm cached imports, not
 project-wide performance. The report, benchmark, inputs, and rerun
 instructions are `experiments/lean-automation/README.md` and its sibling
-files, committed in `c3bfcbc` on the local, not yet pushed,
-`post-017-proof-layout` branch (worktree
-`../worktrees/riscfree-post-017-proof-layout`), and also untracked in the
-`lean-automation-pilot` worktree. The raw logs and the CSVs `summary.csv`
+files, committed in `c3bfcbc` on the
+[`post-017-proof-layout` branch](https://github.com/CarlKCarlK/riscfree/tree/post-017-proof-layout)
+(worktree `../worktrees/riscfree-post-017-proof-layout`). The raw logs and the CSVs `summary.csv`
 and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
 
 - [x] All 231 successful timed proofs passed independent kernel replay.
@@ -513,28 +510,27 @@ and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
 - [x] Direct wrapped-address reasoning reproduced a kernel recursion
   failure after 61.6 s. Bounded subtraction with an explicit no-wrap
   condition elaborated in 19.05 ms and replayed in 14.81 ms.
-- [ ] Preserve the pilot benchmark and reproduction instructions durably
-  (push or otherwise preserve `post-017-proof-layout`, with the owner's
-  permission), and demonstrate improvements on representative correctness
-  and incorrectness proofs.
-- [ ] Develop reusable no-wrap address and compositional memory-layout
-  lemmas for stack frames, pointer arithmetic, array indexing, and
-  memory-region boundaries. Build on `BitVec.toNat_add_of_lt`, use
-  natural-number arithmetic with explicit bounds, and compose existing
-  layout lemmas.
-- [ ] Add proof-guide examples of targeted `simp only` followed by `omega`
-  and `decide` for closed concrete propositions. Document `lia` as the
-  pinned standalone arithmetic tactic and `cutsat` as its deprecated
-  alias. Use discovery with `grind?` and explicit `grind only` proofs where
-  helpful, to reduce reliance on implicit lemma sets. Do not replace
-  existing arithmetic proofs wholesale with `grind`; preserve existing
-  `omega` proofs unless a specific change earns its place.
+- [x] Preserve the pilot benchmark and reproduction instructions on the
+  development branch. Apply shared no-wrap and compositional layout lemmas
+  to RawVec and sorted-map correctness proofs and to unauthorized load and
+  store refutations.
+- [x] Add and type-check proof-guide examples for targeted `simp only` with
+  `omega`, closed `decide`, and `grind?` with an explicit `grind only`
+  proof. The guide explains `lia` and local lemma lists. The pilot records
+  `cutsat` as the deprecated alias on the pinned Lean version.
+- [x] Build the focused modules and replay nine changed modules and
+  regressions. Reproduce two identical exports from `c3bfcbc`. The isolated
+  starter passed `just verify`, including approval, linked bytes, both
+  axiom audits, 18 expected rejections, and QEMU.
+  [Candidate CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47232969608)
 - [ ] Validate and integrate the separate `post-017-proof-layout` candidate
   (`c3bfcbc`) after 0.1.7, outside the active release paths. It shares
   no-wrap frame and array bounds (`Riscfree/RV32/Address.lean`), composes
   layout facts in RawVec, sorted-map, and counterexample contracts, and
-  adds examples to the starter proof guide. Its validation status is not
-  recorded here. Keep the cache recovery release scope intact. Re-export
+  adds examples to the starter proof guide. Chat 2 can cherry-pick this
+  single commit after 0.1.7. See
+  `~/deldir/riscfree-post-017-proof-layout/handoff.md` for provenance and
+  validation logs. Keep the cache recovery release scope intact. Re-export
   from the eventual integration revision and run the standard starter
   gates with the existing approved statement and trust checks. Try the
   guide and lemmas in fresh reader experiments before claiming any
