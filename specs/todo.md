@@ -31,13 +31,13 @@ active release paths.
   from the accepted 0.1.6 image. Keep existing reader volumes available.
 - [x] Complete 0.1.7 local and hosted production acceptance and verify
   the desktop transfer.
-- [ ] Plan the 0.1.8 integration from the accepted 0.1.7 candidate. Combine
+- [x] Integrate 0.1.8 from the accepted 0.1.7 candidate. It combines
   Chat 3's validated arithmetic and layout proofs (`c3bfcbc`,
   `post-017-proof-layout`) with Chat 4's specification review and approval
-  workflow (`starter-statement-review`) after its independent validation.
-  Pin both handoffs before integration, then prioritize a verified desktop
-  alpha and fresh reader volumes. Coordination record:
+  workflow (`e0518b7`, `starter-statement-review`). Coordination record:
   `~/deldir/riscfree-starter-0.1.8/integration-handoff.md`.
+- [x] Deliver the verified [0.1.8 desktop alpha](#018-arithmetic-and-layout-proofs-and-specification-review).
+- [ ] Complete 0.1.8 production acceptance. Public publication is deferred.
 - [x] Complete both 0.1.5 counterexample trials. Four-222 and recursive
   popcount are both complete successes, unlike the partial 0.1.4 results.
   See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
@@ -219,6 +219,26 @@ proved. Each violates the full approved machine-level contract.
   `~/riscfree-saved/popcount128-recursive-0.1.4-2026-12-03`.
 
 ## Starter release status and completed development
+
+### 0.1.8: arithmetic and layout proofs and specification review
+
+- [x] Combine both independently validated changes on accepted 0.1.7.
+  Source `f91fb305a230cdecd08bcce5b4dc37409760cec9`, standalone export
+  `9dc9936792497146f86687f7bade417763120081`. Two exports matched
+  byte for byte. The approved statement and toolchain pins match 0.1.7.
+- [x] Verify the exact desktop alpha `riscfree-starter-local:alpha-018-f91fb30`
+  using the accepted 0.1.7 image as the seed. A clean `just verify`
+  passed in 283.673 s after the seed copy. Independent replay of the
+  address module and the combined statement-review regressions passed.
+  Use `bash ~/deldir/riscfree-starter-0.1.8/alpha-reader.sh <trial-name>`
+  for a separate reader workspace and home.
+- [ ] Finish parallel guarded laptop acceptance and hosted checks for the
+  exact candidate. Verify production image transfer to the desktop.
+  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47281344391) ·
+  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47281347142) ·
+  [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47281350604) ·
+  [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47281347721) ·
+  [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47281354867)
 
 ### 0.1.7: reader cache recovery
 
@@ -580,18 +600,15 @@ and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
   jobs passed on the exact `c3bfcbc` revision. Chat 2's 0.1.8 handoff
   identifies this commit.
   [Candidate CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47232969608)
-- [ ] Integrate the validated separate `post-017-proof-layout` candidate
-  (`c3bfcbc`) after 0.1.7, outside the active release paths. It shares
+- [x] Integrate the validated `post-017-proof-layout` candidate
+  (`c3bfcbc`) in 0.1.8. It shares
   no-wrap frame and array bounds (`Riscfree/RV32/Address.lean`), composes
   layout facts in RawVec, sorted-map, and counterexample contracts, and
-  adds examples to the starter proof guide. Chat 2 can cherry-pick this
-  single commit after 0.1.7. See
+  adds examples to the starter proof guide. See
   `~/deldir/riscfree-post-017-proof-layout/handoff.md` for provenance and
-  validation logs. Keep the cache recovery release scope intact. Re-export
-  from the eventual integration revision and run the standard starter
-  gates with the existing approved statement and trust checks. Try the
-  guide and lemmas in fresh reader experiments before claiming any
-  reduction in proof-construction effort.
+  validation logs.
+- [ ] Try the guide and lemmas in fresh reader experiments before claiming
+  any reduction in proof-construction effort.
 
 ### Proof robustness
 
@@ -885,10 +902,9 @@ critical path for current experiments.
     Native `just test`, snapshot cleanup on proof reset, and two identical
     committed exports also passed.
     [Candidate source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47281028289)
-  - Chat 2 can cherry-pick the candidate alongside Chat 3's arithmetic and
-    layout commit `c3bfcbc` onto accepted 0.1.7 for the 0.1.8 alpha. Re-export
-    and run the focused review regressions and regular acceptance gates on
-    the combined source. See `~/deldir/riscfree-statement-review/handoff.md`.
+  - Chat 2 integrated the candidate alongside Chat 3's arithmetic and
+    layout commit `c3bfcbc` onto accepted 0.1.7. See
+    `~/deldir/riscfree-statement-review/handoff.md`.
     The shorthand requires a buildable registry. Use an explicit module or
     path during proof development. Older approvals get a source baseline
     when the reviewer next approves them.
