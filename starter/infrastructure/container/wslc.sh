@@ -3,7 +3,23 @@
 set -euo pipefail
 
 wslc=${RISCFREE_WSLC:-wslc.exe}
-if [[ ${1:-} == clone-volume ]]; then
+if [[ ${1:-} == test-volume ]]; then
+    shift
+    if (( $# < 3 )); then
+        echo "usage: wslc.sh test-volume <export> <image> <command> [arguments...]" >&2
+        exit 2
+    fi
+    source=$1 image=$2
+    shift 2
+    volume="riscfree-test-$(cat /proc/sys/kernel/random/uuid)"
+    echo "Disposable test volume: $volume"
+    # Following a failed validation, the named volume can be inspected.
+    trap 'echo "Test did not finish successfully; check volume $volume" >&2' EXIT
+    "$0" clone-volume "$source" "$volume" "$image" "1000:1000"
+    "$0" run --rm --pull never -v "$volume:/workspace" -w /workspace/riscfree-starter "$image" "$@"
+    "$0" volume rm "$volume"
+    trap - EXIT
+elif [[ ${1:-} == clone-volume ]]; then
     shift
     source=$1 volume=$2 image=$3 owner=$4
     # Stream Git objects into the volume. Windows SSH sessions cannot reliably

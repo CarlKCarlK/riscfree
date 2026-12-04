@@ -249,21 +249,16 @@ starter-image-test tag="full":
     set -euo pipefail
     export="{{local-images}}/export"
     just export-starter-repository "$export"
-    volume="riscfree-local-test-{{tag}}-$(date +%s)"
-    # The export is mounted from WSL, where its files appear to belong to root,
-    # so clone as root (Git accepts a repository its own user owns), then give
-    # the clone to the container's user.
     image="riscfree-starter-local:{{tag}}"
-    start=$(date +%s)
-    "{{wslc}}" run --rm --user root --entrypoint sh -v "$volume:/workspace" \
-        -v "$(wslpath -w "$export"):/src:ro" "$image" \
-        -c "git clone -q /src /workspace/riscfree-starter && chown -R 1000:1000 /workspace/riscfree-starter"
-    "{{wslc}}" run --rm -v "$volume:/workspace" -w /workspace/riscfree-starter "$image" just verify
-    echo "starter-image-test: clone and first just verify in $(( $(date +%s) - start )) s (volume $volume)"
-    start=$(date +%s)
-    "{{wslc}}" run --rm -v "$volume:/workspace" -w /workspace/riscfree-starter "$image" just verify > /dev/null
-    echo "starter-image-test: second just verify in $(( $(date +%s) - start )) s"
-    echo "Remove the test volume with: wslc volume rm $volume"
+    export RISCFREE_WSLC="{{wslc}}"
+    starter/infrastructure/container/wslc.sh test-volume "$export" "$image" bash -ec '
+        start=$(date +%s)
+        just verify
+        echo "starter-image-test: first just verify after cache seeding in $(( $(date +%s) - start )) s"
+        start=$(date +%s)
+        just verify > /dev/null
+        echo "starter-image-test: second just verify in $(( $(date +%s) - start )) s"
+    '
 
 # Export the starter into `dir` and commit it there as a one-commit Git
 # repository (replacing an earlier one), as the acceptance tests need.
