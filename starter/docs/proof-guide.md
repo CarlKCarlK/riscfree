@@ -182,6 +182,12 @@ The checker requires those exact names in the typed certificate and verifies
 the image against the ELF. List helper symbols in the same order as the
 image's helper tables.
 
+Use stable, unmangled names for intended library exports. The checker requires
+their registration even if the harness's linker discards one. It skips an
+unregistered global with valid Rust mangling only when the final executable
+has no definition for it. Checked routines and their helpers still have
+every linked control transfer checked.
+
 ## Register a counterexample
 
 Start from the exact linked image and its `ProgramDecodes` proof. An

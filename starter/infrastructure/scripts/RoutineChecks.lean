@@ -12,8 +12,9 @@ editing it rebuilds no proof.
 infrastructure and lists the exported functions that are not yet proved. It
 never reports a routine as verified.
 
-Every exported function must register a checked fixed-address image and a
-kernel theorem of exactly `VerifiedCall` or `IncorrectCall` for that image
+Every intended export and every retained global routine must register a
+checked fixed-address image and a kernel theorem of exactly
+`VerifiedCall` or `IncorrectCall` for that image
 and its reviewed behavior. Correctness includes an inhabited domain and
 typed coverage. Incorrectness rules out every implementation stack bound.
 The checker independently compares code, helper transfers, constant data,
@@ -147,9 +148,22 @@ def exportedFunctions (object : String) : IO (List String) := do
     | [_, kind, name] => if kind == "T" || kind == "W" then some name else none
     | _ => none
 
-def checkObject (object : String) : IO Unit := do
+-- Under the starter's stable-symbol ABI, Rust's mangling is reserved for
+-- compiler symbols. Even a Rust-mangled symbol still needs checking if the
+-- executable defines it, including when the linker makes it local.
+def verificationExports (functions : List String) (executable : String) : IO (List String) := do
+  let output ← IO.Process.run { cmd := "nm", args := #["--defined-only", "--format=posix", executable] }
+  let linked := (output.splitOn "\n").filterMap fun line => (columns line).head?
+  functions.filterM fun name => do
+    if linked.contains name || !(name.startsWith "_R" || name.startsWith "_ZN") then
+      return true
+    let demangled ← IO.Process.run { cmd := "c++filt", args := #["--format=rust", "--", name] }
+    return demangled.trimAscii.toString == name
+
+def checkObject (object executable : String) : IO Unit := do
   let functions ← exportedFunctions object
-  for name in functions do
+  let required ← verificationExports functions executable
+  for name in required do
     unless Routines.registry.any (·.symbol == name) do
       throw (IO.userError s!"`{name}` is not verified yet: the routines object exports it, but \
         no entry in `proof/Routines.lean` registers its proof")
@@ -160,7 +174,8 @@ def checkObject (object : String) : IO Unit := do
   if Routines.registry.isEmpty then
     throw (IO.userError "no routine is registered in `proof/Routines.lean`, so there is nothing \
       to verify")
-  IO.println s!"{object}: exports exactly the {functions.length} registered functions"
+  let discarded := functions.length - required.length
+  IO.println s!"{object}: {required.length} required exports registered, {discarded} discarded Rust helper symbols"
 
 def expectRejection (what : String) (reason : String) (check : IO Unit) : IO Unit := do
   let failure ← try
@@ -279,7 +294,7 @@ def timedStage {α : Type} (scratch stage : String) (check : CoreM α) : CoreM �
   return result
 
 def checkLinkedBytes (object executable : String) : IO Unit := do
-  checkObject object
+  checkObject object executable
   for routine in Routines.registry do
     verifyFixedRoutine executable routine
   verifyUncompressed executable
@@ -335,7 +350,7 @@ def setup (object executable scratch : String) : IO Unit := do
   selfTests
   IO.FS.createDirAll scratch
   checkUncompressed executable scratch
-  let unproved := (← exportedFunctions object).filter fun name =>
+  let unproved := (← verificationExports (← exportedFunctions object) executable).filter fun name =>
     !Routines.registry.any (·.symbol == name)
   IO.println "setup: the proof infrastructure builds and passes its checks."
   if unproved.isEmpty then

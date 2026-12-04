@@ -147,7 +147,8 @@ All of the following, with no change to the preserved files:
     statement (with every definition of this project it uses) has the
     approved digest;
   - the certificate includes an inhabited domain and typed input coverage;
-  - the compiled library exports exactly the registered functions, and at
+  - every stable-name export and every linked global function from the
+    compiled library is registered, and at
     least one;
   - the QEMU executable holds the exact instructions and constant bytes at
     their checked addresses, every control

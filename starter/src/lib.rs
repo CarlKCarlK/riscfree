@@ -2,8 +2,8 @@
 //!
 //! Each verified function is `#[unsafe(no_mangle)] pub extern "C"`, so it has
 //! a stable symbol and the C calling convention that the Lean proofs assume.
-//! `just prove` fails until every function this crate exports has a proof
-//! registered in `proof/Routines.lean`.
+//! `just prove` requires a proof in `proof/Routines.lean` for each stable-name
+//! export and any globally defined Rust helper that survives linking.
 
 #![no_std]
 
