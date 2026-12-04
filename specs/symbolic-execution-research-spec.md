@@ -11,20 +11,40 @@ review of this plan.
 
 The successful independent starter 0.1.6 trial proved
 `VerifiedCall Spec linkedImage 4128` for 40 RV32 instructions (160 bytes).
-The reviewed budget accommodates 129 frames of 32 bytes. The owner reported
+The reviewed budget accommodates 129 frames of 32 bytes. The archived logs record
 31.119 seconds for final `just verify`, independent replay of 50 modules
 in 244.756 seconds, and a failed elaboration attempt exceeding 600 seconds.
 The last figure measures proof development friction. The final verification
 time includes checks other than elaborating the main routine.
 
-The reader snapshot is from starter export `41ef8207e7d09e7efc79d17b017197901f3d070e`.
-The main proof has 1,631 lines and SHA-256
-`f5ee829cfd3fb1b74480c62b0c764a540fe4b84808a31bb057f6e2516867c5d8`.
-The snapshot and research notes are under
-`~/deldir/riscfree-symbolic-execution-research/`. CChat is preparing the
-authoritative archive and build diagnostics. The estimates below are from
-the completed source. Attribute the long build to particular commands
-only after inspecting that archive.
+The source of record is archive commit
+`f538f3a7617be33ff3d4462f225197260b5c97d4`, based on starter export
+`41ef8207e7d09e7efc79d17b017197901f3d070e`. The approved digest is
+`45a40e90fb321ca37fd909eab6eba77b8d73b34312111f2b0571c1dabdabcc40`.
+The distinct earlier counterexample is archive commit `636f9d7` and uses the
+64-byte approval. The bundle clone is
+`~/deldir/riscfree-symbolic-execution-research/experiments/`.
+The archived main proof matches the read-only reader snapshot byte for
+byte (SHA-256
+`f5ee829cfd3fb1b74480c62b0c764a540fe4b84808a31bb057f6e2516867c5d8`).
+
+The archive README estimates that about 1,200–1,300 lines are mechanical
+or reusable. Treat that as a hypothesis. Its 97-command construction log
+shows which parts caused friction:
+
+- Attempt 36 exceeded 600 seconds with missing `range.fits`, unreduced
+  record projections, width literals, and failed immediate normalization.
+  After the fixes, attempt 47 checked the instruction lemmas in 25.4 s.
+- Attempt 75 hit a heartbeat limit on a wrongly nested
+  `WordAt.storeOther` chain. Attempt 79 hit a recursion-depth limit trying
+  reflexivity on the closed 128-bit population count. The former motivates
+  explicit store footprints, and the latter belongs with routine mathematics.
+- An early frame lemma missed the byte store at offset 23 overlapping a
+  four-byte word at offset 20. The final layout put preserved saved words
+  at offsets 24 and 28.
+- Independent replay of the main routine took 9.47 s. Replay of
+  `Code.lean` and `Nonvacuity.lean` took 49.01 s and 63.53 s respectively.
+  Measure them separately from routine proof replay.
 
 | Source in the reader's `Popcount128.lean` | Routine-specific work | Candidate for reuse |
 | --- | --- | --- |
@@ -67,7 +87,9 @@ including each reachable branch. Keep the concrete workflow available.
    all reachable successors.
 2. **Describe what changes.** Reuse `RegisterView`, `sync`, and named
    `syncRead`/frame lemmas. Prototype a small tracked-register update
-   layer with symbolic terms. Derive unchanged fields and handle x0 or
+   layer with symbolic terms. Compare a `Fin 32 → Word` register file with
+   an explicit tracked-register view on a few blocks before standardizing.
+   Derive unchanged fields and handle x0 or
    overlapping source and destination registers through the checked
    instruction rule. Keep untracked registers in the Sail state. At call
    boundaries recover required observations from explicit return facts or
@@ -85,7 +107,9 @@ including each reachable branch. Keep the concrete workflow available.
    `omega` on linear natural bounds. Preserve modular bitvector terms
    wherever no-wrap has not been established. Preserve checked code
    bytes, including across stores. Local failures should identify the
-   instruction PC and unresolved fact.
+   instruction PC and unresolved fact. Normalize record projections and
+   immediate widths, project `range.fits` once, and bound per-instruction
+   search before elaborating subsequent steps.
 4. **Induction above the blocks.** The author supplies the loop invariant
    and decreasing measure or an induction hypothesis over recursive
    arguments. A loop-body proof returns to its header with the invariant
@@ -126,13 +150,12 @@ keep the existing routine-level coverage.
 
 ## Evaluation before release consideration
 
-1. **Reproduce the baseline.** Once CChat's archive is available, match the
-   snapshot hash and preserve exact source, ELF, approval digest, toolchain,
-   complete logs, and initial versus repaired builds. Use a separate cache
-   and reader environment. Time clean and warm module builds independently
-   from verification and replay. Record the long failure separately and
-   identify whether its cost came from theorem elaboration, conversion or
-   kernel checking.
+1. **Reproduce the baseline.** Use the archived exact source, ELF, approval
+   digest, toolchain, and full diagnostics. Use a separate cache and reader
+   environment. Time clean and warm module builds independently from
+   verification and replay. Use small reproductions of attempts 36 and 75
+   to distinguish theorem elaboration, conversion and kernel checking.
+   Report censored runs at their cutoff and retain the first error.
 2. **Paired block pilot.** Compare the same checked statements for the
    existing manual prologue, zero branch, and spill/reload/return sequence
    and the proposed proof. Record which side conditions close, residual
@@ -151,7 +174,8 @@ keep the existing routine-level coverage.
    and human interventions. Withhold the archived solutions from readers.
 4. **Negative checks.** Confirm that changed linked bytes, wrong register
    updates, an unproved branch, unaligned or out-of-range access, stale
-   memory after an overlapping write, too little stack, and a bad return
+   memory after an overlapping write (including the offset-23 spill against
+   an offset-20 word), too little stack, and a bad return
    target cannot produce the expected accepted certificate. Use the
    existing checker and kernel replay. Retain the zero-stack and
    recursive counterexample fixtures. Require the same approved digest
