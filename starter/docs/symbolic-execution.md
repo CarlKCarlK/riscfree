@@ -60,16 +60,78 @@ with fetched and decoded instruction proofs, use
 Supply `update` as a `Writes` proof for your snapshot, with the destination
 value, next relative PC, and unchanged tracked registers. Compose
 completed blocks with `LinkedTrace.append`.
-For a loop or recursive call, state the invariant, decreasing measure,
-and frame guarantee in Lean, then use the resulting induction hypothesis
-to compose the trace. Keep the outer return guard across recursive segments
-that can revisit an internal continuation.
+
+## Compose branches, loops, and calls
+
+Import `Riscfree.RV32.SymbolicContinuation`. Use `Reaches` when the
+total trace length depends on a branch, loop counter, or recursive
+argument. Its postcondition describes the final machine. If the proof
+needs the endpoint's registers and memory separately, use `SnapshotPost`
+as the postcondition.
+
+For a stretch of three consecutive instructions before a state with
+an existing continuation, prove the count-three prefix first:
+
+```lean
+  apply Reaches.prepend (count := 3)
+  · symbolic_run from 7 for 3 via index =>
+      symbolic_pure context at index
+      all_goals exact Symbolic.spWithinSync low high
+  · exact continuation
+```
+
+Use `Reaches.finish trace positive endpointFact` at an exit. Use
+`Reaches.bind callee` to continue from a separately proved segment's
+postcondition. When that postcondition uses `SnapshotPost`, use
+`Reaches.bindSnapshot callee` to name the endpoint memory and snapshot.
+The start of the next segment is the exact final machine
+of the previous one. An internal continuation may be inside the image.
+Keep the outer return guard, image list, stack range, and policy the
+same. For a loop or recursive call, state the invariant and decreasing
+measure and apply the induction hypothesis at the checked endpoint.
+
+At a block boundary, use a fresh register function before working with
+several observations from a long chain of updates:
+
+```lean
+  refine Symbolic.withNamedRegisters (base := base) (frame := frame)
+    (state := current) 84 pcAtBoundary ?_
+  intro registers same
+  have savedSP := same 2
+  -- Continue using registers and prove the facts needed at the next edge.
+```
+
+Give the starting snapshot explicitly if Lean tries to recover it from
+a large synchronized machine. Give the predicate with `(post := ...)`
+when Lean cannot infer the continuation. The continuation must prove the
+same goal for an agreeing register file.
+Use `same` at the indices you need. Keep the actual memory frame, and
+transport facts about it with the checked store and frame lemmas.
+
+### Normalize instruction addresses
+
+Prove the sign extension of the encoded immediate separately. For example,
+a 32-byte stack allocation gives a natural stack offset when there is room:
+
+```lean
+  have lowered : (sp + (0xfe0#12).signExtend 32).toNat = sp.toNat - 32 :=
+    Address.subImmediateToNat (bytes := 32) (by decide) room
+```
+
+Use `Address.addImmediateToNat` for a nonnegative immediate once you
+have a no-wrap bound. Use the resulting equality with `simp only`
+and `omega` for natural bounds. Prove alignment and access permissions
+separately. Keep explicit bitvector widths on wide shifts and
+concatenations so Lean chooses the intended instances.
 
 ## If a block fails
 
 - The reported table index and relative byte PC locate the failing edge.
   Check that the goal's count matches the block length. Use `change` to
   expose a synchronized starting snapshot and make its relative PC explicit.
+- If the ending snapshot is unresolved inside an existential goal, supply
+  its snapshot witness or a typed `Writes` proof whose starting snapshot
+  is explicit. Check the exact register and PC update at the indexed edge.
 - If the requested opcode or endpoint does not match, check the indexed
   table entry and the exact register and PC update. On a branch, the exit
   snapshot includes the condition. Try the failing instruction on its own.

@@ -109,6 +109,16 @@ theorem writesNext {state : Concrete.Snapshot} (destination : Fin 32) (value : B
 macro "symbolic_read" : tactic => `(tactic|
   first | exact syncRead _ (by exact of_decide_eq_true rfl) | rfl)
 
+elab "symbolic_alu_failure" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  if target.isAppOfArity ``Eq 3 then
+    let result := target.appArg!
+    if result.isAppOfArity ``Option.some 2 then
+      let final := result.appArg!
+      if final.isMVar || (final.isAppOfArity ``sync 5 && final.appArg!.isMVar) then
+        throwError "symbolic_alu: the ending snapshot is unresolved; give the existential a snapshot witness or supply an explicit Writes proof with the starting snapshot"
+  throwError "symbolic_alu: expected ADDI, ANDI, OR, ADD, SRLI, or SLLI with a tracked destination and the computed next snapshot"
+
 /-- Close a Sail `step` goal for a supported ALU opcode. Fetch and decode
 come from the caller's linked context. Other opcodes use their explicit rules. -/
 macro "symbolic_alu " fetched:term ", " decoded:term "with" update:term : tactic => `(tactic|
@@ -120,7 +130,7 @@ macro "symbolic_alu " fetched:term ", " decoded:term "with" update:term : tactic
   | exact Step.add $fetched $decoded (by symbolic_read) (by symbolic_read) (by exact of_decide_eq_true rfl) $update
   | exact Step.srli $fetched $decoded (by symbolic_read) (by exact of_decide_eq_true rfl) $update
   | exact Step.slli $fetched $decoded (by symbolic_read) (by exact of_decide_eq_true rfl) $update
-  | fail "symbolic_alu: expected ADDI, ANDI, OR, ADD, SRLI, or SLLI with a tracked destination and the computed next snapshot")
+  | symbolic_alu_failure)
 
 macro "symbolic_alu " fetched:term ", " decoded:term : tactic =>
   `(tactic| symbolic_alu $fetched, $decoded with (writesNext _ _))

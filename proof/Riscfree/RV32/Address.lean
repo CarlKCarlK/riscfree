@@ -25,6 +25,27 @@ theorem addOffsetToNat {width : Nat} {base : BitVec width} {offset : Nat}
   have offsetFits : offset < 2 ^ width := Nat.lt_of_le_of_lt (Nat.le_add_left offset base.toNat) fits
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt offsetFits, Nat.mod_eq_of_lt fits]
 
+/-- Convert a nonnegative RV32 immediate once, before reasoning about a
+symbolic address. The caller supplies the immediate interpretation. -/
+theorem addImmediateToNat {base : BitVec 32} {immediate : BitVec 12} {offset : Nat}
+    (extended : immediate.signExtend 32 = BitVec.ofNat 32 offset)
+    (fits : base.toNat + offset < 2 ^ 32) :
+    (base + immediate.signExtend 32).toNat = base.toNat + offset := by
+  rw [extended]
+  exact addOffsetToNat fits
+
+/-- Subtract the magnitude of a negative RV32 immediate without underflow.
+The bitvector equation identifies the immediate, and the natural bound
+proves the subtraction is representable. -/
+theorem subImmediateToNat {base : BitVec 32} {immediate : BitVec 12} {bytes : Nat}
+    (extended : immediate.signExtend 32 = -(BitVec.ofNat 32 bytes))
+    (fits : bytes ≤ base.toNat) :
+    (base + immediate.signExtend 32).toNat = base.toNat - bytes := by
+  have bytesFit := Nat.lt_of_le_of_lt fits base.isLt
+  have magnitude : (BitVec.ofNat 32 bytes).toNat = bytes := Nat.mod_eq_of_lt bytesFit
+  have ordered : BitVec.ofNat 32 bytes ≤ base := BitVec.le_def.mpr (by simpa only [magnitude] using fits)
+  rw [extended, ← BitVec.sub_eq_add_neg, BitVec.toNat_sub_of_le ordered, magnitude]
+
 /-- The end of slot `index` is at or below the end of an array of `count`
 slots. The stride is measured in bytes. -/
 theorem slotEnd_le {base stride index count : Nat} (inBounds : index < count) :
