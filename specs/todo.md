@@ -510,6 +510,29 @@ specifications.
   out of independent reader environments. Do not wait for production builds
   or public publication before making the experimental alpha available.
 
+### Kernel-checked symbolic execution research
+
+- [x] Record CChat's independent 0.1.6 recursive correctness result.
+  Commit `f538f3a` proves the exact 40-instruction, 160-byte implementation
+  correct against the human-approved 4,128-byte budget for every 128-bit
+  input. The 1,631-line Lean proof uses induction on significant bits and
+  up to 129 frames. Final `just verify` passed in 31.119 s, and kernel
+  replay passed all 50 modules in 244.756 s. One construction build
+  exceeded 600 s. The separate 64-byte counterexample is `636f9d7`.
+  Both are in `~/riscfree-saved/riscfree-experiments.bundle`.
+- [ ] Review the design and evaluation plan in
+  `specs/symbolic-execution-research-spec.md` on the separate
+  `symbolic-execution-research` branch (`e366094`). The archive review
+  identifies instruction proofs, register and memory bookkeeping, and
+  address normalization as the first automation targets. Start with
+  kernel-checked basic-block summaries. Assess a symbolic counterpart to
+  `concrete_run` and explicit composition for loop and recursion
+  invariants. Use held-out routines, count proof construction effort and
+  failed builds, and time elaboration and independent kernel replay.
+  Preserve exact Sail semantics, approved statements, and the existing
+  trust model. Keep this research outside the 0.1.8 release path and review
+  the plan before substantial implementation.
+
 ### Arithmetic and memory-layout automation
 
 Planned for 0.1.8 with the independently validated specification review and
@@ -551,8 +574,13 @@ and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
   regressions. Reproduce two identical exports from `c3bfcbc`. The isolated
   starter passed `just verify`, including approval, linked bytes, both
   axiom audits, 18 expected rejections, and QEMU.
+- [x] Complete development candidate validation. Local source `just prove`,
+  linked counterexample fixtures, Rust and QEMU tests, and standalone
+  kernel replay of all 51 modules passed. Hosted Lean/ELF and Rust/QEMU
+  jobs passed on the exact `c3bfcbc` revision. Chat 2's 0.1.8 handoff
+  identifies this commit.
   [Candidate CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47232969608)
-- [ ] Validate and integrate the separate `post-017-proof-layout` candidate
+- [ ] Integrate the validated separate `post-017-proof-layout` candidate
   (`c3bfcbc`) after 0.1.7, outside the active release paths. It shares
   no-wrap frame and array bounds (`Riscfree/RV32/Address.lean`), composes
   layout facts in RawVec, sorted-map, and counterexample contracts, and
