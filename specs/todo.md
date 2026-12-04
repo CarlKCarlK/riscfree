@@ -29,7 +29,8 @@ active release paths.
   and verify the desktop transfer. Public 0.1.6 publication is deferred.
 - [x] Deliver the [0.1.7 desktop alpha](#017-reader-cache-recovery)
   from the accepted 0.1.6 image. Keep existing reader volumes available.
-- [ ] Complete 0.1.7 local and hosted production acceptance in parallel.
+- [x] Complete 0.1.7 local and hosted production acceptance and verify
+  the desktop transfer.
 - [ ] Plan the 0.1.8 integration from the accepted 0.1.7 candidate. Combine
   Chat 3's validated arithmetic and layout proofs (`c3bfcbc`,
   `post-017-proof-layout`) with Chat 4's specification review and approval
@@ -240,13 +241,23 @@ proved. Each violates the full approved machine-level contract.
   The cache seeded automatically and verification passed in 155.853 s.
   Launch a new trial with
   `bash ~/deldir/riscfree-starter-0.1.7/alpha-reader.sh <trial-name>`.
-- [ ] Complete guarded laptop and isolated hosted production acceptance
-  and verify the desktop transfer.
+- [x] Complete guarded laptop and isolated hosted production acceptance.
+  The laptop built the image in 1,154.16 s and passed fresh-volume
+  acceptance in 974.44 s. Fresh and warm verification took 162 s and 45 s.
+  All five hosted candidate workflows passed, including independent
+  kernel replay and AMD64 and ARM64 image acceptance.
   [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47238547706) ·
   [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47238380992) ·
   [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47238384960) ·
   [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47238551633) ·
   [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47238389248)
+- [x] Verify the production image's desktop transfer. Archive SHA-256
+  verification passed and the desktop WSL Containers image ID matched
+  the laptop at 17:33:28 PST on December 3. Image
+  `riscfree-starter-local:candidate-017-3ea8c42`,
+  ID `sha256:c1605ff3eedc9fac3158f11f6ab39792cc39c50ade7031fcd4ee6ae8840add8e`.
+  Use `bash ~/deldir/riscfree-starter-0.1.7/production-reader.sh <trial-name>`
+  for a separate reader workspace and home.
 
 ### 0.1.6: production candidate accepted and available on the desktop
 
@@ -706,7 +717,7 @@ critical path for current experiments.
 
 ### Starter and CI
 
-- [ ] Stop concurrent releases from evicting each other's image build cache.
+- [x] Stop concurrent releases from overwriting each other's image build cache.
   `image.yml` reads and writes one registry cache per architecture
   (`riscfree-starter-cache:amd64` and `:arm64`, `mode=max`) for every branch
   and tag. On December 3 the 0.1.6 candidate image run wrote that cache while
@@ -719,7 +730,9 @@ critical path for current experiments.
   the previous release's cache as a fallback. The 0.1.7 workflow instead
   writes one ref per exact export revision and architecture and reads the old
   architecture ref during migration. A tag on the accepted export can reuse
-  its exact cache. Verify both new cache exports in the hosted image run.
+  its exact cache. Both hosted architecture jobs imported the legacy
+  fallback and wrote their distinct candidate cache manifests. Warm reuse
+  of those manifests is not yet measured.
 
 - [ ] Investigate seeding GitHub Actions with locally compiled Lean artifacts.
   Test portability between WSL and hosted Linux, including Lake dependency
