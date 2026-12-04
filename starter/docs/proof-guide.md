@@ -234,6 +234,11 @@ the approvals, the linked ELF, and the axiom audits, and succeeds when at
 least one refutation passes. `just prove` and `just verify` report proven
 incorrectness and fail after those checks pass.
 
+## Symbolic blocks
+
+For the research pilot, see [Symbolic block proofs](symbolic-execution.md)
+for checked ALU, branch, and memory edges, and help with a failed edge.
+
 ## Address arithmetic and layout
 
 Use [`Riscfree.RV32.Address`](../proof/Riscfree/RV32/Address.lean) when a

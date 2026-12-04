@@ -2,10 +2,10 @@
 
 <!-- TODO0 consider deleting this spec once the work below is implemented and released. -->
 
-December 3, 2026. Design for review. Research branch
+Design approved December 4, 2026. Research branch
 `symbolic-execution-research` starts at `c3bfcbc` for the shared address
-lemmas. The experiment is separate from starter 0.1.8. Prototype work awaits
-review of this plan.
+lemmas. The experiment is separate from starter 0.1.8. See the
+[pilot results](../experiments/symbolic-execution/README.md).
 
 ## Evidence from the recursive proof
 
