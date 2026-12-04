@@ -807,6 +807,18 @@ critical path for current experiments.
 
 ### Starter and CI
 
+- [x] Prepare the standalone export-check candidate from the borrowed-storage
+  RawVec experiment. Its routines object defined a global Rust swap helper
+  that the final linker discarded. Candidate `52c9513` on
+  `starter-export-intent` exempts only discarded Rust-mangled globals and
+  keeps requiring registration for stable-name exports and retained globals.
+  Missing registered entries and undeclared reachable code are rejected.
+  The committed standalone export passed `just verify` and the focused
+  regressions using the pinned Rust compiler and linker.
+  Worktree: `../worktrees/riscfree-starter-export-intent`.
+  Test logs: `~/deldir/riscfree-starter-export-intent/`.
+- [ ] Review the validated export-check candidate before release integration.
+
 - [x] Stop concurrent releases from overwriting each other's image build cache.
   `image.yml` reads and writes one registry cache per architecture
   (`riscfree-starter-cache:amd64` and `:arm64`, `mode=max`) for every branch
