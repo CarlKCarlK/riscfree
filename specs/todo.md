@@ -232,7 +232,7 @@ proved. Each violates the full approved machine-level contract.
   on December 3, neither production integration nor acceptance was
   confirmed; the changed acceptance script awaits a 0.1.7 image run.
 
-### 0.1.6: laptop production acceptance passed, desktop transfer underway
+### 0.1.6: production candidate accepted and available on the desktop
 
 - [x] Generalize concrete witness construction and automate initial machine
   state and admissibility checks (`1e92829`, branch
@@ -264,8 +264,8 @@ proved. Each violates the full approved machine-level contract.
 - [x] Pass normal hosted source verification, including the Rust host,
   QEMU, Lean proof, and linked-ELF checks.
   [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210609351)
-- [ ] Finish the full hosted source workflow on the exact candidate. Its
-  Rust host and QEMU tests passed.
+- [x] Pass the full hosted source workflow on the exact candidate, including
+  independent Lean kernel replay and the linked-ELF rejection checks.
   [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47210613129)
 - [x] Pass independent laptop fresh-volume acceptance. The guarded retry
   (run `30c05460`) built the image in 4,173.80 s and passed acceptance
@@ -273,9 +273,14 @@ proved. Each violates the full approved machine-level contract.
   ACPI CPUZ peaked at 66.05°C. Production image
   `riscfree-starter-local:candidate-016-4a5f047`, laptop image ID
   `sha256:5da7b8eca69350f969ae2cac3f69b72b8549208e3a7be685e5bed89b5d694968`.
-- [ ] Finish desktop transfer and compare image identities. The initial
-  transfer saved the laptop archive. A retry uses that archive and checks
-  the checksum before loading.
+- [x] Transfer the production image to the desktop. The archive SHA-256
+  matched and WSL Containers reported the same image ID on both machines
+  at 16:19:45 PST. Launch a named reader volume with
+  `bash ~/deldir/riscfree-starter-0.1.6/production-reader.sh <trial-name>`.
+- [ ] Coordinate public 0.1.6 publication after the 0.1.5 release work.
+  The five hosted candidate runs passed on isolated refs. Public
+  publication requires owner authorization and verification of the
+  version tag, image index, provenance, and attestation.
 - [ ] Record elapsed time from assignment to a usable desktop alpha and
   quantify Lean infrastructure reuse and rebuild cost. The assignment start
   time is not recorded. The candidate source was committed at 13:47:22 PST
@@ -798,3 +803,14 @@ critical path for current experiments.
   clean project proof build took 1,116 s, including 949 s for
   `DecoderNormalForm`. Its replay at about 210 s set the floor for
   `just kernel-check` in that measurement.
+
+
+- [ ] Simplify the specification review and approval workflow.
+  - Accept a `.lean` file path as an alternative to a Lean module name.
+  - Prefer `just approve-statement popcount128`, resolving the specification
+    automatically from the routine registry.
+  - Provide a review command that shows changes since the last approved
+    specification, including changes to the shared machine contract.
+  - Preserve explicit human approval and all existing digest and dependency
+    checks.
+  - Update the starter documentation accordingly.
