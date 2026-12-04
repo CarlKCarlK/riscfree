@@ -43,8 +43,10 @@ active release paths.
   disposable-volume cleanup (`5046426`) on accepted 0.1.8 for a private
   research alpha. Preparation and verification record:
   `~/deldir/riscfree-starter-next-research/handoff.md`.
-- [ ] Run an independent trial from the research alpha. Keep the existing
-  insertion reader and the archived solutions outside the trial.
+- [x] Complete the independent recursive popcount trial from the proof-free
+  symbolic research reader. The 63-minute trial kept the insertion reader
+  and archived solutions separate. See the
+  [comparison and next research increment](../docs/symbolic-reader-findings.md).
 - [x] Complete both 0.1.5 counterexample trials. Four-222 and recursive
   popcount are both complete successes, unlike the partial 0.1.4 results.
   See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
@@ -571,7 +573,7 @@ specifications.
   replay passed all 50 modules in 244.756 s. One construction build
   exceeded 600 s. The separate 64-byte counterexample is `636f9d7`.
   Both are in `~/riscfree-saved/riscfree-experiments.bundle`.
-- [ ] Review the design and evaluation plan in
+- [x] Review the initial design and evaluation plan in
   `specs/symbolic-execution-research-spec.md` on the separate
   `symbolic-execution-research` branch (`e366094`). The archive review
   identifies instruction proofs, register and memory bookkeeping, and
@@ -583,6 +585,18 @@ specifications.
   Preserve exact Sail semantics, approved statements, and the existing
   trust model. Keep this research outside the 0.1.8 release path and review
   the plan before substantial implementation.
+- [x] Archive the independent symbolic reader success (`51d2a53` in
+  `~/riscfree-saved/popcount128-proof-2026-12-04.bundle`). Its proof of
+  the same 4,128-byte contract passed linked verification and replay of
+  53 modules. The reader proved 23 arithmetic edges with `symbolic_pure`,
+  used its own `Reach` and snapshot renaming, and did not attempt
+  `symbolic_run`. The 102-command build log includes 59 failures.
+- [ ] Review the [proposed next increment](../docs/symbolic-reader-findings.md#proposed-next-increment-for-design-review)
+  before implementing it. Prioritize fixed-count blocks within checked
+  continuations, named snapshot observations, and bounded immediate
+  normalization. Reproduce the observed failures under the pinned
+  toolchain and measure proof-construction effort. Keep reflection
+  deferred and the 0.1.8 insertion trial held out.
 
 ### Arithmetic and memory-layout automation
 
