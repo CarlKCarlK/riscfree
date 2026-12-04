@@ -154,8 +154,9 @@ agent learned earlier does not carry over.
 | `just setup` | Build and check the infrastructure; verifies no routine |
 | `just disasm popcount128` | Show a routine's linked machine code |
 | `just draft-table popcount128` | Draft a routine's Lean instruction table |
-| `just statement NAME` | Print a statement for review |
-| `just approve-statement SYMBOL NAME` | Reviewers only: approve behavior and input coverage |
+| `just review-statement popcount128` | Show specification and shared contract changes since approval |
+| `just statement NAME_OR_PATH` | Print the specification and shared contract for review |
+| `just approve-statement popcount128` | Reviewers only: approve behavior and input coverage |
 | `just reset-proof popcount128` | Remove a routine's proof, to rebuild it |
 | `just reset-experiment [discard]` | You only: archive (or discard) this experiment and restore the baseline |
 | `just mark-baseline` | You only: verify this clean commit and make it the baseline |

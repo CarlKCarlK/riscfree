@@ -216,6 +216,7 @@ jobs:
           cp "$RUNNER_TEMP/approvals" "$approvals"
           bash infrastructure/scripts/check_statement_edit.sh
           git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -q -m export
+          bash infrastructure/scripts/check_statement_review.sh "$RUNNER_TEMP/statement-review"
           just reset-proof popcount128
           just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
           grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"

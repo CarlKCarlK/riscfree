@@ -87,11 +87,46 @@ requirements, and `WordAt` for the stored bytes. `LinkedTrace.frame` derives
 preservation outside the authorized write regions. An unchanged memory value alone cannot
 establish that the instruction had no write.
 
-`just statement Routines.<Name>.Spec` prints, for review, the specification
-and every riscfree definition the approval digest covers, such as
-`MachineEntry`, `CallResult`, `MachineMode` and `CodeImage`. The Sail model
-and Lean's library are digested but not printed. The reviewer runs `just approve-statement <symbol> Routines.<Name>.Spec`
-to record the digest described in [Assurance](assurance.md#the-statement-approval).
+From the starter root, review and approve an existing routine with these
+commands.
+
+```sh
+just review-statement popcount128
+just approve-statement popcount128
+```
+
+The first command compares your working files with the copies saved at
+approval time. It shows changes to the routine specification, shared RISC-V
+contract sources, and Lean dependency pins, including edits you have yet to
+commit. If there is no saved snapshot, as with older approvals, it prints
+the complete current specification and shared definitions. It also prints
+them if the digest changed and the source diff is empty.
+
+Start with the Rust function's intended behavior. For `popcount128`, check
+that the domain accepts every 128-bit value, the argument points to four
+read-only words, the returned count covers all four words, and the stack
+budget is 64 bytes. In the shared contract, look at what the caller must
+provide (`MachineEntry`) and what a successful call guarantees
+(`CallResult`), especially the return, preserved registers, and permitted
+memory accesses.
+
+For a new specification or while its proof prevents the registry from
+building, pass the file explicitly.
+
+```sh
+just review-statement popcount128 proof/Routines/Popcount128/Spec.lean
+just statement proof/Routines/Popcount128/Spec.lean
+just approve-statement popcount128 proof/Routines/Popcount128/Spec.lean
+```
+
+Each of these explicit forms also accepts `Routines.Popcount128.Spec` in
+place of the file path. `just statement` prints the full review display
+on demand. The approval command prints that display and asks the reviewer
+to type the Rust symbol. It saves the exact working sources in
+`proof/Routines/approval-snapshots/`, including any uncommitted edits.
+Commit the snapshot with `proof/Routines/approved-statements.txt` so other
+reviewers can use the same baseline. See [statement approval](assurance.md#the-statement-approval)
+for what the digest covers.
 
 ## `<Name>.lean`: the proof
 

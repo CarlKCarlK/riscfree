@@ -8,7 +8,8 @@ Run it from the project root. For the registry entry whose `symbol` is
 * `proof/Routines/<Name>.lean` and the directory `proof/Routines/<Name>/`
   (the instruction table, statement, proof, and nonvacuity);
 * the `import Routines.<Name>...` lines and the entry in `proof/Routines.lean`;
-* the approval of `Routines.<Name>.Spec` in `proof/Routines/approved-statements.txt`.
+* the approval of `Routines.<Name>.Spec` in `proof/Routines/approved-statements.txt`
+  and its saved review sources.
 
 The Rust function and its test cases stay, so `just setup` and `just emulate`
 still pass, and `just prove` fails until the routine is proved again. The
@@ -22,6 +23,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from review_statement import IDENTIFIER, SNAPSHOT_COMMENT, snapshot_directory
 
 REGISTRY = Path("proof/Routines.lean")
 APPROVALS = Path("proof/Routines/approved-statements.txt")
@@ -51,6 +54,9 @@ def main() -> int:
         sys.exit(f"reset-proof: unexpected statement name {statement.group(1)}")
     module = f"Routines.{name}"
     paths = [Path(f"proof/Routines/{name}.lean"), Path(f"proof/Routines/{name}"), REGISTRY, APPROVALS]
+    snapshots = snapshot_directory(symbol) if re.fullmatch(IDENTIFIER, symbol) else None
+    if snapshots is not None:
+        paths.append(snapshots)
 
     if not force:
         status = subprocess.run(["git", "status", "--porcelain", "--", *map(str, paths)],
@@ -69,8 +75,16 @@ def main() -> int:
     REGISTRY.write_text(text, encoding="utf-8")
 
     approvals = APPROVALS.read_text(encoding="utf-8").splitlines(keepends=True)
+    snapshot_reference = [*SNAPSHOT_COMMENT.split(), symbol]
     APPROVALS.write_text("".join(line for line in approvals
-                                 if line.split()[:1] not in ([symbol], [f"{module}.Spec"])), encoding="utf-8")
+                                 if line.split()[:1] not in ([symbol], [f"{module}.Spec"])
+                                 and line.split()[:len(snapshot_reference)] != snapshot_reference),
+                         encoding="utf-8")
+    if snapshots is not None:
+        if snapshots.is_symlink() or snapshots.is_file():
+            snapshots.unlink()
+        elif snapshots.is_dir():
+            shutil.rmtree(snapshots)
     for path in paths[:2]:
         if path.is_dir():
             shutil.rmtree(path)
