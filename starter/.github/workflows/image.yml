@@ -98,6 +98,10 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    # A candidate branch and a release tag can point to the same export.
+    concurrency:
+      group: starter-cache-${{ github.sha }}-${{ matrix.arch }}
+      cancel-in-progress: false
     timeout-minutes: 240
     permissions:
       contents: read
@@ -117,16 +121,20 @@ jobs:
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      # The layer cache in GHCR (`riscfree-starter-cache`) keeps the shared
-      # infrastructure's layers between runs, so an edit to a proof or the
-      # documentation rebuilds only what depends on it.
+      # Each export and architecture writes its own cache. A release tag can
+      # reuse the acceptance run's cache when both point to the same commit.
+      # Read from the old shared cache during migration.
       - name: Build the image
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           start=$(date +%s)
+          cache_ref="$IMAGE-cache:$ARCH-$GITHUB_SHA"
           docker buildx build --load -f infrastructure/container/Dockerfile \
-            -t "$IMAGE:$VERSION-${{ matrix.arch }}" \
-            --cache-from "type=registry,ref=$IMAGE-cache:${{ matrix.arch }}" \
-            --cache-to "type=registry,ref=$IMAGE-cache:${{ matrix.arch }},mode=max" .
+            -t "$IMAGE:$VERSION-$ARCH" \
+            --cache-from "type=registry,ref=$cache_ref" \
+            --cache-from "type=registry,ref=$IMAGE-cache:$ARCH" \
+            --cache-to "type=registry,ref=$cache_ref,mode=max" .
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
       # The BuildKit builder keeps its own copy of every layer; free it before
       # the tests, so the runner's disk holds only the loaded image.

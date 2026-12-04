@@ -55,7 +55,7 @@ If you already use Docker, this is all you need:
 ```bash
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.6
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.7
 ```
 
 **We recommend VS Code** with any of these: it gives you Lean's and Rust's
