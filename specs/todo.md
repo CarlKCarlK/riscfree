@@ -25,10 +25,18 @@ active release paths.
   final linked verification outcome. Defer further concrete-execution
   redesign until that evaluation. See
   [faster recursive proof construction](#faster-recursive-proof-construction).
-- [ ] Finish [0.1.6 production acceptance](#016-desktop-alpha-ready-production-acceptance-running)
-  while independent reader experiments use the desktop alpha.
-- [ ] Confirm [0.1.7](#017-reader-cache-recovery) production integration
-  and acceptance. Neither is confirmed.
+- [x] Complete [0.1.6 production acceptance](#016-production-candidate-accepted-and-available-on-the-desktop)
+  and verify the desktop transfer. Public 0.1.6 publication is deferred.
+- [x] Deliver the [0.1.7 desktop alpha](#017-reader-cache-recovery)
+  from the accepted 0.1.6 image. Keep existing reader volumes available.
+- [ ] Complete 0.1.7 local and hosted production acceptance in parallel.
+- [ ] Plan the 0.1.8 integration from the accepted 0.1.7 candidate. Combine
+  Chat 3's validated arithmetic and layout proofs (`c3bfcbc`,
+  `post-017-proof-layout`) with Chat 4's specification review and approval
+  workflow (`starter-statement-review`) after its independent validation.
+  Pin both handoffs before integration, then prioritize a verified desktop
+  alpha and fresh reader volumes. Coordination record:
+  `~/deldir/riscfree-starter-0.1.8/integration-handoff.md`.
 - [x] Complete both 0.1.5 counterexample trials. Four-222 and recursive
   popcount are both complete successes, unlike the partial 0.1.4 results.
   See [reader trials on 0.1.5](#completed-reader-trials-on-015-december-3-2026).
@@ -45,9 +53,6 @@ active release paths.
   [local starter CI runbook](../docs/starter-local-ci.md).
 - [ ] Review the reader results before choosing further proof infrastructure
   work. Prioritize observed blockers over speculative improvements.
-
-Release numbering beyond 0.1.7 is provisional. Coordinate the separate
-arithmetic and layout candidate with Chat 2 after 0.1.7.
 
 ## Release and development workflow
 
@@ -225,12 +230,23 @@ proved. Each violates the full approved machine-level contract.
   0.1.5 image seeded automatically and passed `just verify` in 111.650 s.
   The interruption, concurrent copy, and incompatible-pin checks passed.
   Logs and local checkout locations: `~/deldir/riscfree-starter-0.1.7/`.
-- [ ] Integrate the fix in the 0.1.7 production candidate and run its
-  fresh-volume acceptance without delaying the pinned 0.1.6 candidate.
-  Explicitly test starting a container, cloning inside the running
-  container, then running `just verify`. As of the 15:26 PST status check
-  on December 3, neither production integration nor acceptance was
-  confirmed; the changed acceptance script awaits a 0.1.7 image run.
+- [x] Integrate the fix, version metadata, and isolated hosted image caches
+  in source `3ea8c42baa86b0c7d2eecab0dc618ce34d751c9a`. Two exports
+  matched byte for byte. The standalone candidate is
+  `fe166564c2876012885b75423d7713142c203998`.
+- [x] Verify the desktop alpha from `riscfree-starter-local:alpha-017-3ea8c42`
+  (accepted 0.1.6 image `sha256:5da7b8eca693…`). Start the container,
+  clone into its volume, and run `just verify` from that same container.
+  The cache seeded automatically and verification passed in 155.853 s.
+  Launch a new trial with
+  `bash ~/deldir/riscfree-starter-0.1.7/alpha-reader.sh <trial-name>`.
+- [ ] Complete guarded laptop and isolated hosted production acceptance
+  and verify the desktop transfer.
+  [Source CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47238547706) ·
+  [Full CI](https://github.com/CarlKCarlK/riscfree/actions/runs/47238380992) ·
+  [Fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47238384960) ·
+  [Standalone CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47238551633) ·
+  [Image CI](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47238389248)
 
 ### 0.1.6: production candidate accepted and available on the desktop
 
@@ -277,10 +293,7 @@ proved. Each violates the full approved machine-level contract.
   matched and WSL Containers reported the same image ID on both machines
   at 16:19:45 PST. Launch a named reader volume with
   `bash ~/deldir/riscfree-starter-0.1.6/production-reader.sh <trial-name>`.
-- [ ] Coordinate public 0.1.6 publication after the 0.1.5 release work.
-  The five hosted candidate runs passed on isolated refs. Public
-  publication requires owner authorization and verification of the
-  version tag, image index, provenance, and attestation.
+- [ ] Public 0.1.6 publication is deferred at the owner's request.
 - [ ] Record elapsed time from assignment to a usable desktop alpha and
   quantify Lean infrastructure reuse and rebuild cost. The assignment start
   time is not recorded. The candidate source was committed at 13:47:22 PST
@@ -488,7 +501,8 @@ specifications.
 
 ### Arithmetic and memory-layout automation
 
-Release number provisional (previously proposed as 0.1.8). Chat 3 ran the
+Planned for 0.1.8 with the independently validated specification review and
+approval workflow. Chat 3 ran the
 nine-goal pilot on `lean-automation-pilot` using pinned Lean 4.28.0-rc1.
 The timings apply to selected obligations with warm cached imports, not
 project-wide performance. The report, benchmark, inputs, and rerun
@@ -702,7 +716,10 @@ critical path for current experiments.
   94-minute job. ARM64 reused its cache and took 24 minutes. The 0.1.6 run
   overwriting the AMD64 cache is the likely cause but not proven. Consider a
   cache ref per release line or per Lean infrastructure input hash, read from
-  the previous release's cache as a fallback.
+  the previous release's cache as a fallback. The 0.1.7 workflow instead
+  writes one ref per exact export revision and architecture and reads the old
+  architecture ref during migration. A tag on the accepted export can reuse
+  its exact cache. Verify both new cache exports in the hosted image run.
 
 - [ ] Investigate seeding GitHub Actions with locally compiled Lean artifacts.
   Test portability between WSL and hosted Linux, including Lake dependency
