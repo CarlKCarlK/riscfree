@@ -272,7 +272,7 @@ approval after production acceptance and the BoundedVec integration.
   replayed 189 source modules and 53 starter modules. Both hosted jobs
   reached their time limits during fixed-address regressions, and guarded
   verification stopped at a GitHub-specific checkout path after standalone
-  `just verify` passed. Resume the unfinished laptop stages using the
+  `just verify` passed. The unfinished laptop stages passed using the
   retained export. [Normal recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482343545)
   and [full recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482377547).
 - [x] Fix the local checkout path and run hosted fixtures, experiment
