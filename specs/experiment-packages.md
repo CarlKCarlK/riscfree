@@ -66,10 +66,10 @@ insertion through traits and bounded storage.
 | `popcount-four-222` | `popcount128` with an added input check, stock 64-byte budget | Counterexample certificate recovered from the 0.1.5 trial |
 | `popcount-recursive-64` | Recursive `popcount128`, stock 64-byte budget | Stack-budget counterexample, from the December 3 trial |
 | `popcount-recursive-4128` | Same Rust code, reviewed 4,128-byte budget | Correctness proof, from the December 4 trial (`51d2a53`) |
-| BoundedVec (planned) | Through insertion, after Chat A removes `T: Copy` | Waits for Chat A's verified handoff |
+| `bounded-vec` | Generic construction and insertion specialized to `u32` and `Pair`, with four approved specs | Correctness certificates including both intentional traps and the reusable linked memmove proof, from `6a1321f` |
 
 Catalog titles name the budget but not the outcome. The experiment sources
-are on branch `experiment-packages`; the original trial evidence is in
+are on branch `candidate-0.1.9`. The original trial evidence is in
 `/mnt/d/riscfree-archive/`.
 
 ## Status
@@ -99,9 +99,11 @@ are on branch `experiment-packages`; the original trial evidence is in
 - [x] Integrate `7aaff07` as `196110d` and add both four-222 variants.
   The eight-bundle laptop compatibility gate at `2f239ab` on the accepted
   0.1.8 image checked all verdicts, including the recursive correctness proof.
-- [ ] Finish the hosted and guarded laptop checks of the exact 0.1.9
-  candidate `c215e44`. See the [canonical checklist](todo.md#019-experiment-packages).
-- [ ] BoundedVec through insertion, from Chat A's verified handoff.
+- [x] Package generic BoundedVec through insertion from Chat A's verified
+  `6a1321f` handoff. The two variants preserve the same four approvals.
+- [ ] Finish the hosted and guarded laptop checks of integrated 0.1.9
+  source `4171013` and export `2eb72be`. See the
+  [canonical checklist](todo.md#019-experiment-packages).
 - [ ] Publish the version-matched release assets and production image after
   owner approval. The desktop alpha includes proof-free bundles for offline
   use. The production candidate image reads bundles from release assets.

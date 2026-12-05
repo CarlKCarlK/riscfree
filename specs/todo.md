@@ -1,6 +1,6 @@
 # riscfree project checklist
 
-Updated December 4, 2026.
+Updated December 5, 2026.
 
 [main:specs/todo.md](https://github.com/CarlKCarlK/riscfree/blob/main/specs/todo.md)
 is the canonical project-wide checklist. Fetch `main` and read
@@ -267,20 +267,45 @@ approval after production acceptance and the BoundedVec integration.
   [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473793005),
   and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473804707).
   The laptop image is `riscfree-starter-local:candidate-019-c215e44`.
-- [ ] Finish guarded native experiment and hosted proof verification after
-  repairing the original-recursive fixture patch at `24fd2e4`. Both
-  initial proof jobs failed to apply the old patch. The corrected source
-  produces the same fixture bytes, and the only standalone export changes
-  are provenance and package commit IDs.
-  [Normal recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482343545)
+- [x] Repair the original-recursive fixture at `24fd2e4`. The guarded
+  laptop and both hosted proof jobs passed all eight bundles. Hosted full
+  replayed 189 source modules and 53 starter modules. Both hosted jobs
+  reached their time limits during fixed-address regressions, and guarded
+  verification stopped at a GitHub-specific checkout path after standalone
+  `just verify` passed. Resume the unfinished laptop stages using the
+  retained export. [Normal recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482343545)
   and [full recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482377547).
+- [x] Fix the local checkout path and run hosted fixtures, experiment
+  verdicts, and standalone regressions in parallel after one Lean
+  build. All prior acceptance checks remain in the workflow.
+  See tooling commit `9d10685`.
 - [x] Archive the candidate's eight bundles with verified checksums and
   preserve the compatibility gate logs under
   `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`. Add the
   remaining acceptance evidence there as jobs complete.
-- [ ] Add BoundedVec through insertion, Paper 1's culminating example,
-  from Chat A's verified handoff. Pin a new candidate and repeat the
-  required acceptance checks after integration.
+- [x] Integrate the BoundedVec construction and insertion experiment
+  from Chat A's verified handoff `6a1321f`. Both variants preserve the
+  generic Rust implementation and four approved specs and snapshots. The
+  solved variant includes the checked memmove certificate, native
+  ownership tests, two intentional-panic QEMU checks, and independent
+  kernel replay in the release gate.
+- [x] Pin integrated source `417101338e7a467f27a73d5e1b2549826c9da9c3`
+  and reproducible export `2eb72be55a29feddeacb7ad5fff558e496733178`
+  on `candidate-0.1.9`. The desktop alpha is
+  `riscfree-starter-local:alpha-019-4171013`, with all five proof-free
+  bundles for offline selection. All ten bundles and original handoff
+  evidence are archived under
+  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/integrated-4171013/`.
+- [x] Make the one-time prebuilt Lean cache copy visible from concise
+  verification. Print progress before copying and report elapsed time
+  after completion. Warm runs skip both messages.
+- [ ] Finish integrated 0.1.9 production acceptance. Laptop tag
+  `candidate-019-4171013` is reserved. Hosted gates include
+  [normal source](https://github.com/CarlKCarlK/riscfree/actions/runs/47534560250),
+  [full source](https://github.com/CarlKCarlK/riscfree/actions/runs/47534559996),
+  [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47534563062),
+  [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47534586524),
+  and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47534586153).
 - [ ] Publish the immutable, version-matched proof-free and solved bundles
   and their checksums as GitHub release assets after owner approval.
   See the [experiment packaging spec](experiment-packages.md).
