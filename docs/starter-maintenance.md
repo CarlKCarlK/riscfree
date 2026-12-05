@@ -64,11 +64,33 @@ gh workflow run verification.yml -R CarlKCarlK/riscfree --ref starter-export -f 
 gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
 ```
 
-## 0.1.9 integrated BoundedVec candidate
+## 0.1.9 integrated BoundedVec release
 
 Source `8bd36298d61a2336b78fd11be5a1a4bd42053494` and standalone
 export `7315dc38709af7c72fb916796c59210bc884d278` are pinned on
-`candidate-0.1.9`. Two exports matched. The release requires owner approval.
+`candidate-0.1.9`. Two exports matched. The owner approved publication
+at those revisions on December 5, 2026. The public `v0.1.9` tag points
+to the standalone export.
+
+- [Tag Verify](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47562178725)
+  passed Lean verification and QEMU. The
+  [tag image workflow](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47562178721)
+  passed both architecture gates and published
+  `ghcr.io/carlkcarlk/riscfree-starter:0.1.9`.
+- The public Linux AMD64 and ARM64 image index is
+  `sha256:3073fa9998c2a5424081075889fc631cc650977ea876aeb2faaa8ec5a7871dd6`. Its two
+  manifest digests match the published architecture tags. Both GitHub and
+  GHCR copies of the SLSA provenance attestation verify the index against
+  `image.yml`, `refs/tags/v0.1.9`, and the exact standalone export.
+- All ten public [experiment bundles](https://github.com/CarlKCarlK/riscfree-starter/releases/tag/v0.1.9)
+  were downloaded and checked byte for byte against the accepted archive
+  and its `SHA256SUMS`. The tagged export's 122 manifest-listed file hashes
+  and all ten experiment commit IDs were verified before publication.
+  The archive's `publication/` directory contains the verification logs,
+  public asset metadata, image manifests, and verified attestations.
+- Rust 1.100.1 evaluation, unrelated XIAO ESP32-C3 firmware, and open
+  reader and proof research remain separate work. Rust 1.100.0 is pinned
+  for this release and the controlled RawVec environments.
 
 - BoundedVec uses the generic Rust implementation and all four approved
   specifications and snapshots from Chat A's `6a1321f` handoff. The
