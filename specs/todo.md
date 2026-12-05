@@ -251,7 +251,17 @@ unpublished.
   regenerate or reverify them for later starter versions. The image may
   include proof-free bundles, but no additional solved packages. Include an
   independent proof-free popcount experiment. Handoff:
-  `~/deldir/riscfree-experiment-packages/`.
+  `~/deldir/riscfree-experiment-packages/`, with durable copies in
+  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`.
+- [ ] Ship Paper 1's experiments: `popcount`, `popcount-recursive-64`
+  (stack-budget counterexample) and `popcount-recursive-4128` (correctness
+  proof of the same recursive code), each proof-free and solved. See the
+  [experiment table](experiment-packages.md#paper-1-experiments).
+- [ ] Add BoundedVec through insertion, Paper 1's culminating example, from
+  Chat A's verified handoff. Chat A removed the `T: Copy` restriction and is
+  revising the proofs; continue the rest of 0.1.9 without waiting.
+- [ ] Keep important experimental evidence in `/mnt/d/riscfree-archive/`,
+  not only in handoff directories or container volumes.
 - [ ] Review and integrate the export-check candidate `52c9513`. BoundedVec
   and RawVec experiments depend on it.
 - [ ] Evaluate Rust 1.100.1, which fixes a trait-inference regression in

@@ -53,27 +53,51 @@ need its handling of discarded Rust helpers. Publication waits for 0.1.9.
    VS Code. An independent attempt uses a fresh container with its own
    volumes and no network.
 
+## Paper 1 experiments
+
+Paper 1 introduces direct machine-code verification, counterexamples, and
+human-approved specifications through popcount variations, and culminates
+in BoundedVec through insertion. Paper 2 verifies RangeSetBlaze's range
+insertion through traits and bounded storage.
+
+| Experiment | Routine and specification | Solved variant |
+| --- | --- | --- |
+| `popcount` | Stock `popcount128`, 64-byte budget | Correctness proof (the default starter's) |
+| `popcount-recursive-64` | Recursive `popcount128`, stock 64-byte budget | Stack-budget counterexample, from the December 3 trial |
+| `popcount-recursive-4128` | Same Rust code, reviewed 4,128-byte budget | Correctness proof, from the December 4 trial (`51d2a53`) |
+| BoundedVec (planned) | Through insertion, after Chat A removes `T: Copy` | Waits for Chat A's verified handoff |
+
+Catalog titles name the budget but not the outcome. The experiment sources
+are on branch `experiment-packages`; the original trial evidence is in
+`/mnt/d/riscfree-archive/`.
+
 ## Status
 
-- [x] Generator, packaging, policy README, and the `popcount` experiment
-  (`cca7184`, `6234992`, `6e73447`). The default export is byte-identical
-  to that of `52c9513`. The popcount proof-free tree has the same file set
-  as the hand-built recursive reader `36eaa9b` (apart from its `READER.md`)
-  and a byte-identical registry. 15 focused regression tests run in hosted
-  CI next to `just check-starter-export`.
-- [x] Validate both popcount packages in disposable laptop volumes on the
-  accepted 0.1.8 image (`cfe2c9d8`). Proof-free `5206b1d` (from `6e73447`):
-  setup passed in 78 s, QEMU passed, the approval digest matched, and
-  `just verify` gave only the expected unused-approval rejection. Solved
-  `3bb1c3b` (from `6234992`; at `6e73447` only its marker changes):
-  `just verify` passed in 72 s. Logs: `~/deldir/riscfree-experiment-packages/`.
-- [ ] Make the default `AGENTS.md` and `docs/proof-guide.md` wording hold
-  for proof-free variants. They currently describe and link to the stock
-  proof (for example `traceLoad` and `popcount128Steps`), as in the
-  `36eaa9b` reader.
-- [ ] Reader command, digests shipped with the starter, proof-free bundles
-  in the image, and release asset upload with verification of each
-  variant's verdict.
-- [ ] Recursive popcount: port the archived certificate to the 0.1.9
-  infrastructure, then define the experiment.
-- [ ] BoundedVec: define the experiment from ChatA's handoff.
+- [x] Generator, packaging, policy README, and the `popcount` experiment.
+  The default export was byte-identical to that of `52c9513` before the
+  catalog and documentation changes below.
+- [x] Validate the first popcount packages in disposable laptop volumes on
+  the accepted 0.1.8 image (`cfe2c9d8`): proof-free gave only the expected
+  unused-approval rejection; solved passed `just verify`.
+- [x] Variant-neutral `AGENTS.md` and proof guide. The worked four-222
+  counterexample moved to `docs/worked-counterexample.md`, so an
+  experiment can list it as solution.
+- [x] Reader experience: `just experiment` and the image's
+  `riscfree-experiment` use the catalog `infrastructure/experiments.json`
+  (package commit IDs, no verdicts), refuse any other commit, warn when other
+  checkouts share the volume, and fetch solved variants only from an
+  interactive terminal. The image may carry proof-free bundles. Laptop
+  end-to-end test on a patched 0.1.8 image: an offline fresh volume built,
+  set up, and verified the proof-free workspace as expected.
+- [x] Release machinery: `just package-release-experiments` (bundles whose
+  commits match the catalog, and `SHA256SUMS`), `just check-release-experiments`
+  (each bundle in disposable volumes against its verdict), and the same
+  checks natively in the hosted proof job.
+- [x] Define `popcount-recursive-64` and `popcount-recursive-4128` from the
+  archived trials. Both variants reproduce the archived sources exactly.
+- [ ] Pass the laptop release gate and hosted CI for all six bundles.
+- [ ] Integrate `7aaff07` only if `popcount-recursive-4128` still builds;
+  its proof imports `Riscfree.RV32.Symbolic` as of `9998e2d`.
+- [ ] BoundedVec through insertion, from Chat A's verified handoff.
+- [ ] Publish only after the owner approves: release assets, then the image
+  with proof-free bundles.
