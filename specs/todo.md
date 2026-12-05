@@ -591,12 +591,22 @@ specifications.
   53 modules. The reader proved 23 arithmetic edges with `symbolic_pure`,
   used its own `Reach` and snapshot renaming, and did not attempt
   `symbolic_run`. The 102-command build log includes 59 failures.
-- [ ] Review the [proposed next increment](../docs/symbolic-reader-findings.md#proposed-next-increment-for-design-review)
-  before implementing it. Prioritize fixed-count blocks within checked
-  continuations, named snapshot observations, and bounded immediate
-  normalization. Reproduce the observed failures under the pinned
-  toolchain and measure proof-construction effort. Keep reflection
-  deferred and the 0.1.8 insertion trial held out.
+- [x] Approve the [continuation, snapshot-boundary, and immediate-normalization
+  design](../docs/symbolic-reader-findings.md#proposed-next-increment-for-design-review)
+  in `6c87449`. Keep reflection deferred and the 0.1.8 insertion trials
+  held out.
+- [x] Reproduce kernel recursion on the stack immediate, an unresolved
+  ADDI endpoint, and elaboration recursion during snapshot preservation
+  under the pinned toolchain. In the paired immediate probe the failure
+  reproduced in 3 of 3 runs and the shared checked bridge passed 3 of 3.
+- [x] Validate the continuation prototype on the exact recursive reader.
+  Two checked blocks replace 16 of 44 single-edge handoffs. The proof
+  passed the unchanged 4,128-byte approval and linked verification, with
+  a byte-identical executable and independent replay of all 54 modules.
+  [Results and reproduction](https://github.com/CarlKCarlK/riscfree/blob/7aaff0736f48240cf6a0d5430419092965f2e395/experiments/symbolic-execution/continuations/README.md).
+- [ ] Review the continuation milestone and measure proof-construction
+  effort in a fresh trial before any release integration. Use full
+  diagnostics and failed attempts as primary measures.
 
 ### Arithmetic and memory-layout automation
 
