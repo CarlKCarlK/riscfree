@@ -11,7 +11,8 @@ the container image).
 
 With a name, create a new Git checkout of the experiment: proof-free (the
 default) holds the Rust code and approved specifications without proofs;
-solved adds the completed proof or counterexample. The checkout is cloned from
+solved adds the completed proof or counterexample, and like `just
+reset-experiment` it runs only in an interactive terminal, for people. The checkout is cloned from
 the experiment's bundle, downloaded from the starter release unless `--bundle`
 names a local copy. It must have exactly one commit, the one the catalog
 names, tagged `experiment-baseline`, so that `just reset-experiment` can
@@ -107,6 +108,10 @@ def create(catalog: dict, name: str, variant: str, bundle: Path | None, destinat
         raise SelectError(f"no experiment {name!r} for starter {catalog['starter_version']}; "
                           f"available: {', '.join(sorted(entries)) or 'none'}")
     expected = entries[name]["variants"][variant]
+    # Like `reset-experiment`, this is for people: coding agents usually run
+    # commands without a terminal. It guards against accidents, not abuse.
+    if variant == "solved" and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise SelectError("run this yourself, in a terminal: coding agents must not fetch solved experiments")
     if destination is None:
         # Beside this checkout, or in the current directory when run from the image.
         parent = CHECKOUT.parent if (CHECKOUT / "infrastructure/RISCFREE_EXPORT.toml").is_file() else Path.cwd()
@@ -116,7 +121,10 @@ def create(catalog: dict, name: str, variant: str, bundle: Path | None, destinat
     if not destination.parent.is_dir():
         raise SelectError(f"{destination.parent} is not a directory")
 
-    staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", dir=destination.parent))
+    try:
+        staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", dir=destination.parent))
+    except OSError as error:
+        raise SelectError(f"cannot write in {destination.parent} ({error})") from error
     try:
         if bundle is None:
             url = catalog["release_assets"] + expected["bundle"]

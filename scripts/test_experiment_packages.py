@@ -260,10 +260,11 @@ class SelectTests(unittest.TestCase):
         self.assertIn("not the catalog's", result.stderr)
         self.assertEqual([path.name for path in self.workspace.iterdir()], ["riscfree-starter"])
 
-    def test_solved_request_rejects_proof_free_bundle(self) -> None:
+    def test_solved_requires_an_interactive_terminal(self) -> None:
         result = self.select("popcount", "solved", "--bundle", str(self.bundle))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("not the catalog's", result.stderr)
+        self.assertIn("coding agents must not fetch solved experiments", result.stderr)
+        self.assertEqual([path.name for path in self.workspace.iterdir()], ["riscfree-starter"])
 
     def test_existing_destination_and_unknown_names_are_refused(self) -> None:
         (self.workspace / "popcount").mkdir()

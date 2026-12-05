@@ -18,8 +18,9 @@ prove it. The same steps verify a new function. `docs/proof-guide.md`
 explains the infrastructure and gives the shape of each file you write.
 
 If the proof files are absent, do not look for the original proof elsewhere
-(Git history, other clones, or the web) unless the person says so: the
-exercise is to reconstruct it.
+(Git history, other clones, other experiment checkouts, the web, or
+`just experiment ... solved`) unless the person says so: the exercise is to
+reconstruct it.
 
 ## Where commands run
 

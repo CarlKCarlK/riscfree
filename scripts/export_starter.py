@@ -446,6 +446,8 @@ def catalog(base: dict[str, tuple[bytes, bool]], allow_dirty: bool, commit: str,
     entries = []
     for name in experiment_names(allow_dirty):
         manifest_data, _, _, _ = experiment_sources(name, allow_dirty)
+        if not isinstance(manifest_data, dict):
+            raise ExportError(f"{EXPERIMENTS}/{name}/experiment.json must hold a JSON object")
         # Experiments validated against another version stay as published there.
         if manifest_data.get("starter_version") != version or manifest_data.get("publish") is not True:
             continue
