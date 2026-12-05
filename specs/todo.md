@@ -1,6 +1,6 @@
 # riscfree project checklist
 
-Updated December 3, 2026.
+Updated December 4, 2026.
 
 [main:specs/todo.md](https://github.com/CarlKCarlK/riscfree/blob/main/specs/todo.md)
 is the canonical project-wide checklist. Fetch `main` and read
@@ -63,6 +63,11 @@ active release paths.
   [local starter CI runbook](../docs/starter-local-ci.md).
 - [ ] Review the reader results before choosing further proof infrastructure
   work. Prioritize observed blockers over speculative improvements.
+- [ ] Develop generated, immutable [starter experiment packages](experiment-packages.md)
+  with proof-free and solved variants, for publication with 0.1.9. The
+  generator and focused regression tests are on branch
+  `experiment-packages`. The default verified popcount starter is unchanged.
+  See [0.1.9](#019-experiment-packages-planned).
 
 ## Release and development workflow
 
@@ -232,6 +237,27 @@ proved. Each violates the full approved machine-level contract.
   `~/riscfree-saved/popcount128-recursive-0.1.4-2026-12-03`.
 
 ## Starter release status and completed development
+
+### 0.1.9: experiment packages (planned)
+
+Public publication is held for 0.1.9. 0.1.8 stays accepted locally and
+unpublished.
+
+- [ ] Integrate [starter experiment packages](experiment-packages.md) from
+  branch `experiment-packages` (worktree
+  `../worktrees/riscfree-experiment-packages`, based on `52c9513`). Publish
+  each experiment's proof-free and solved bundles as GitHub release
+  assets, tied to the starter version they were validated against. Never
+  regenerate or reverify them for later starter versions. The image may
+  include proof-free bundles, but no additional solved packages. Include an
+  independent proof-free popcount experiment. Handoff:
+  `~/deldir/riscfree-experiment-packages/`.
+- [ ] Review and integrate the export-check candidate `52c9513`. BoundedVec
+  and RawVec experiments depend on it.
+- [ ] Evaluate Rust 1.100.1, which fixes a trait-inference regression in
+  1.100.0. Compare the linked bytes and the proof and verification results
+  before changing the pin. Keep current experiments, including the prepared
+  RawVec comparison, pinned to 1.100.0.
 
 ### 0.1.8: arithmetic and layout proofs and specification review
 
