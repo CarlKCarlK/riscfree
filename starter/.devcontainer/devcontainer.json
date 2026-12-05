@@ -4,7 +4,7 @@
   // your edits stay in your files. See docs/assurance.md for what the image
   // contains and how to rebuild it yourself.
   "name": "riscfree starter",
-  "image": "ghcr.io/carlkcarlk/riscfree-starter:0.1.8",
+  "image": "ghcr.io/carlkcarlk/riscfree-starter:0.1.9",
   "remoteUser": "ubuntu",
   // Give the container user your user ID, so files it creates are yours.
   "updateRemoteUserUID": true,

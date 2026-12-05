@@ -59,7 +59,7 @@ From strongest convenience to strongest independence:
    With the GitHub CLI:
 
    ```bash
-   gh attestation verify oci://ghcr.io/carlkcarlk/riscfree-starter:0.1.8 --owner CarlKCarlK
+   gh attestation verify oci://ghcr.io/carlkcarlk/riscfree-starter:0.1.9 --owner CarlKCarlK
    ```
 
 2. **Kernel replay.** `just kernel-check` replays every declaration of every

@@ -86,6 +86,10 @@ its `starter_version` and validate it again, as for a new experiment.
 `popcount` follows the default starter and is carried forward with each
 release.
 
+Riscfree's branches are public, so never commit a held-out experiment
+(`publish` false) here before its trials finish. Prepare it from a private
+copy of this layout instead.
+
 Only proof-free packages may go into the container image, because an agent
 in a proof-free workspace can read the image's files. Solved packages are
 published only as release assets.

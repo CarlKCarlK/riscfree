@@ -49,8 +49,8 @@ give the experiment its own workspace and home volumes. With WSL Containers,
 in PowerShell:
 
 ```powershell
-wslc run --rm -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.8 riscfree-experiment popcount --destination /workspace/riscfree-starter
-wslc run -d --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.8 sleep infinity
+wslc run --rm -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.9 riscfree-experiment popcount --destination /workspace/riscfree-starter
+wslc run -d --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.9 sleep infinity
 ```
 
 The first command creates the proof-free checkout in the new volume at the
