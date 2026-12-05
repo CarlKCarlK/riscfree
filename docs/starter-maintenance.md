@@ -64,6 +64,46 @@ gh workflow run verification.yml -R CarlKCarlK/riscfree --ref starter-export -f 
 gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
 ```
 
+## 0.1.9 experiment package candidate
+
+The preliminary source candidate is
+`c215e4443cf9ae54d2c8ee04234103ed04bc5cb8`. Two generated exports matched
+the committed standalone candidate
+`0facf2b531546ff7b383e5228757a4d4cbb3c94b`. Both candidates are on
+`candidate-0.1.9`. Rust is pinned to 1.100.0 and Lean to v4.28.0-rc1.
+BoundedVec through insertion still requires Chat A's verified handoff and
+a new candidate. Publication requires owner approval.
+
+- The eight-bundle laptop compatibility gate passed at `2f239ab` on the
+  accepted 0.1.8 image, after integrating the symbolic continuation work.
+  The solved variants for stock popcount and recursive popcount with a
+  4,128-byte stack budget verified as correct. The four-222 and 64-byte
+  recursive variants produced checked counterexamples.
+- The desktop alpha `riscfree-starter-local:alpha-019-c215e44` layers the
+  selector and four proof-free bundles onto the accepted 0.1.8 image.
+  The final permission-fixed image
+  `sha256:1baa19f5de3630681d41e0d54d1a27d923f786be01eef90d76c38e68cd9585b2`
+  passed a fresh-volume `just verify` in 48.536 seconds. All four bundles
+  had mode 644. A separate network-disabled smoke test selected all four
+  proof-free packages at their catalog commits.
+- Hosted source gates:
+  [normal](https://github.com/CarlKCarlK/riscfree/actions/runs/47473789205),
+  [full with kernel replay](https://github.com/CarlKCarlK/riscfree/actions/runs/47473799836),
+  and [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47473802265).
+  Standalone gates:
+  [Verify](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473793005)
+  and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473804707).
+  The candidate image run exercises build and acceptance on the candidate
+  branch.
+- The guarded laptop production run uses image
+  `riscfree-starter-local:candidate-019-c215e44`. The guarded native
+  `verify` run checks the exact candidate's experiment packages using the
+  shared lock and compatible proof caches.
+- The archive at `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`
+  contains the evidence, including all eight 0.1.9 bundles and their
+  verified `SHA256SUMS` under `release-c215e44/`. The production image
+  obtains experiment bundles from the matching GitHub release assets.
+
 ## 0.1.4 handoff
 
 - Source `ac8d25800ff79f62a544159efc3691d0a9c63195` integrates Chat 2's
