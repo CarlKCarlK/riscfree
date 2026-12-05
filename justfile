@@ -265,7 +265,7 @@ starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-am
         mkdir "$context/experiments"
         cp "{{bundles}}"/*-proof-free-*.bundle "$context/experiments/"
         printf '%s\n' "USER root" "COPY experiments /opt/riscfree-starter/experiments" \
-            "RUN chmod -R a+rX /opt/riscfree-starter/experiments" "USER ubuntu" >> "$context/Dockerfile"
+            "RUN chmod -R u=rwX,go=rX /opt/riscfree-starter/experiments" "USER ubuntu" >> "$context/Dockerfile"
     fi
     start=$(date +%s)
     "{{wslc}}" build -t "riscfree-starter-local:{{tag}}" "$(wslpath -w "$context")"
