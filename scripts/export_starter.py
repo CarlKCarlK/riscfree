@@ -1,6 +1,7 @@
 """Write the standalone starter project from riscfree.
 
-Usage: python3 scripts/export_starter.py [--allow-dirty] <output directory>
+Usage: python3 scripts/export_starter.py [--allow-dirty]
+           [--experiment <name> --variant proof-free|solved] <output directory>
 
 The export combines three sources:
 
@@ -35,6 +36,18 @@ Before writing, the export rejects content that must not reach the starter:
 riscfree's own proofs (its population counts, collections, range insertion,
 and RangeSetBlaze), private paths and e-mail addresses, imports of modules the export lacks, and
 unexpectedly large files.
+
+`--experiment <name>` writes one variant of an experiment defined in
+`starter-experiments/<name>/` instead of the default starter (see
+`starter-experiments/README.md`). The `solved` variant is the default export
+with the experiment's `remove` paths deleted and its `solved/` files added.
+The `proof-free` variant is the solved one without its `solution` paths, with
+the experiment's `proof-free/` files added. Before writing a proof-free variant,
+the export checks that it holds no solution file, no copy of one, and no name
+that only the solution files declare. The marker also records the experiment
+and the variant. The experiment's `starter_version` must equal `starter/VERSION`:
+an experiment is validated against one starter version and is never generated
+for another.
 """
 
 import hashlib
@@ -55,6 +68,14 @@ LEGACY_MARKERS = ("RISCFREE_EXPORT.toml",)
 # Packages that the riscfree lakefile requires and the starter does not.
 DROPPED_PACKAGES = {"range-set-blaze-vibe-validation"}
 STARTER_PACKAGE = "riscfree_starter"
+EXPERIMENTS = "starter-experiments"
+EXPERIMENT_KEYS = {"title", "description", "starter_version", "verdict", "publish", "remove", "solution"}
+VARIANTS = ("proof-free", "solved")
+APPROVALS = "proof/Routines/approved-statements.txt"
+# Files an experiment's `solved/` overlay may not replace: they are generated or
+# carry the starter's version. A proof-free overlay may not replace the approvals
+# either, so both variants approve exactly the same statements.
+GENERATED = {MARKER, *LEGACY_MARKERS, "lake-manifest.json", "VERSION"}
 MAX_FILE_BYTES = 1 << 20
 
 # Identifiers and file names of riscfree's own proofs, which the starter does
@@ -95,21 +116,40 @@ def main() -> int:
     arguments = sys.argv[1:]
     allow_dirty = "--allow-dirty" in arguments
     arguments = [argument for argument in arguments if argument != "--allow-dirty"]
-    if len(arguments) != 1 or arguments[0].startswith("-"):
+    options = {}
+    for option in ("--experiment", "--variant"):
+        if option in arguments:
+            index = arguments.index(option)
+            if index + 1 >= len(arguments):
+                print(__doc__, file=sys.stderr)
+                return 2
+            options[option] = arguments[index + 1]
+            del arguments[index:index + 2]
+    if (len(arguments) != 1 or arguments[0].startswith("-") or len(options) == 1
+            or options.get("--variant", VARIANTS[0]) not in VARIANTS):
         print(__doc__, file=sys.stderr)
         return 2
     output = Path(arguments[0]).resolve()
+    experiment = options.get("--experiment")
+    variant = options.get("--variant")
     try:
         files, commit, dirty = collect(allow_dirty)
-        check_contents(files)
+        exempt: frozenset[str] = frozenset()
+        if experiment:
+            manifest_data, solved, proof_free, experiment_dirty = experiment_sources(experiment, allow_dirty)
+            dirty = dirty or experiment_dirty
+            files, exempt = compose_experiment(files, manifest_data, solved, proof_free, variant)
+        check_contents(files, exempt)
         project_versions = versions(files, allow_dirty)
         check_image_references(files, project_versions[0])
-        files[MARKER] = (marker(project_versions, commit, dirty, files), False)
+        identity = (experiment, variant) if experiment else None
+        files[MARKER] = (marker(project_versions, commit, dirty, files, identity), False)
         write(output, files)
     except ExportError as error:
         print(f"export-starter: {error}", file=sys.stderr)
         return 1
-    print(f"export-starter: wrote {len(files)} files from riscfree {commit[:12]}"
+    described = f" experiment {experiment} ({variant})" if experiment else ""
+    print(f"export-starter: wrote {len(files)} files{described} from riscfree {commit[:12]}"
           f"{' (dirty)' if dirty else ''} to {output}")
     return 0
 
@@ -237,7 +277,11 @@ def versions(files: dict[str, tuple[bytes, bool]], allow_dirty: bool) -> tuple[s
     return starter_version, riscfree_versions[0]
 
 
-def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
+def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] = frozenset()) -> None:
+    """Reject solutions, private details, missing imports, and large files.
+
+    Files in `exempt` come from an experiment, which ships its own routines, so
+    the riscfree solution names do not apply to them; every other check does."""
     solution_hashes = {}
     for path in SOLUTION_FILES:
         try:
@@ -260,7 +304,7 @@ def check_contents(files: dict[str, tuple[bytes, bool]]) -> None:
             continue
         public_directory = PUBLIC_CODEX_DIRECTORIES.get(path)
         for number, line in enumerate(text.splitlines(), start=1):
-            for pattern in SOLUTION_PATTERNS:
+            for pattern in () if path in exempt else SOLUTION_PATTERNS:
                 if re.search(pattern, line):
                     problems.append(f"{path}:{number}: names riscfree's solution ({pattern})")
             private_text = re.sub(public_directory, " ", line) if public_directory else line
@@ -292,7 +336,7 @@ def check_image_references(files: dict[str, tuple[bytes, bool]], version: str) -
 
 
 def marker(versions: tuple[str, str], commit: str, dirty: bool,
-           files: dict[str, tuple[bytes, bool]]) -> bytes:
+           files: dict[str, tuple[bytes, bool]], experiment: tuple[str, str] | None = None) -> bytes:
     version, riscfree_version = versions
     lines = [
         "# Written by riscfree's `just export-starter`. Do not edit: the next export",
@@ -301,12 +345,164 @@ def marker(versions: tuple[str, str], commit: str, dirty: bool,
         f'riscfree_version = "{riscfree_version}"',
         f'commit = "{commit}"',
         f"dirty = {'true' if dirty else 'false'}",
+    ]
+    # The default export's marker is unchanged; only an experiment adds these.
+    if experiment:
+        lines += [f'experiment = "{experiment[0]}"', f'variant = "{experiment[1]}"']
+    lines += [
         "",
         "[files]",
     ]
     lines += [f'"{path}" = "{hashlib.sha256(contents).hexdigest()}"'
               for path, (contents, _) in sorted(files.items())]
     return ("\n".join(lines) + "\n").encode()
+
+
+def experiment_sources(name: str, allow_dirty: bool) -> tuple[
+        dict, dict[str, tuple[bytes, bool]], dict[str, tuple[bytes, bool]], bool]:
+    """Read `starter-experiments/<name>/`: its manifest and both overlays."""
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
+        raise ExportError(f"experiment name {name!r} must be lowercase words joined by hyphens")
+    prefix = f"{EXPERIMENTS}/{name}/"
+    changed = git("status", "--porcelain", "--untracked-files=all", "--", prefix).splitlines()
+    if changed and not allow_dirty:
+        raise ExportError(f"uncommitted changes in {prefix} (commit them, or use --allow-dirty "
+                          "while developing): " + ", ".join(line[3:] for line in changed))
+    sources: dict[str, tuple[bytes, bool]] = {}
+    if allow_dirty:
+        listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", prefix).split("\0")
+        for path in sorted(path for path in listed if path and (ROOT / path).is_file()):
+            if (ROOT / path).is_symlink():
+                raise ExportError(f"{path} is a symbolic link")
+            sources[path[len(prefix):]] = ((ROOT / path).read_bytes(), os.access(ROOT / path, os.X_OK))
+    else:
+        for line in git("ls-tree", "-r", "-z", "HEAD", "--", prefix).split("\0"):
+            if line:
+                meta, path = line.split("\t", 1)
+                mode, _, blob = meta.split()
+                if mode not in ("100644", "100755"):
+                    raise ExportError(f"{path} has Git mode {mode}; only regular files are exported")
+                sources[path[len(prefix):]] = (git("cat-file", "blob", blob, binary=True), mode == "100755")
+    if "experiment.json" not in sources:
+        raise ExportError(f"{prefix}experiment.json does not exist")
+    try:
+        manifest_data = json.loads(sources.pop("experiment.json")[0])
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ExportError(f"{prefix}experiment.json: {error}") from error
+    solved, proof_free = {}, {}
+    for path, entry in sources.items():
+        if path.startswith("solved/"):
+            solved[path[len("solved/"):]] = entry
+        elif path.startswith("proof-free/"):
+            proof_free[path[len("proof-free/"):]] = entry
+        elif path != "README.md":
+            raise ExportError(f"{prefix}{path}: expected experiment.json, README.md, solved/, or proof-free/")
+    return manifest_data, solved, proof_free, bool(changed)
+
+
+def matches(pattern: str, path: str) -> bool:
+    """A manifest pattern is an exported path, or a directory ending in `/`."""
+    return path.startswith(pattern) if pattern.endswith("/") else path == pattern
+
+
+def compose_experiment(base: dict[str, tuple[bytes, bool]], manifest_data: dict,
+                       solved: dict[str, tuple[bytes, bool]], proof_free: dict[str, tuple[bytes, bool]],
+                       variant: str) -> tuple[dict[str, tuple[bytes, bool]], frozenset[str]]:
+    """Build one variant of an experiment from the default export's files.
+
+    Returns the variant's files and the paths the experiment supplied."""
+    if not isinstance(manifest_data, dict) or set(manifest_data) != EXPERIMENT_KEYS:
+        found = sorted(manifest_data) if isinstance(manifest_data, dict) else manifest_data
+        raise ExportError(f"experiment.json needs exactly the keys {sorted(EXPERIMENT_KEYS)}, not {found}")
+    for key in ("title", "description", "starter_version"):
+        if not isinstance(manifest_data[key], str) or not manifest_data[key]:
+            raise ExportError(f"experiment.json: {key} must be a nonempty string")
+    if manifest_data["verdict"] not in ("correct", "incorrect"):
+        raise ExportError('experiment.json: verdict must be "correct" or "incorrect"')
+    if not isinstance(manifest_data["publish"], bool):
+        raise ExportError("experiment.json: publish must be true or false")
+    for key in ("remove", "solution"):
+        if (not isinstance(manifest_data[key], list)
+                or not all(isinstance(pattern, str) and pattern for pattern in manifest_data[key])):
+            raise ExportError(f"experiment.json: {key} must be a list of paths")
+    version = base["VERSION"][0].decode().rstrip("\n") if "VERSION" in base else None
+    if manifest_data["starter_version"] != version:
+        raise ExportError(f"the experiment was validated against starter {manifest_data['starter_version']}, "
+                          f"not starter {version}; published experiments are never regenerated for "
+                          "another version (see starter-experiments/README.md)")
+
+    files = dict(base)
+    for pattern in manifest_data["remove"]:
+        removed = [path for path in files if matches(pattern, path)]
+        if not removed:
+            raise ExportError(f"experiment.json: remove {pattern} matches no exported file")
+        for path in removed:
+            del files[path]
+    for path, entry in solved.items():
+        if path in GENERATED:
+            raise ExportError(f"solved/{path} would replace a generated file")
+        files[path] = entry
+    solution: set[str] = set()
+    for pattern in manifest_data["solution"]:
+        selected = {path for path in files if matches(pattern, path)}
+        if not selected:
+            raise ExportError(f"experiment.json: solution {pattern} matches no file of the solved variant")
+        solution |= selected
+    if APPROVALS in solution:
+        raise ExportError(f"experiment.json: the solution may not include {APPROVALS}")
+    for path in proof_free:
+        if path in GENERATED or path == APPROVALS:
+            raise ExportError(f"proof-free/{path} would replace a generated file or the approvals")
+        if path in solution:
+            raise ExportError(f"proof-free/{path} would put a solution path back")
+    if variant == "solved":
+        return files, frozenset(solved)
+    reduced = {path: entry for path, entry in files.items() if path not in solution}
+    reduced.update(proof_free)
+    check_proof_free(files, reduced, solution, set(proof_free))
+    return reduced, frozenset(solved) | frozenset(proof_free)
+
+
+DECLARATION = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe|nonrec)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|instance|structure|inductive|class|opaque|axiom|example)\s+"
+    r"([A-Za-z_][\w'.]*)", re.MULTILINE)
+IDENTIFIER = re.compile(r"[A-Za-z_][\w']*")
+
+
+def check_proof_free(solved: dict[str, tuple[bytes, bool]], proof_free: dict[str, tuple[bytes, bool]],
+                     solution: set[str], replaced: set[str]) -> None:
+    """Reject a proof-free variant that still carries any part of the solution.
+
+    It may not hold a solution path or a copy of a solution file under another
+    name. Nor may it mention a name that a solution file declares and that the
+    solved variant mentions only in solution files or in files the proof-free
+    variant replaces (such as the registry)."""
+    def text(entry: tuple[bytes, bool]) -> str:
+        return entry[0].decode("utf-8", errors="replace")
+
+    problems = [f"{path}: a solution path" for path in sorted(solution & set(proof_free))]
+    copies = {hashlib.sha256(solved[path][0]).hexdigest(): path
+              for path in solution if solved[path][0].strip()}
+    declared: set[str] = set()
+    for path in solution:
+        if path.endswith(".lean"):
+            for name in DECLARATION.findall(text(solved[path])):
+                declared |= set(IDENTIFIER.findall(name))
+    known: set[str] = set()
+    for path, entry in solved.items():
+        if path not in solution and path not in replaced:
+            known |= set(IDENTIFIER.findall(text(entry)))
+    secret = declared - known
+    for path, entry in sorted(proof_free.items()):
+        original = copies.get(hashlib.sha256(entry[0]).hexdigest())
+        if original:
+            problems.append(f"{path}: a copy of the solution file {original}")
+        leaked = secret & set(IDENTIFIER.findall(text(entry)))
+        if leaked:
+            problems.append(f"{path}: names the solution's {', '.join(sorted(leaked))}")
+    if problems:
+        raise ExportError("the proof-free variant exposes the solution:\n  " + "\n  ".join(problems))
 
 
 def previous_files(output: Path, marker_path: str) -> dict[str, str]:

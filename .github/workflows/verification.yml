@@ -93,6 +93,7 @@ jobs:
       - name: Check that the starter export is repeatable, then run its QEMU cases
         run: |
           just check-starter-export
+          just test-experiment-packages
           just export-starter "$RUNNER_TEMP/starter"
           (cd "$RUNNER_TEMP/starter" && just emulate)
 

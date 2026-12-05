@@ -204,6 +204,20 @@ export-starter-unproved dir symbol="popcount128":
         exit 1
     fi
 
+# Write one variant (proof-free or solved) of a starter experiment to `dir`
+# (see starter-experiments/README.md).
+export-experiment name variant dir:
+    python3 scripts/export_starter.py --experiment "{{name}}" --variant "{{variant}}" "{{dir}}"
+
+# Package an experiment variant in `dir` as a one-commit Git repository and the
+# bundle that a starter release publishes.
+package-experiment name variant dir:
+    python3 scripts/package_experiment.py "{{name}}" "{{variant}}" "{{dir}}"
+
+# Test experiment generation, leak checks, and reproducible packaging.
+test-experiment-packages:
+    python3 scripts/test_experiment_packages.py
+
 # Local container development with WSL Containers (`wslc.exe`, run through
 # Windows interop). Local images are named `riscfree-starter-local:<tag>`, never
 # the published `ghcr.io/carlkcarlk/riscfree-starter`. See AGENTS.md.

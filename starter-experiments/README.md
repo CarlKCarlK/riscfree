@@ -1,0 +1,79 @@
+# Starter experiments
+
+Each directory here defines an experiment that readers can reproduce with
+a riscfree-starter release, in two variants generated from a single source:
+
+- **proof-free:** the Rust code, the approved specifications and approvals,
+  the tests, and the infrastructure, with no proof. It starts an independent
+  attempt.
+- **solved:** the same workspace with the completed proof or incorrectness
+  certificate.
+
+The default starter export, with its verified `popcount128`, does not change:
+nothing in this directory reaches it.
+
+## Layout
+
+```text
+starter-experiments/<name>/
+  experiment.json   # what to remove, what counts as the solution, and the validated version
+  README.md         # optional notes for maintainers; never exported
+  solved/...        # files added to the default export (replacing any at the same path)
+  proof-free/...    # files that replace or add to the proof-free variant only
+```
+
+`experiment.json` has exactly these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `title`, `description` | Short text for the experiment list |
+| `starter_version` | The starter version the experiment was validated against |
+| `verdict` | `correct` or `incorrect`: what the solved variant establishes |
+| `publish` | `false` keeps a held-out experiment out of releases and images |
+| `remove` | Default-export paths deleted before adding `solved/` (a trailing `/` selects a directory) |
+| `solution` | Solved-variant paths deleted from the proof-free variant |
+
+The solved variant is the default export minus `remove`, plus `solved/`. The
+proof-free variant is the solved variant minus `solution`, plus `proof-free/`.
+The approvals file (`proof/Routines/approved-statements.txt`) can't be part
+of the solution or a proof-free replacement, so both variants approve exactly
+the same statements. Before writing a proof-free variant, the exporter refuses
+any solution path, any copy of a solution file, and any name that only the
+solution files declare (counting the replaced registry as solution).
+
+## Commands
+
+```bash
+just export-experiment popcount proof-free <dir>    # write the tree only
+just package-experiment popcount proof-free <dir>   # one-commit repository and bundle
+just test-experiment-packages                       # generator regression tests
+```
+
+A package is a Git repository with one commit, tagged `experiment-baseline`,
+and its bundle `<name>-<variant>-<version>.bundle`. The commit has a fixed
+author, date, and message, so the same riscfree commit always yields the same
+commit ID. The proof-free and solved repositories share no history.
+
+## Published experiments are immutable
+
+An experiment is validated against one starter version, named by
+`starter_version`. The exporter generates it only while `starter/VERSION`
+equals that version. The release for that version publishes its bundles as
+GitHub release assets, and they are never regenerated or replaced. To
+reproduce them, rerun `just package-experiment` at the riscfree commit that
+the starter release was exported from; the commit IDs must match.
+
+When the starter version changes, earlier experiments are neither rebuilt
+nor reverified. Their directories stay here as the record of what was
+published. Carrying an experiment forward is a deliberate decision: change
+its `starter_version` and validate it again, as for a new experiment.
+`popcount` follows the default starter and is carried forward with each
+release.
+
+Only proof-free packages may go into the container image, because an agent
+in a proof-free workspace can read the image's files. Solved packages are
+published only as release assets.
+
+Riscfree is public and contains the solutions. A proof-free workspace is
+independent only when the agent also has no network access, as in the
+controlled reader trials.
