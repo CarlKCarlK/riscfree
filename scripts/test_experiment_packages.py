@@ -25,7 +25,6 @@ VERSION = (ROOT / "starter/VERSION").read_text().strip()
 POPCOUNT_SOLUTION = {
     "proof/Routines/Popcount128.lean",
     "proof/Routines/Popcount128/Code.lean",
-    "proof/Routines/Popcount128/ConcreteWitness.lean",
     "proof/Routines/Popcount128/Nonvacuity.lean",
 }
 
@@ -150,7 +149,7 @@ class ExportTests(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.directory = Path(self.scratch.name)
 
-    def test_default_export_is_unchanged_by_experiments(self) -> None:
+    def test_default_export_excludes_experiments(self) -> None:
         files = export(self.directory / "default")
         self.assertFalse(any(path.startswith("starter-experiments") for path in files))
         self.assertTrue(POPCOUNT_SOLUTION <= set(files))
@@ -168,6 +167,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION)
         self.assertEqual(set(proof_free) - set(default), set())
         for path in ("proof/Routines/Popcount128/Spec.lean", "proof/Routines/approved-statements.txt",
+                     "proof/Routines/Popcount128/ConcreteWitness.lean",
                      "src/lib.rs", "tests/integration.rs"):
             self.assertEqual(proof_free[path], default[path], path)
         self.assertNotIn(b"popcount128SailCorrect", b"".join(proof_free.values()))
@@ -204,7 +204,8 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(git("rev-parse", "HEAD"), results[0][0])
             self.assertEqual(git("rev-parse", "experiment-baseline^{commit}"), results[0][0])
             self.assertEqual(git("ls-files", "proof/Routines.lean", "proof/Routines"),
-                             "proof/Routines.lean\nproof/Routines/Popcount128/Spec.lean\n"
+                             "proof/Routines.lean\nproof/Routines/Popcount128/ConcreteWitness.lean\n"
+                             "proof/Routines/Popcount128/Spec.lean\n"
                              "proof/Routines/approved-statements.txt")
             self.assertEqual(git("status", "--porcelain"), "")
 
