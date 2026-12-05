@@ -7,6 +7,10 @@ linked := "target/linked"
 run algorithm="loop":
     cargo run --locked --release {{ if algorithm == "loop" { "" } else if algorithm == "swar" { "--features swar" } else { error("algorithm must be loop or swar") } }}
 
+# Build, flash, and monitor the Seeed Studio XIAO ESP32-C3 blinky template.
+run-blinky:
+    just --justfile templates/xiao-esp32c3-blinky/justfile run
+
 # Fetch the pinned RangeSetBlaze revision that supplies the range insertion
 # algorithm, so the build scripts can compile it offline.
 fetch-range-insert:
@@ -31,7 +35,7 @@ build-raw-vec: fetch-range-insert
         printf '%s\n' '#eval linkedBytes ["range-insert", "{{firmware_release}}/examples/raw_vec", "range-insert-shim", "{{firmware_release}}/examples/raw_vec", "sorted-map", "{{firmware_release}}/examples/raw_vec"]'
     } | lake env lean -DwarningAsError=true --stdin
 
-# Flash the checked demo and print its UART test results.
+# Flash the checked demo and print its USB serial test results.
 run-raw-vec: build-raw-vec
     espflash flash --monitor {{firmware_release}}/examples/raw_vec
 
