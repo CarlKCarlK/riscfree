@@ -108,8 +108,10 @@ container --rm --user "$owner" "${workspace[@]}" --entrypoint sh "$image" -ec '
         export HOME
     fi
     just verify
-    grep -Fq "copying the prebuilt Lean build" target/checks/logs/verify.*/dependencies.log
-' | tee "$verify_output"
+    grep -Fq "Copying prebuilt Lean libraries" target/checks/logs/verify.*/cache-seed.log
+' 2>&1 | tee "$verify_output"
+grep -Fq 'Copying prebuilt Lean libraries (about 8 GB).' "$verify_output"
+grep -Eq '^Copied prebuilt Lean libraries in [0-9]+ s\.$' "$verify_output"
 grep -Eq '^PASS QEMU tests[[:blank:]]+[0-9]+\.[0-9]{3} s$' "$verify_output"
 grep -q '^verify: PASS' "$verify_output"
 if grep -q ': rejected as expected$' "$verify_output"; then
@@ -182,7 +184,11 @@ echo "| After \`just reset-proof\`: setup and emulate pass, prove rejects the ro
 run just prove
 if [[ "$engine" == wslc ]]; then
     start=$(date +%s)
-    run just verify
+    run just verify 2>&1 | tee "$work/warm-verify-output.log"
+    if grep -Eq '^(Copying|Copied) prebuilt Lean libraries' "$work/warm-verify-output.log"; then
+        echo "acceptance: a warm cache printed copy progress" >&2
+        exit 1
+    fi
     echo "| Warm checkout to just verify passing | $(( $(date +%s) - start )) s |" >> "$summary"
     "$cli" volume rm "$volume"
     trap - EXIT

@@ -127,6 +127,8 @@ check_axiom_paths() {
         lake env lean --run infrastructure/scripts/AxiomPaths.lean "${flags[@]}" "${arguments[@]}"
 }
 
+# Stream the one-time copy even in quiet mode and keep its diagnostics.
+just seed-proof-cache 2>&1 | tee "$logs/cache-seed.log" >&2
 run_stage dependencies "Lean dependencies" just fetch-proof-deps
 run_stage proof-sources "Proof source audit" python3 infrastructure/scripts/check_proof_sources.py
 

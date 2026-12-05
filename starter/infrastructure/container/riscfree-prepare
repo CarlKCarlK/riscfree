@@ -49,7 +49,8 @@ seed_lake() {
         # verification processes must wait until the cache is ready.
         flock -x 9
         needs_seed || exit 0
-        echo "riscfree-prepare: copying the prebuilt Lean build into .lake (about 8 GB, once)" >&2
+        started=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+        printf '%s\n' 'Copying prebuilt Lean libraries (about 8 GB). This one-time setup may take a minute or two.' >&2
         touch "$copying"
         # Copy in place to support a mounted .lake directory. A plain copy
         # lets the files belong to the current user, including on Windows mounts.
@@ -58,6 +59,8 @@ seed_lake() {
             exit 1
         fi
         rm "$copying"
+        finished=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+        printf 'Copied prebuilt Lean libraries in %s s.\n' "$((finished - started))" >&2
     ) 9>>.lake/.riscfree-seed.lock
 }
 
