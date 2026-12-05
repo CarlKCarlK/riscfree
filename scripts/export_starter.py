@@ -48,6 +48,13 @@ that only the solution files declare. The marker also records the experiment
 and the variant. The experiment's `starter_version` must equal `starter/VERSION`:
 an experiment is validated against one starter version and is never generated
 for another.
+
+The default export also writes `infrastructure/experiments.json`, the catalog
+that the starter's `just experiment` reads. It lists each published experiment
+for this starter version with the commit ID of each variant's package (see
+`scripts/package_experiment.py`), computed here by committing the variant
+exactly as the packager does. It omits each experiment's verdict, which
+would tell a reader whether to look for a proof or a counterexample.
 """
 
 import hashlib
@@ -56,6 +63,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,7 +83,14 @@ APPROVALS = "proof/Routines/approved-statements.txt"
 # Files an experiment's `solved/` overlay may not replace: they are generated or
 # carry the starter's version. A proof-free overlay may not replace the approvals
 # either, so both variants approve exactly the same statements.
-GENERATED = {MARKER, *LEGACY_MARKERS, "lake-manifest.json", "VERSION"}
+CATALOG = "infrastructure/experiments.json"
+GENERATED = {MARKER, *LEGACY_MARKERS, "lake-manifest.json", "VERSION", CATALOG}
+RELEASE_ASSETS = "https://github.com/CarlKCarlK/riscfree-starter/releases/download/v{version}/"
+# Packages are committed with this tag, author, and date, and without personal
+# or system Git configuration, so their commit IDs are reproducible.
+PACKAGE_TAG = "experiment-baseline"
+PACKAGE_IDENTITY = ("riscfree export", "export@localhost")
+PACKAGE_DATE = "946684800 +0000"  # 2000-01-01T00:00:00Z
 MAX_FILE_BYTES = 1 << 20
 
 # Identifiers and file names of riscfree's own proofs, which the starter does
@@ -134,16 +149,15 @@ def main() -> int:
     variant = options.get("--variant")
     try:
         files, commit, dirty = collect(allow_dirty)
-        exempt: frozenset[str] = frozenset()
-        if experiment:
-            manifest_data, solved, proof_free, experiment_dirty = experiment_sources(experiment, allow_dirty)
-            dirty = dirty or experiment_dirty
-            files, exempt = compose_experiment(files, manifest_data, solved, proof_free, variant)
-        check_contents(files, exempt)
         project_versions = versions(files, allow_dirty)
-        check_image_references(files, project_versions[0])
-        identity = (experiment, variant) if experiment else None
-        files[MARKER] = (marker(project_versions, commit, dirty, files, identity), False)
+        if experiment:
+            files, _ = variant_files(files, experiment, variant, allow_dirty, commit, dirty, project_versions)
+        else:
+            check_contents(files)
+            check_image_references(files, project_versions[0])
+            catalog_data = catalog(files, allow_dirty, commit, dirty, project_versions)
+            files[CATALOG] = ((json.dumps(catalog_data, indent=2) + "\n").encode(), False)
+            files[MARKER] = (marker(project_versions, commit, dirty, files), False)
         write(output, files)
     except ExportError as error:
         print(f"export-starter: {error}", file=sys.stderr)
@@ -398,6 +412,98 @@ def experiment_sources(name: str, allow_dirty: bool) -> tuple[
         elif path != "README.md":
             raise ExportError(f"{prefix}{path}: expected experiment.json, README.md, solved/, or proof-free/")
     return manifest_data, solved, proof_free, bool(changed)
+
+
+def variant_files(base: dict[str, tuple[bytes, bool]], name: str, variant: str, allow_dirty: bool,
+                  commit: str, dirty: bool, project_versions: tuple[str, str]
+                  ) -> tuple[dict[str, tuple[bytes, bool]], dict]:
+    """The complete files of one experiment variant, marker included, and its manifest.
+
+    `base` is the default export before its catalog and marker are added."""
+    manifest_data, solved, proof_free, experiment_dirty = experiment_sources(name, allow_dirty)
+    files, exempt = compose_experiment(base, manifest_data, solved, proof_free, variant)
+    check_contents(files, exempt)
+    check_image_references(files, project_versions[0])
+    files[MARKER] = (marker(project_versions, commit, dirty or experiment_dirty, files, (name, variant)), False)
+    return files, manifest_data
+
+
+def experiment_names(allow_dirty: bool) -> list[str]:
+    """The experiment directories under `starter-experiments/`."""
+    if allow_dirty:
+        listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", f"{EXPERIMENTS}/")
+        paths = [path for path in listed.split("\0") if path and (ROOT / path).is_file()]
+    else:
+        paths = [path for path in git("ls-tree", "-r", "-z", "--name-only", "HEAD", "--",
+                                      f"{EXPERIMENTS}/").split("\0") if path]
+    return sorted({path.split("/")[1] for path in paths if path.count("/") >= 2})
+
+
+def catalog(base: dict[str, tuple[bytes, bool]], allow_dirty: bool, commit: str, dirty: bool,
+            project_versions: tuple[str, str]) -> dict:
+    """The published experiments for this starter version and their package commits."""
+    version = project_versions[0]
+    entries = []
+    for name in experiment_names(allow_dirty):
+        manifest_data, _, _, _ = experiment_sources(name, allow_dirty)
+        # Experiments validated against another version stay as published there.
+        if manifest_data.get("starter_version") != version or manifest_data.get("publish") is not True:
+            continue
+        variants = {}
+        for variant in VARIANTS:
+            files, manifest_data = variant_files(base, name, variant, allow_dirty, commit, dirty, project_versions)
+            variants[variant] = {
+                "bundle": package_name(name, variant, version) + ".bundle",
+                "commit": package_commit(files, package_message(version, name, variant, commit)),
+            }
+        entries.append({"name": name, "title": manifest_data["title"],
+                        "description": manifest_data["description"], "variants": variants})
+    return {"starter_version": version, "release_assets": RELEASE_ASSETS.format(version=version),
+            "experiments": entries}
+
+
+def package_name(name: str, variant: str, version: str) -> str:
+    return f"{name}-{variant}-{version}"
+
+
+def package_message(version: str, name: str, variant: str, source: str) -> str:
+    return f"riscfree-starter {version} experiment {name} ({variant})\n\nGenerated from riscfree {source}."
+
+
+def package_git(checkout: Path, *arguments: str) -> str:
+    """Run Git for a package, ignoring personal and system configuration."""
+    environment = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(checkout),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_AUTHOR_NAME": PACKAGE_IDENTITY[0], "GIT_AUTHOR_EMAIL": PACKAGE_IDENTITY[1],
+        "GIT_COMMITTER_NAME": PACKAGE_IDENTITY[0], "GIT_COMMITTER_EMAIL": PACKAGE_IDENTITY[1],
+        "GIT_AUTHOR_DATE": PACKAGE_DATE, "GIT_COMMITTER_DATE": PACKAGE_DATE,
+    }
+    result = subprocess.run(["git", "-C", str(checkout), "-c", "core.autocrlf=false",
+                             "-c", "pack.threads=1", *arguments],
+                            capture_output=True, text=True, env=environment, check=False)
+    if result.returncode != 0:
+        raise ExportError(f"git {' '.join(arguments)}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def commit_package(checkout: Path, message: str) -> str:
+    """Commit the files in `checkout` as a package's single tagged commit."""
+    package_git(checkout, "init", "-q", "-b", "main")
+    package_git(checkout, "add", "-A")
+    package_git(checkout, "commit", "-q", "-m", message)
+    package_git(checkout, "tag", PACKAGE_TAG)
+    return package_git(checkout, "rev-parse", "HEAD").strip()
+
+
+def package_commit(files: dict[str, tuple[bytes, bool]], message: str) -> str:
+    """The commit ID that `commit_package` gives these files."""
+    with tempfile.TemporaryDirectory() as scratch:
+        checkout = Path(scratch) / "package"
+        write(checkout, files)
+        return commit_package(checkout, message)
 
 
 def matches(pattern: str, path: str) -> bool:

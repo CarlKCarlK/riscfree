@@ -92,7 +92,7 @@ The decoder tables, execution traces, and refutation proofs are separate.
 Each fixture now discharges its shared layout premises with one
 `concrete_layout` invocation. The popcount-specific adapter uses 34
 nonblank lines, compared with 102 in the old shared fixture. The
-[starter’s worked example](../starter/docs/proof-guide.md#worked-example-for-the-four-222-fixture)
+[starter’s worked example](../starter/docs/worked-counterexample.md)
 shows the full four-222 certificate pattern.
 
 Direct `lake env lean` checks of the trace and certificate files took

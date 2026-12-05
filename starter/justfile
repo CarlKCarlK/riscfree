@@ -79,6 +79,13 @@ reset-experiment mode="archive":
 mark-baseline:
     @bash infrastructure/scripts/experiment.sh mark-baseline
 
+# List this starter version's experiments, or create a separate checkout of one:
+# `just experiment <name>` (proof-free) or `just experiment <name> solved`.
+[doc("List experiments, or create a proof-free or solved experiment checkout")]
+[positional-arguments]
+experiment *args:
+    @python3 infrastructure/scripts/select_experiment.py "$@"
+
 # Remove a routine's statement, proof, nonvacuity, table, registry entry, and
 # approval, keeping its Rust code and test cases, to reconstruct the proof.
 [doc("Remove a routine's proof to reconstruct it; `git restore proof` undoes it")]

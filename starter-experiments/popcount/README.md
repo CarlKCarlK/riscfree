@@ -6,6 +6,6 @@ depends only on the approved specification and is the counterexample harness
 that `docs/proof-guide.md` tells readers to import.
 
 The proof-free variant inherits the default `AGENTS.md` and
-`docs/proof-guide.md`, which still describe and link to the stock proof
-(for example `traceLoad` and `popcount128Steps`). Make that wording
-variant-neutral before publishing in 0.1.9.
+`docs/proof-guide.md`. Their wording covers proof-free workspaces; mentions of
+the stock proof (such as `traceLoad` and `popcount128Steps`) are marked as
+referring to the default starter.

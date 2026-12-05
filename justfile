@@ -214,6 +214,11 @@ export-experiment name variant dir:
 package-experiment name variant dir:
     python3 scripts/package_experiment.py "{{name}}" "{{variant}}" "{{dir}}"
 
+# Package every experiment in the catalog for a starter release: bundles whose
+# commits match the catalog, and SHA256SUMS, in the empty directory `dir`.
+package-release-experiments dir:
+    python3 scripts/package_experiment.py --release "{{dir}}"
+
 # Test experiment generation, leak checks, and reproducible packaging.
 test-experiment-packages:
     python3 scripts/test_experiment_packages.py
@@ -224,17 +229,22 @@ test-experiment-packages:
 wslc := "/mnt/c/Program Files/WSL/wslc.exe"
 local-images := env("HOME") / ".cache/riscfree-starter/local"
 
-# Layer the current startup script onto a downloaded image, in seconds.
-[doc("Layer the current startup script onto a downloaded image (local, seconds)")]
+# Layer the current startup script and experiment catalog onto a downloaded
+# image, in seconds.
+[doc("Layer the current startup script and experiment catalog onto an image (local, seconds)")]
 starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-amd64":
     #!/usr/bin/env bash
     set -euo pipefail
     context="{{local-images}}/patch-context"
     rm -rf "$context" && mkdir -p "$context"
-    cp starter/infrastructure/container/riscfree-prepare starter/infrastructure/container/prompt.sh \
-        "$context/"
+    just export-starter-repository "{{local-images}}/export"
+    cp "{{local-images}}"/export/infrastructure/container/{riscfree-prepare,prompt.sh} \
+        "{{local-images}}"/export/infrastructure/experiments.json \
+        "{{local-images}}"/export/infrastructure/scripts/select_experiment.py "$context/"
     printf '%s\n' "FROM {{base}}" "USER root" \
         "COPY --chmod=755 riscfree-prepare /usr/local/bin/riscfree-prepare" \
+        "COPY experiments.json /opt/riscfree-starter/experiments.json" \
+        "COPY --chmod=755 select_experiment.py /usr/local/bin/riscfree-experiment" \
         "COPY prompt.sh /etc/riscfree-prompt.sh" \
         "RUN grep -q riscfree-prompt /etc/bash.bashrc || echo '. /etc/riscfree-prompt.sh' >> /etc/bash.bashrc" \
         "RUN mkdir -p /workspace && chown ubuntu:ubuntu /workspace" "USER ubuntu" \

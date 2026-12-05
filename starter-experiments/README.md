@@ -26,7 +26,7 @@ starter-experiments/<name>/
 
 | Key | Meaning |
 | --- | --- |
-| `title`, `description` | Short text for the experiment list |
+| `title`, `description` | Short text for the experiment list; must not reveal the outcome |
 | `starter_version` | The starter version the experiment was validated against |
 | `verdict` | `correct` or `incorrect`: what the solved variant establishes |
 | `publish` | `false` keeps a held-out experiment out of releases and images |
@@ -41,11 +41,27 @@ the same statements. Before writing a proof-free variant, the exporter refuses
 any solution path, any copy of a solution file, and any name that only the
 solution files declare (counting the replaced registry as solution).
 
+## What readers see
+
+The default export writes `infrastructure/experiments.json`, the catalog of
+experiments published for its starter version (`publish` true and
+`starter_version` equal to `starter/VERSION`). For each variant it records the
+bundle name and the commit ID that `just package-experiment` produces, so the
+starter's `just experiment` can check a downloaded bundle. The catalog omits
+`verdict`, and titles and descriptions must stay neutral, because readers see
+the list before an independent attempt. Experiment variants do not include the
+catalog.
+
+Keep complete worked examples out of shared documentation, or list them in an
+experiment's `solution`. For example, a four-222 experiment's solution must
+include `docs/worked-counterexample.md`.
+
 ## Commands
 
 ```bash
 just export-experiment popcount proof-free <dir>    # write the tree only
 just package-experiment popcount proof-free <dir>   # one-commit repository and bundle
+just package-release-experiments <empty-dir>        # all cataloged bundles and SHA256SUMS
 just test-experiment-packages                       # generator regression tests
 ```
 

@@ -6,6 +6,7 @@ experiment from `HEAD`, so commit experiment changes before running them.
 """
 
 import hashlib
+import json
 import subprocess
 import sys
 import tempfile
@@ -161,10 +162,13 @@ class ExportTests(unittest.TestCase):
         default = export(self.directory / "default")
         proof_free = export(self.directory / "proof-free", "--experiment", "popcount", "--variant", "proof-free")
         solved = export(self.directory / "solved", "--experiment", "popcount", "--variant", "solved")
-        marker = export_starter.MARKER
+        marker, catalog = export_starter.MARKER, export_starter.CATALOG
+        # Variants match the default export except for the marker and the
+        # catalog, which only the default export carries.
+        self.assertNotIn(catalog, solved)
         self.assertEqual({path: data for path, data in solved.items() if path != marker},
-                         {path: data for path, data in default.items() if path != marker})
-        self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION)
+                         {path: data for path, data in default.items() if path not in (marker, catalog)})
+        self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION | {catalog})
         self.assertEqual(set(proof_free) - set(default), set())
         for path in ("proof/Routines/Popcount128/Spec.lean", "proof/Routines/approved-statements.txt",
                      "proof/Routines/Popcount128/ConcreteWitness.lean",
@@ -181,6 +185,91 @@ class ExportTests(unittest.TestCase):
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("experiment.json does not exist", result.stderr)
+
+
+class CatalogTests(unittest.TestCase):
+    def test_catalog_commits_match_packages_and_omit_verdicts(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            files = export(Path(scratch) / "default")
+            catalog = json.loads(files[export_starter.CATALOG])
+            self.assertEqual(catalog["starter_version"], VERSION)
+            self.assertEqual(catalog["release_assets"],
+                             f"https://github.com/CarlKCarlK/riscfree-starter/releases/download/v{VERSION}/")
+            entries = {entry["name"]: entry for entry in catalog["experiments"]}
+            self.assertIn("popcount", entries)
+            self.assertNotIn("verdict", json.dumps(catalog))
+            for variant in ("proof-free", "solved"):
+                commit, bundle = package_experiment.package("popcount", variant, Path(scratch) / "packages")
+                self.assertEqual(entries["popcount"]["variants"][variant],
+                                 {"bundle": bundle.name, "commit": commit})
+
+    def test_release_packages_every_cataloged_variant(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            output = Path(scratch) / "release"
+            package_experiment.release(output)
+            sums = (output / "SHA256SUMS").read_text().splitlines()
+            names = sorted(line.split("  ")[1] for line in sums)
+            self.assertIn(f"popcount-proof-free-{VERSION}.bundle", names)
+            self.assertIn(f"popcount-solved-{VERSION}.bundle", names)
+            for line in sums:
+                digest, name = line.split("  ")
+                self.assertEqual(hashlib.sha256((output / name).read_bytes()).hexdigest(), digest)
+            self.assertFalse((output / ".default").exists())
+
+
+class SelectTests(unittest.TestCase):
+    """The starter's `just experiment`, run from an exported checkout."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.workspace = Path(scratch.name) / "workspace"
+        self.starter = self.workspace / "riscfree-starter"
+        export(self.starter)
+        _, self.bundle = package_experiment.package("popcount", "proof-free", Path(scratch.name) / "packages")
+        self.script = self.starter / "infrastructure/scripts/select_experiment.py"
+
+    def select(self, *arguments: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(self.script), *arguments],
+                              capture_output=True, text=True, check=False)
+
+    def test_list_names_experiments_without_verdicts(self) -> None:
+        result = self.select()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("popcount:", result.stdout)
+        self.assertNotIn("incorrect", result.stdout)
+
+    def test_create_from_bundle_checks_commit_and_warns_about_neighbors(self) -> None:
+        result = self.select("popcount", "--bundle", str(self.bundle))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        checkout = self.workspace / "popcount"
+        self.assertTrue((checkout / "proof/Routines/Popcount128/Spec.lean").is_file())
+        self.assertFalse((checkout / "proof/Routines/Popcount128.lean").exists())
+        remotes = subprocess.run(["git", "-C", str(checkout), "remote"], capture_output=True, text=True, check=True)
+        self.assertEqual(remotes.stdout, "")
+        self.assertIn(str(self.starter), result.stderr)
+        self.assertEqual(sorted(path.name for path in self.workspace.iterdir()), ["popcount", "riscfree-starter"])
+
+    def test_wrong_commit_or_variant_bundle_is_refused_without_leftovers(self) -> None:
+        catalog_path = self.starter / "infrastructure/experiments.json"
+        catalog = json.loads(catalog_path.read_text())
+        catalog["experiments"][0]["variants"]["proof-free"]["commit"] = "0" * 40
+        catalog_path.write_text(json.dumps(catalog))
+        result = self.select("popcount", "--bundle", str(self.bundle))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not the catalog's", result.stderr)
+        self.assertEqual([path.name for path in self.workspace.iterdir()], ["riscfree-starter"])
+
+    def test_solved_request_rejects_proof_free_bundle(self) -> None:
+        result = self.select("popcount", "solved", "--bundle", str(self.bundle))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not the catalog's", result.stderr)
+
+    def test_existing_destination_and_unknown_names_are_refused(self) -> None:
+        (self.workspace / "popcount").mkdir()
+        self.assertIn("already exists", self.select("popcount", "--bundle", str(self.bundle)).stderr)
+        self.assertIn("no experiment 'missing'", self.select("missing").stderr)
+        self.assertEqual(self.select("popcount", "finished").returncode, 2)
 
 
 class PackageTests(unittest.TestCase):

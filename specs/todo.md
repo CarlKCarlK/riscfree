@@ -79,7 +79,7 @@ Improve reusable proof infrastructure only as needed by the approved work.
 - [x] Generalize the concrete witness constructor and document a worked
   counterexample in the starter. The three ELF-backed fixtures share the
   popcount adapter and the same linked image for admissibility and execution.
-  See [the worked example](../starter/docs/proof-guide.md#worked-example-for-the-four-222-fixture).
+  See [the worked example](../starter/docs/worked-counterexample.md).
 - [ ] Deferred (owner, 0.1.4 review): address custom-tactic I/O in the proof
   source audit. `check_proof_sources.py` forbids `#eval`, `run_cmd` and
   `initialize`, but not `elab` or `macro` definitions, so a proof author could

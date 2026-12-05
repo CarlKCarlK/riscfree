@@ -75,6 +75,11 @@ COPY --from=build /opt/riscfree-starter/build/.lake/packages /opt/riscfree-start
 COPY --from=build /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/lake/build
 COPY --from=build /opt/riscfree-starter/build/infrastructure/RISCFREE_EXPORT.toml /opt/riscfree-starter/RISCFREE_EXPORT.toml
 COPY --chmod=755 infrastructure/container/riscfree-prepare /usr/local/bin/riscfree-prepare
+# The experiment catalog and `riscfree-experiment`, which creates an experiment
+# workspace in a new volume (see docs/experiments.md). Proof-free bundles are
+# downloaded from the release; the image holds no solved experiment.
+COPY infrastructure/experiments.json /opt/riscfree-starter/experiments.json
+COPY --chmod=755 infrastructure/scripts/select_experiment.py /usr/local/bin/riscfree-experiment
 # A prompt that shows you are in the container (see prompt.sh), and a
 # `/workspace` that the default user owns, so a new volume mounted there (as
 # the WSL Containers guide does) starts out writable.

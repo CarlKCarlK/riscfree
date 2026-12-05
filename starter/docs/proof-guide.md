@@ -1,9 +1,13 @@
 # Proof guide
 
 This guide explains the proof infrastructure and the shape of the four Lean
-files that verify a routine. The starter's proof of `popcount128`, in
-`proof/Routines/Popcount128/` and `proof/Routines/Popcount128.lean`, is a
-complete example of each (until `just reset-proof popcount128` removes it).
+files that verify a routine. In the default starter, the proof of
+`popcount128` in `proof/Routines/Popcount128/` and
+`proof/Routines/Popcount128.lean` is a complete example of each. An
+experiment workspace may hold other routines, and a proof-free workspace
+holds approved specifications without proofs; its `README.md` says which.
+Examples below that name `popcount128` proof files refer to the default
+starter and may be absent here.
 Names in angle brackets, such as `<Name>`, are placeholders.
 
 ## The model
@@ -68,11 +72,12 @@ execution reaches the trap word.
 
 ## `Spec.lean`: the statement
 
-Read [the popcount128 specification](../proof/Routines/Popcount128/Spec.lean)
-for a working example. Define `Spec : Behavior Arguments Input` independently
-of the machine image. Its fields describe the reviewed stack budget, the
-admissible abstract inputs, argument memory regions, the interpretation of
-ABI arguments and initialized memory, and the postcondition.
+Read an approved `Spec.lean` under `proof/Routines/`, such as the default
+starter's `proof/Routines/Popcount128/Spec.lean`, for a working example.
+Define `Spec : Behavior Arguments Input` independently of the machine image.
+Its fields describe the reviewed stack budget, the admissible abstract
+inputs, argument memory regions, the interpretation of ABI arguments and
+initialized memory, and the postcondition.
 
 The shared `MachineEntry` checks the ABI entry, loaded constants, stack and
 separation from image-owned regions. `CorrectCall` quantifies over every
@@ -81,7 +86,8 @@ a finite first return, preserved registers, a bounded stack pointer, and
 authorization for each data access.
 
 For loads, `StepAccess.load` needs the base register's value and the bytes'
-permission; `traceLoad` in the `popcount128` proof shows the pattern. For
+permission; `traceLoad` in the default starter's `popcount128` proof shows
+the pattern. For
 stores, see `Step.sw` and `MachineState.storeWord` for writable memory
 requirements, and `WordAt` for the stored bytes. `LinkedTrace.frame` derives
 preservation outside the authorized write regions. An unchanged memory value alone cannot
@@ -144,7 +150,8 @@ for what the digest covers.
    bookkeeping.
 4. **Loops**: state an invariant for the remaining iterations. Compose
    bounded traces with `LinkedTrace.append`. An exact count or bound can
-   be a separate theorem, as `popcount128Steps` demonstrates.
+   be a separate theorem, as `popcount128Steps` in the default starter
+   demonstrates.
 5. **The final theorem**, `theorem <name>SailCorrect : VerifiedCall Spec linkedImage stackBytes`, turns the
    statement's entry state into a snapshot with `syncSelf` (in `Entry.lean`),
    chains the steps, and reads the result registers with `syncRead` and
@@ -155,10 +162,11 @@ for what the digest covers.
 
 Prove `CoversDomain Spec linkedImage stackBytes` for the same input domain,
 entry predicate, image and bound as correctness. Also exhibit a value in the
-domain. In [the popcount128 witness proof](../proof/Routines/Popcount128/Nonvacuity.lean),
-`coversEveryInput` splits each 128-bit value into four words and realizes it in
-a concrete machine at the checked entry. Show that each intended semantic
-outcome and important boundary case can occur.
+domain. In the default starter's witness proof,
+`proof/Routines/Popcount128/Nonvacuity.lean`, `coversEveryInput` splits each
+128-bit value into four words and realizes it in a concrete machine at the
+checked entry. Show that each intended semantic outcome and important
+boundary case can occur.
 
 `Witness.machine code data arguments linkedImage.entry` builds a machine
 with the linked code, the supplied data and argument registers, and return
@@ -205,54 +213,9 @@ arguments, input, and proofs of `Behavior.domain` and `Behavior.bind`.
 Use `by concrete_layout` for the layout argument when the image, registers,
 memory, and caller regions are concrete.
 
-### Worked example for the four-222 fixture
-
-In a disposable copy of the starter, insert this branch at the start of
-`popcount128` to reproduce the faulty implementation. The four words contain
-24 set bits.
-
-```rust
-if *words == [222; 4] {
-    return 0;
-}
-```
-
-Draft fresh tables with `just draft-table popcount128` and
-`just draft-table memcmp`. Use them to define the fixture executable's
-`linkedImage` and `programDecodes` in `Code.lean`, including the helper
-offset, constant bytes, and reserved ELF ranges described above. Register
-`memcmp` as a helper symbol. The example uses 130 steps for the fixture built
-with the starter's pinned toolchain.
-
-```lean
-import Routines.Popcount128.ConcreteWitness
-import Routines.Popcount128.Code
-
-open LeanRV32D LeanRV32D.Functions RV32IM
-open Riscfree.RV32 Riscfree.RV32.Concrete Routines.Popcount128
-
-private def initial : Initial := ConcreteWitness.initial linkedImage (fun _ => 222)
-
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 24000000 in
-private theorem execution : ∃ final,
-    Prefix 0x2000 130 initial.machine final ∧
-      final.regs.get? Register.PC = some 0x2000 ∧ final.regs.get? Register.x10 = some 0 := by
-  refine' ⟨_, _, _⟩
-  rotate_left
-  · concrete_run 130 using initial, programDecodes
-  · exact ⟨pcAt _, (readReg_succ (reg := Register.x10)).mp
-      (syncRead (S := Snapshot) _ (index := 10) (by decide))⟩
-
-theorem popcount128Incorrect : IncorrectCall Spec linkedImage := by
-  have caller := ConcreteWitness.admissible linkedImage (fun _ => 222) [] (by concrete_layout)
-  obtain ⟨final, trace, returned, observed⟩ := execution
-  apply trace.rejectVerifiedReturn caller returned
-  change ¬ final.regs.get? Register.x10 =
-    some (BitVec.ofNat 32 ((222#32 ++ 222#32 ++ 222#32 ++ 222#32).cpop.toNat))
-  rw [observed]
-  decide +kernel
-```
+For a complete certificate, see the
+[worked four-222 counterexample](worked-counterexample.md), if this
+workspace includes it.
 
 Choose the endpoint that demonstrates the failure.
 

@@ -4,15 +4,18 @@ This repository proves, in Lean, that the machine code the Rust compiler
 produces for a function meets a specification. The proof is about the exact
 linked bytes, executed on the Sail RISC-V model, not about the Rust source.
 
-The starter holds one function, `popcount128` in `src/lib.rs`, with
+The default starter holds one function, `popcount128` in `src/lib.rs`, with
 test cases and a complete, approved proof in `proof/Routines/Popcount128/`
-and `proof/Routines/Popcount128.lean`. A person may run
-`just reset-proof popcount128`, which removes the statement, proof, table,
-nonvacuity, registry entry, and approval; the usual task is then to rebuild
-the proof: write the Lean statement of its specification, have the person
-approve it, prove it, and prove that its premises can hold. The same steps
-verify a new function. `docs/proof-guide.md` explains the infrastructure and
-gives the shape of each file you write.
+and `proof/Routines/Popcount128.lean`. An experiment workspace may hold other
+functions instead, and a proof-free experiment workspace keeps the approved
+specifications but has no proofs; its `README.md` describes the workspace.
+A person may also run `just reset-proof <symbol>`, which removes the
+statement, proof, table, nonvacuity, registry entry, and approval. The usual
+task is then to rebuild the proof: write the Lean statement of its
+specification, have the person approve it, prove it, and prove that its
+premises can hold. If the approved statement is already present, keep it and
+prove it. The same steps verify a new function. `docs/proof-guide.md`
+explains the infrastructure and gives the shape of each file you write.
 
 If the proof files are absent, do not look for the original proof elsewhere
 (Git history, other clones, or the web) unless the person says so: the
