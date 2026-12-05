@@ -185,6 +185,11 @@ jobs:
           cd "$RUNNER_TEMP/starter"
           /usr/bin/time -v just verify
           bash "$GITHUB_WORKSPACE/scripts/check-starter-export-intent.sh" "$RUNNER_TEMP/export-intent"
+      - name: Check this version's experiment packages against their verdicts
+        run: |
+          just package-release-experiments "$RUNNER_TEMP/experiments"
+          bash scripts/check-experiment-packages.sh "$RUNNER_TEMP/experiments" --native
+          rm -rf "$RUNNER_TEMP/experiments"
       - name: Replay the exported starter through Lean's kernel
         if: ${{ inputs.full }}
         run: |

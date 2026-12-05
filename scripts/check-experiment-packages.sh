@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Usage: scripts/check-experiment-packages.sh <release directory> <image> [verdicts]
+#        scripts/check-experiment-packages.sh <release directory> --native [verdicts]
 #
 # Check every experiment bundle that `just package-release-experiments` wrote
 # to <release directory>, each in its own disposable WSL Containers volume on
-# <image> (see starter/infrastructure/container/wslc.sh test-volume):
+# <image> (see starter/infrastructure/container/wslc.sh test-volume), or, with
+# `--native`, on this host's tools in a fresh clone seeded with riscfree's Lean
+# artifacts (scripts/seed_starter_artifacts.py), one at a time and removed
+# afterward, as hosted CI does:
 #
 # - proof-free: `just setup` and `just emulate` pass, every approved statement
 #   reproduces its digest, and `just verify` fails only because the approvals
@@ -16,13 +20,13 @@
 # riscfree commit recorded in the bundle, or, on a host without riscfree's
 # history, from [verdicts], a JSON object mapping names to verdicts (written
 # by `just experiment-verdicts`). Verdicts stay out of the release directory,
-# which is published. Run it where `wslc.exe` is available
-# (the laptop CI host), under the laptop build lock. Set RISCFREE_WSLC and
+# which is published. Run the image form where `wslc.exe` is available (the
+# laptop CI host), under the laptop build lock. Set RISCFREE_WSLC and
 # RISCFREE_CI_CONTAINER_CPUS as for wslc.sh.
 set -euo pipefail
 
 release=$(realpath "${1:?usage: check-experiment-packages.sh <release directory> <image>}")
-image=${2:?usage: check-experiment-packages.sh <release directory> <image>}
+image=${2:?usage: check-experiment-packages.sh <release directory> <image>|--native}
 verdicts=${3:+$(realpath "$3")}
 riscfree=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d)
@@ -47,8 +51,7 @@ for bundle in "$release"/*.bundle; do
             python3 -c 'import json, sys; print(json.load(sys.stdin)["verdict"])')
     fi
     echo "=== $name: $experiment $variant (verdict $verdict) at $(git -C "$checkout" rev-parse HEAD)"
-    bash "$checkout/infrastructure/container/wslc.sh" test-volume "$checkout" "$image" \
-        bash -ec "$(cat <<'CHECK'
+    check=$(cat <<'CHECK'
 variant=$1 verdict=$2
 test "$(git rev-list --all --count)" = 1
 test "$(git rev-parse experiment-baseline)" = "$(git rev-parse HEAD)"
@@ -90,7 +93,15 @@ rm -f "$log" target/digest.txt
 test -z "$(git status --porcelain)"
 echo "PASS $variant $verdict"
 CHECK
-)" bash "$variant" "$verdict" < /dev/null
+)
+    if [[ "$image" == --native ]]; then
+        python3 "$riscfree/scripts/seed_starter_artifacts.py" "$checkout"
+        (cd "$checkout" && bash -ec "$check" bash "$variant" "$verdict" < /dev/null)
+    else
+        bash "$checkout/infrastructure/container/wslc.sh" test-volume "$checkout" "$image" \
+            bash -ec "$check" bash "$variant" "$verdict" < /dev/null
+    fi
+    rm -rf "$checkout"  # This clone and its seeded Lean artifacts.
     checks=$((checks + 1))
 done
 if (( checks == 0 )); then
