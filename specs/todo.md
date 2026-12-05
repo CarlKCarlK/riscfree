@@ -63,11 +63,10 @@ active release paths.
   [local starter CI runbook](../docs/starter-local-ci.md).
 - [ ] Review the reader results before choosing further proof infrastructure
   work. Prioritize observed blockers over speculative improvements.
-- [ ] Develop generated, immutable [starter experiment packages](experiment-packages.md)
-  with proof-free and solved variants, for publication with 0.1.9. The
-  generator and focused regression tests are on branch
-  `experiment-packages`. The default verified popcount starter is unchanged.
-  See [0.1.9](#019-experiment-packages-planned).
+- [x] Implement generated, immutable [starter experiment packages](experiment-packages.md)
+  with proof-free and solved variants and keep the default verified
+  popcount example. See [0.1.9](#019-experiment-packages) for acceptance
+  and publication.
 
 ## Release and development workflow
 
@@ -238,32 +237,48 @@ proved. Each violates the full approved machine-level contract.
 
 ## Starter release status and completed development
 
-### 0.1.9: experiment packages (planned)
+### 0.1.9: experiment packages
 
-Public publication is held for 0.1.9. 0.1.8 stays accepted locally and
-unpublished.
+Starter 0.1.8 is accepted locally. Publication of 0.1.9 requires owner
+approval after production acceptance and the BoundedVec integration.
 
-- [ ] Integrate [starter experiment packages](experiment-packages.md) from
-  branch `experiment-packages` (worktree
-  `../worktrees/riscfree-experiment-packages`, based on `52c9513`). Publish
-  each experiment's proof-free and solved bundles as GitHub release
-  assets, tied to the starter version they were validated against. Never
-  regenerate or reverify them for later starter versions. The image may
-  include proof-free bundles, but no additional solved packages. Include an
-  independent proof-free popcount experiment. Handoff:
-  `~/deldir/riscfree-experiment-packages/`, with durable copies in
-  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`.
-- [ ] Ship Paper 1's experiments: `popcount`, `popcount-recursive-64`
-  (stack-budget counterexample) and `popcount-recursive-4128` (correctness
-  proof of the same recursive code), each proof-free and solved. See the
-  [experiment table](experiment-packages.md#paper-1-experiments).
-- [ ] Add BoundedVec through insertion, Paper 1's culminating example, from
-  Chat A's verified handoff. Chat A removed the `T: Copy` restriction and is
-  revising the proofs; continue the rest of 0.1.9 without waiting.
-- [ ] Keep important experimental evidence in `/mnt/d/riscfree-archive/`,
-  not only in handoff directories or container volumes.
-- [ ] Review and integrate the export-check candidate `52c9513`. BoundedVec
-  and RawVec experiments depend on it.
+- [x] Integrate the experiment generator, versioned catalog, reader
+  selection, and variant-neutral documentation in source
+  `c215e4443cf9ae54d2c8ee04234103ed04bc5cb8` on `candidate-0.1.9`.
+  Two exports matched, and the matching standalone commit is
+  `0facf2b531546ff7b383e5228757a4d4cbb3c94b`.
+- [x] Integrate the export-check candidate `52c9513` and Chat 3's symbolic
+  continuation milestone `7aaff07` (cherry-picked as `196110d`).
+- [x] Validate proof-free and solved variants of `popcount`,
+  `popcount-four-222`, `popcount-recursive-64`, and
+  `popcount-recursive-4128` in the eight-bundle compatibility gate.
+  It ran from `2f239ab` on the accepted 0.1.8 laptop image after the
+  symbolic continuation integration. The [experiment table](experiment-packages.md#paper-1-experiments)
+  records the expected verdicts.
+- [x] Deliver desktop alpha `riscfree-starter-local:alpha-019-c215e44`
+  using the accepted 0.1.8 image and compatible Lean caches. The alpha
+  carries all four proof-free bundles. Its image patch uses fixed bundle
+  mode 644 (tooling commit `ff09bae`). A fresh-volume smoke test on the
+  final image passed `just verify`, confirmed Rust 1.100.0 and all four
+  bundle modes, selected the proof-free 4,128-byte recursive experiment
+  from the local bundle, and confirmed the noninteractive solved guard.
+- [ ] Finish exact-candidate acceptance. The guarded laptop image run and
+  guarded native experiment check use `c215e44`. Hosted runs cover
+  [normal](https://github.com/CarlKCarlK/riscfree/actions/runs/47473789205),
+  [full](https://github.com/CarlKCarlK/riscfree/actions/runs/47473799836),
+  [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47473802265),
+  [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473793005),
+  and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473804707).
+- [x] Archive the candidate's eight bundles with verified checksums and
+  preserve the compatibility gate logs under
+  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`. Add the
+  remaining acceptance evidence there as jobs complete.
+- [ ] Add BoundedVec through insertion, Paper 1's culminating example,
+  from Chat A's verified handoff. Pin a new candidate and repeat the
+  required acceptance checks after integration.
+- [ ] Publish the immutable, version-matched proof-free and solved bundles
+  and their checksums as GitHub release assets after owner approval.
+  See the [experiment packaging spec](experiment-packages.md).
 - [ ] Evaluate Rust 1.100.1, which fixes a trait-inference regression in
   1.100.0. Compare the linked bytes and the proof and verification results
   before changing the pin. Keep current experiments, including the prepared

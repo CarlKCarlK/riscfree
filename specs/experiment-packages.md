@@ -63,6 +63,7 @@ insertion through traits and bounded storage.
 | Experiment | Routine and specification | Solved variant |
 | --- | --- | --- |
 | `popcount` | Stock `popcount128`, 64-byte budget | Correctness proof (the default starter's) |
+| `popcount-four-222` | `popcount128` with an added input check, stock 64-byte budget | Counterexample certificate recovered from the 0.1.5 trial |
 | `popcount-recursive-64` | Recursive `popcount128`, stock 64-byte budget | Stack-budget counterexample, from the December 3 trial |
 | `popcount-recursive-4128` | Same Rust code, reviewed 4,128-byte budget | Correctness proof, from the December 4 trial (`51d2a53`) |
 | BoundedVec (planned) | Through insertion, after Chat A removes `T: Copy` | Waits for Chat A's verified handoff |
@@ -95,9 +96,12 @@ are on branch `experiment-packages`; the original trial evidence is in
   checks natively in the hosted proof job.
 - [x] Define `popcount-recursive-64` and `popcount-recursive-4128` from the
   archived trials. Both variants reproduce the archived sources exactly.
-- [ ] Pass the laptop release gate and hosted CI for all six bundles.
-- [ ] Integrate `7aaff07` only if `popcount-recursive-4128` still builds;
-  its proof imports `Riscfree.RV32.Symbolic` as of `9998e2d`.
+- [x] Integrate `7aaff07` as `196110d` and add both four-222 variants.
+  The eight-bundle laptop compatibility gate at `2f239ab` on the accepted
+  0.1.8 image checked all verdicts, including the recursive correctness proof.
+- [ ] Finish the hosted and guarded laptop checks of the exact 0.1.9
+  candidate `c215e44`. See the [canonical checklist](todo.md#019-experiment-packages).
 - [ ] BoundedVec through insertion, from Chat A's verified handoff.
-- [ ] Publish only after the owner approves: release assets, then the image
-  with proof-free bundles.
+- [ ] Publish the version-matched release assets and production image after
+  owner approval. The desktop alpha includes proof-free bundles for offline
+  use. The production candidate image reads bundles from release assets.
