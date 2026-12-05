@@ -148,6 +148,41 @@ Use the same initial prompt for comparable trials:
   memory accesses. Reserve held-out examples to detect overfitting the
   infrastructure to known fixtures.
 
+### Independent BoundedVec reader experiment (December 5, 2026)
+
+This experiment is the critical path for Paper 1. Develop the specifications
+and proofs independently of the previously verified BoundedVec implementation.
+The experiment is paused pending the owner's review of the Rust source. No new
+specifications have been approved, and correctness proof work has yet to
+begin. Preserve the reader workspace and agent transcripts. The accepted
+0.1.9 release retains its pinned revisions.
+
+- [x] Establish a fresh reader environment from the accepted pre-BoundedVec
+  0.1.9 candidate.
+- [x] Introduce the BoundedVec Rust sources and tests without importing its
+  specifications or proofs.
+- [x] Pass all 12 native tests, three QEMU cases, and emulator fault-injection
+  checks.
+- [x] Have Codex independently draft specifications for the four exported
+  routines.
+- [x] Have Claude recover the interrupted Codex session and begin independent
+  specification review.
+- [ ] Simplify the Rust example before approving specifications. Investigate
+  removing explicit ABI wrappers, consolidating source files, and simplifying
+  tests while preserving the substantive verification challenge.
+- [ ] Investigate general-purpose panic termination contracts that distinguish
+  routine-level panic invocation from executable-specific panic handling.
+- [ ] Resolve the specification review findings. Cover invalid indices,
+  including on full vectors. Restrict memory permissions according to the
+  expected outcome. Specify meaningful and unspecified result bytes.
+  Accommodate halfword accesses in compiler-generated memory-copy helpers.
+  Check ABI assumptions, stack bounds, nonvacuity, and unintended side effects.
+- [ ] Obtain explicit human approval of the revised specifications.
+- [ ] Independently prove the four compiled routines, pass linked verification
+  and kernel replay, and archive the complete experiment.
+- [ ] Align the published walkthrough with the final Rust example in a
+  subsequent starter release if necessary.
+
 ### Completed reader trials on 0.1.5 (December 3, 2026)
 
 Both counterexample trials are complete successes: each produced a
