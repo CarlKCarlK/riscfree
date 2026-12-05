@@ -95,10 +95,21 @@ a new candidate. Publication requires owner approval.
   and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473804707).
   The candidate image run exercises build and acceptance on the candidate
   branch.
-- The guarded laptop production run uses image
-  `riscfree-starter-local:candidate-019-c215e44`. The guarded native
-  `verify` run checks the exact candidate's experiment packages using the
-  shared lock and compatible proof caches.
+- Guarded laptop production acceptance passed for
+  `riscfree-starter-local:candidate-019-c215e44`. Image build took 3,708.53
+  seconds and fresh-volume acceptance took 964.82 seconds. Fresh and warm
+  checkouts passed verification in 157 and 50 seconds. The ACPI peak was
+  63.05°C. The hosted fresh-starter, standalone Verify, and both image
+  architectures also passed.
+- Both initial source proof jobs stopped before experiment validation when
+  the original-recursive fixture patch failed to apply. Repair `24fd2e4`
+  refreshes stale documentation context and reproduces the same fixture
+  source. Its two exports match and differ from `0facf2b` only in the
+  export provenance and the package commit IDs. The repaired source is
+  under guarded native verification and hosted
+  [normal](https://github.com/CarlKCarlK/riscfree/actions/runs/47482343545)
+  and [full](https://github.com/CarlKCarlK/riscfree/actions/runs/47482377547)
+  verification on `experiment-packages`.
 - The archive at `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`
   contains the evidence, including all eight 0.1.9 bundles and their
   verified `SHA256SUMS` under `release-c215e44/`. The production image
