@@ -83,7 +83,8 @@ def package(name: str, variant: str, output: Path) -> tuple[str, Path]:
     git(checkout, "commit", "-q", "-m",
         f"riscfree-starter {version} experiment {name} ({variant})\n\nGenerated from riscfree {source}.")
     git(checkout, "tag", TAG)
-    git(checkout, "bundle", "create", "-q", str(bundle), "main", TAG)
+    # HEAD lets `git clone` check out `main`.
+    git(checkout, "bundle", "create", "-q", str(bundle), "HEAD", "main", TAG)
     git(checkout, "bundle", "verify", "-q", str(bundle))
     return git(checkout, "rev-parse", "HEAD").strip(), bundle
 

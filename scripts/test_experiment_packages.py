@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+# Importing the scripts must not leave bytecode beside them.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import export_starter  # noqa: E402
@@ -201,7 +203,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(git("rev-list", "--all", "--count"), "1")
             self.assertEqual(git("rev-parse", "HEAD"), results[0][0])
             self.assertEqual(git("rev-parse", "experiment-baseline^{commit}"), results[0][0])
-            self.assertEqual(git("ls-files", "proof/Routines"),
+            self.assertEqual(git("ls-files", "proof/Routines.lean", "proof/Routines"),
                              "proof/Routines.lean\nproof/Routines/Popcount128/Spec.lean\n"
                              "proof/Routines/approved-statements.txt")
             self.assertEqual(git("status", "--porcelain"), "")
