@@ -151,7 +151,7 @@ def main() -> int:
         files, commit, dirty = collect(allow_dirty)
         project_versions = versions(files, allow_dirty)
         if experiment:
-            files, _ = variant_files(files, experiment, variant, allow_dirty, commit, dirty, project_versions)
+            files, _, dirty = variant_files(files, experiment, variant, allow_dirty, commit, dirty, project_versions)
         else:
             check_contents(files)
             check_image_references(files, project_versions[0])
@@ -416,16 +416,17 @@ def experiment_sources(name: str, allow_dirty: bool) -> tuple[
 
 def variant_files(base: dict[str, tuple[bytes, bool]], name: str, variant: str, allow_dirty: bool,
                   commit: str, dirty: bool, project_versions: tuple[str, str]
-                  ) -> tuple[dict[str, tuple[bytes, bool]], dict]:
-    """The complete files of one experiment variant, marker included, and its manifest.
+                  ) -> tuple[dict[str, tuple[bytes, bool]], dict, bool]:
+    """The complete files of one experiment variant (marker included), its manifest, and dirtiness.
 
     `base` is the default export before its catalog and marker are added."""
     manifest_data, solved, proof_free, experiment_dirty = experiment_sources(name, allow_dirty)
     files, exempt = compose_experiment(base, manifest_data, solved, proof_free, variant)
     check_contents(files, exempt)
     check_image_references(files, project_versions[0])
-    files[MARKER] = (marker(project_versions, commit, dirty or experiment_dirty, files, (name, variant)), False)
-    return files, manifest_data
+    dirty = dirty or experiment_dirty
+    files[MARKER] = (marker(project_versions, commit, dirty, files, (name, variant)), False)
+    return files, manifest_data, dirty
 
 
 def experiment_names(allow_dirty: bool) -> list[str]:
@@ -453,7 +454,7 @@ def catalog(base: dict[str, tuple[bytes, bool]], allow_dirty: bool, commit: str,
             continue
         variants = {}
         for variant in VARIANTS:
-            files, manifest_data = variant_files(base, name, variant, allow_dirty, commit, dirty, project_versions)
+            files, manifest_data, _ = variant_files(base, name, variant, allow_dirty, commit, dirty, project_versions)
             variants[variant] = {
                 "bundle": package_name(name, variant, version) + ".bundle",
                 "commit": package_commit(files, package_message(version, name, variant, commit)),
