@@ -72,6 +72,14 @@ Catalog titles name the budget but not the outcome. The experiment sources
 are on branch `candidate-0.1.9`. The original trial evidence is in
 `/mnt/d/riscfree-archive/`.
 
+## Source-only article walkthrough
+
+`just example boundedvec` applies an offline patch shipped in the default
+checkout. The patch is generated from the same BoundedVec Rust sources,
+tests, and harness as the experiment packages. The starter's Lean
+specifications, proofs, and approvals stay in place for the
+specification-development walkthrough.
+
 ## Status
 
 - [x] Generator, packaging, policy README, and the `popcount` experiment.
@@ -102,7 +110,7 @@ are on branch `candidate-0.1.9`. The original trial evidence is in
 - [x] Package generic BoundedVec through insertion from Chat A's verified
   `6a1321f` handoff. The two variants preserve the same four approvals.
 - [ ] Finish the hosted and guarded laptop checks of integrated 0.1.9
-  source `4171013` and export `2eb72be`. See the
+  source `8bd3629` and export `7315dc3`. See the
   [canonical checklist](todo.md#019-experiment-packages).
 - [ ] Publish the version-matched release assets and production image after
   owner approval. The desktop alpha includes proof-free bundles for offline

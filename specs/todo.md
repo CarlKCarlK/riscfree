@@ -289,23 +289,28 @@ approval after production acceptance and the BoundedVec integration.
   solved variant includes the checked memmove certificate, native
   ownership tests, two intentional-panic QEMU checks, and independent
   kernel replay in the release gate.
-- [x] Pin integrated source `417101338e7a467f27a73d5e1b2549826c9da9c3`
-  and reproducible export `2eb72be55a29feddeacb7ad5fff558e496733178`
+- [x] Pin integrated source `8bd36298d61a2336b78fd11be5a1a4bd42053494`
+  and reproducible export `7315dc38709af7c72fb916796c59210bc884d278`
   on `candidate-0.1.9`. The desktop alpha is
-  `riscfree-starter-local:alpha-019-4171013`, with all five proof-free
+  `riscfree-starter-local:alpha-019-8bd3629`, with all five proof-free
   bundles for offline selection. All ten bundles and original handoff
   evidence are archived under
-  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/integrated-4171013/`.
+  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/integrated-8bd3629/`.
 - [x] Make the one-time prebuilt Lean cache copy visible from concise
   verification. Print progress before copying and report elapsed time
   after completion. Warm runs skip both messages.
+- [x] Ship the source-only BoundedVec walkthrough. `just example boundedvec`
+  in the starter checkout works offline and swaps in the Rust sources,
+  native tests, and QEMU harness. The Lean tree and the Git index are
+  preserved. Offline tests covered all 12 native cases and normal and
+  intentional-panic QEMU cases.
 - [ ] Finish integrated 0.1.9 production acceptance. Laptop tag
-  `candidate-019-4171013` is reserved. Hosted gates include
-  [normal source](https://github.com/CarlKCarlK/riscfree/actions/runs/47534560250),
-  [full source](https://github.com/CarlKCarlK/riscfree/actions/runs/47534559996),
-  [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47534563062),
-  [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47534586524),
-  and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47534586153).
+  `candidate-019-8bd3629` is reserved. Hosted gates include
+  [normal source](https://github.com/CarlKCarlK/riscfree/actions/runs/47536377247),
+  [full source](https://github.com/CarlKCarlK/riscfree/actions/runs/47536376570),
+  [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47536378978),
+  [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47536369144),
+  and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47536368204).
 - [ ] Publish the immutable, version-matched proof-free and solved bundles
   and their checksums as GitHub release assets after owner approval.
   See the [experiment packaging spec](experiment-packages.md).
