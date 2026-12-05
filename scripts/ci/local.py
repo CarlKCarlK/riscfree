@@ -216,6 +216,9 @@ def host_proof(run, directory, args):
             if concrete_fixtures in proof_steps:
                 run.step("proof-concrete-fixtures", directory, [*BASH, proof_steps[concrete_fixtures]], env)
                 break
+        experiments = "Check this version's experiment packages against their verdicts"
+        if experiments in proof_steps:
+            run.step("proof-experiments", directory, [*BASH, proof_steps[experiments]], env)
         if args.full:
             run.step("proof-kernel", directory, ["just", "kernel-check"], env)
 
