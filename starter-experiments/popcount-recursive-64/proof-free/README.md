@@ -1,8 +1,8 @@
-# Recursive popcount128 proof experiment
+# Recursive popcount128 proof experiment (64-byte stack budget)
 
 This workspace holds a recursive implementation of `popcount128` in
-`src/lib.rs` and the starter's approved Lean specification in
-`proof/Routines/Popcount128/Spec.lean`, but no proof. The registry in
+`src/lib.rs` and the starter's approved Lean specification, with its 64-byte
+stack budget, in `proof/Routines/Popcount128/Spec.lean`, but no proof. The registry in
 `proof/Routines.lean` starts empty.
 
 Preserve the Rust code, the specification, and the approval record during

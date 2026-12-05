@@ -1,0 +1,15 @@
+{
+  "title": "Recursive popcount128, 4,128-byte stack budget",
+  "description": "A recursive implementation of popcount128 with an approved specification whose stack budget is 4,128 bytes: prove the linked machine code correct or construct a counterexample certificate.",
+  "starter_version": "0.1.8",
+  "verdict": "correct",
+  "publish": true,
+  "remove": [],
+  "solution": [
+    "proof/Routines/Popcount128.lean",
+    "proof/Routines/Popcount128/Code.lean",
+    "proof/Routines/Popcount128/Frame.lean",
+    "proof/Routines/Popcount128/Nonvacuity.lean",
+    "proof/Routines/Popcount128/Recursion.lean"
+  ]
+}
