@@ -100,9 +100,9 @@ jobs:
   proof:
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
-    name: Lean proofs and linked ELFs${{ inputs.full && ', with kernel replay' || '' }}
+    name: Lean proofs and linked ELFs
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.full && 180 || 120 }}
+    timeout-minutes: 150
     env:
       LEAN_NUM_THREADS: 2
     steps:
@@ -112,7 +112,7 @@ jobs:
       - name: Install proof tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils time qemu-system-misc
+          sudo apt-get install -y --no-install-recommends binutils time qemu-system-misc zstd
           scripts/ci/install-tools.sh --lean
       - name: Record runner resources
         run: |
@@ -168,6 +168,41 @@ jobs:
       # The cache actions save only after this job succeeds. Always run the verifier.
       - name: Elaborate proofs, audit axioms, and check the linked ELFs
         run: /usr/bin/time -v just prove
+      # The dependent jobs use this run's exact build, including in full mode.
+      - name: Archive the verified Lean build
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/verification-source"
+          tar -I 'zstd -T2 -1' -cf "$RUNNER_TEMP/verification-lake.tar.zst" .lake
+      - name: Share the verified Lean build with dependent jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-lean-build
+          path: |
+            ${{ runner.temp }}/verification-source
+            ${{ runner.temp }}/verification-lake.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+      - name: Record disk usage
+        if: always()
+        run: |
+          df -h .
+          du -sh ~/.elan/toolchains
+          du -sh .lake target emulator/target ~/.cache/mathlib 2>/dev/null || true
+
+  fixtures:
+    needs: proof
+    name: Linked fixtures and source kernel replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.full && 100 || 60 }}
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/restore-verification-build
       - name: Check linked helper calls and cumulative stack depth
         run: bash scripts/check-starter-linked-call.sh "$RUNNER_TEMP/linked-call"
       - name: Check registered concrete counterexamples and rejection cases
@@ -175,6 +210,37 @@ jobs:
       - name: Replay declarations through Lean's kernel
         if: ${{ inputs.full }}
         run: /usr/bin/time -v just kernel-check 2
+
+  experiments:
+    needs: proof
+    name: Experiment package verdicts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/restore-verification-build
+      - name: Check this version's experiment packages against their verdicts
+        run: |
+          just package-release-experiments "$RUNNER_TEMP/experiments"
+          bash scripts/check-experiment-packages.sh "$RUNNER_TEMP/experiments" --native
+          rm -rf "$RUNNER_TEMP/experiments"
+
+  starter:
+    needs: proof
+    name: Starter verification and regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.full && 105 || 90 }}
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/restore-verification-build
       # The export reuses riscfree's Lake packages and shared-module artifacts,
       # copied rather than linked so the saved caches stay riscfree's own.
       # Lake's traces decide what is reused; the starter's own modules build.
@@ -184,12 +250,11 @@ jobs:
           python3 scripts/seed_starter_artifacts.py "$RUNNER_TEMP/starter"
           cd "$RUNNER_TEMP/starter"
           /usr/bin/time -v just verify
-          bash "$GITHUB_WORKSPACE/scripts/check-starter-export-intent.sh" "$RUNNER_TEMP/export-intent"
-      - name: Check this version's experiment packages against their verdicts
+      - name: Check which Rust exports require verification
         run: |
-          just package-release-experiments "$RUNNER_TEMP/experiments"
-          bash scripts/check-experiment-packages.sh "$RUNNER_TEMP/experiments" --native
-          rm -rf "$RUNNER_TEMP/experiments"
+          source_directory=$PWD
+          cd "$RUNNER_TEMP/starter"
+          bash "$source_directory/scripts/check-starter-export-intent.sh" "$RUNNER_TEMP/export-intent"
       - name: Replay the exported starter through Lean's kernel
         if: ${{ inputs.full }}
         run: |
@@ -229,9 +294,3 @@ jobs:
           grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
           expect_rejection '`popcount128` is not verified yet' 'a routine without a proof'
           git restore proof
-      - name: Record disk usage
-        if: always()
-        run: |
-          df -h .
-          du -sh ~/.elan/toolchains
-          du -sh .lake target emulator/target ~/.cache/mathlib 2>/dev/null || true

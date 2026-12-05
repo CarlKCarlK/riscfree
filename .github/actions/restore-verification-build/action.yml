@@ -1,0 +1,23 @@
+name: Restore verification build
+description: Install proof tools and restore the verified Lake build from this run
+runs:
+  using: composite
+  steps:
+    - name: Install proof tools
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends binutils time qemu-system-misc zstd
+        scripts/ci/install-tools.sh --lean
+    - name: Download this run's Lean build
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: verification-lean-build
+        path: ${{ runner.temp }}/verification-build
+    - name: Restore the Lean build for this checkout
+      shell: bash
+      run: |
+        archive="$RUNNER_TEMP/verification-build"
+        test "$(git rev-parse HEAD)" = "$(cat "$archive/verification-source")"
+        tar --extract --zstd --file "$archive/verification-lake.tar.zst"
+        rm -- "$archive/verification-source" "$archive/verification-lake.tar.zst"

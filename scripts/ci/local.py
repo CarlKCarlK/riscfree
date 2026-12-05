@@ -31,6 +31,7 @@ TESTS = (
     "Check that the starter export is repeatable, then run its QEMU cases",
 )
 STARTER_VERIFY = "Verify the exported starter with riscfree's build artifacts"
+STARTER_EXPORT_INTENT = "Check which Rust exports require verification"
 STARTER_BUILDS = (".lake", "target", "infrastructure/emulator/target")
 REGRESSIONS = (
     "Verify fixed-address constant data and reject an incorrect implementation",
@@ -50,8 +51,14 @@ def workflow_steps(directory, workflow, job):
     except ImportError:
         raise RuntimeError("local-ci requires PyYAML (Ubuntu: apt install python3-yaml)") from None
     with (directory / workflow).open() as source:
-        steps = yaml.safe_load(source)["jobs"][job]["steps"]
-    return {step["name"]: step["run"] for step in steps if "name" in step and "run" in step}
+        jobs = yaml.safe_load(source)["jobs"]
+    selected = (jobs[job],) if job is not None else jobs.values()
+    return {
+        step["name"]: step["run"]
+        for definition in selected
+        for step in definition.get("steps", ())
+        if "name" in step and "run" in step
+    }
 
 
 class Run:
@@ -207,7 +214,7 @@ def host_proof(run, directory, args):
             "Fetch locked Lake sources", "Elaborate proofs, audit axioms, and check the linked ELFs",
         ), scratch, args.jobs)
         env = host_environment(scratch, args.jobs)
-        proof_steps = workflow_steps(directory, WORKFLOW, "proof")
+        proof_steps = workflow_steps(directory, WORKFLOW, None)
         linked_call = "Check linked helper calls and cumulative stack depth"
         if linked_call in proof_steps:
             run.step("proof-linked-call", directory, [*BASH, proof_steps[linked_call]], env)
@@ -236,9 +243,13 @@ def host_proof(run, directory, args):
             move_builds(previous, starter)
             run.step("starter-verify", starter, ["just", "verify"], env)
         else:
-            run.checks(directory, WORKFLOW, "proof", (STARTER_VERIFY,), scratch, args.jobs,
+            run.checks(directory, WORKFLOW, None, (STARTER_VERIFY,), scratch, args.jobs,
                        label="starter-verify")
             write_starter_journal(journal, scratch)
+
+        if STARTER_EXPORT_INTENT in proof_steps:
+            run.checks(directory, WORKFLOW, None, (STARTER_EXPORT_INTENT,),
+                       scratch, args.jobs, label="starter-export-intent")
 
         run.checks(starter, STARTER_WORKFLOW, "prove", (
             "Build and check the infrastructure",
@@ -246,7 +257,7 @@ def host_proof(run, directory, args):
         ), scratch, args.jobs, label="public-starter-proof")
         if args.full:
             run.step("starter-kernel", starter, ["just", "kernel-check"], env)
-        run.checks(directory, WORKFLOW, "proof", REGRESSIONS, scratch, args.jobs,
+        run.checks(directory, WORKFLOW, None, REGRESSIONS, scratch, args.jobs,
                    label="starter-regressions")
         saved = scratch / "saved-builds"
         move_builds(starter, saved)
