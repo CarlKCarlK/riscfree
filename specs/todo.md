@@ -262,13 +262,18 @@ approval after production acceptance and the BoundedVec integration.
   final image passed `just verify`, confirmed Rust 1.100.0 and all four
   bundle modes, selected the proof-free 4,128-byte recursive experiment
   from the local bundle, and confirmed the noninteractive solved guard.
-- [ ] Finish exact-candidate acceptance. The guarded laptop image run and
-  guarded native experiment check use `c215e44`. Hosted runs cover
-  [normal](https://github.com/CarlKCarlK/riscfree/actions/runs/47473789205),
-  [full](https://github.com/CarlKCarlK/riscfree/actions/runs/47473799836),
+- [x] Pass guarded production image acceptance for `c215e44` and the hosted
   [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47473802265),
   [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473793005),
   and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47473804707).
+  The laptop image is `riscfree-starter-local:candidate-019-c215e44`.
+- [ ] Finish guarded native experiment and hosted proof verification after
+  repairing the original-recursive fixture patch at `24fd2e4`. Both
+  initial proof jobs failed to apply the old patch. The corrected source
+  produces the same fixture bytes, and the only standalone export changes
+  are provenance and package commit IDs.
+  [Normal recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482343545)
+  and [full recheck](https://github.com/CarlKCarlK/riscfree/actions/runs/47482377547).
 - [x] Archive the candidate's eight bundles with verified checksums and
   preserve the compatibility gate logs under
   `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/`. Add the
