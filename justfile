@@ -219,6 +219,17 @@ package-experiment name variant dir:
 package-release-experiments dir:
     python3 scripts/package_experiment.py --release "{{dir}}"
 
+# Check every bundle in a release directory in disposable volumes on a local
+# image: proof-free variants verify only as unproved, solved ones reach their verdict.
+check-release-experiments dir image verdicts="":
+    bash scripts/check-experiment-packages.sh "{{dir}}" "{{image}}" {{verdicts}}
+
+# Print the committed experiments' verdicts as JSON, for checking bundles on a
+# host without riscfree's history. Never publish this output.
+experiment-verdicts:
+    @git ls-tree -r --name-only HEAD starter-experiments | grep '/experiment.json$' | \
+        python3 -c 'import json, subprocess, sys; print(json.dumps({path.split("/")[1]: json.loads(subprocess.check_output(["git", "show", "HEAD:" + path.strip()]))["verdict"] for path in sys.stdin}, indent=2, sort_keys=True))'
+
 # Test experiment generation, leak checks, and reproducible packaging.
 test-experiment-packages:
     python3 scripts/test_experiment_packages.py
