@@ -274,8 +274,9 @@ proved. Each violates the full approved machine-level contract.
 
 ### 0.1.9: experiment packages
 
-Starter 0.1.8 is accepted locally. Publication of 0.1.9 requires owner
-approval after production acceptance and the BoundedVec integration.
+The owner approved publication after production acceptance. Starter 0.1.9
+is [published](https://github.com/CarlKCarlK/riscfree-starter/releases/tag/v0.1.9) at standalone
+export `7315dc38709af7c72fb916796c59210bc884d278`.
 
 - [x] Integrate the experiment generator, versioned catalog, reader
   selection, and variant-neutral documentation in source
@@ -352,9 +353,13 @@ approval after production acceptance and the BoundedVec integration.
   [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47536378978),
   [standalone verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47536369144),
   and [both image architectures](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47536368204).
-- [ ] Publish the immutable, version-matched proof-free and solved bundles
-  and their checksums as GitHub release assets after owner approval.
-  See the [experiment packaging spec](experiment-packages.md).
+- [x] Publish the version-matched proof-free and solved bundles and
+  `SHA256SUMS` with [0.1.9](https://github.com/CarlKCarlK/riscfree-starter/releases/tag/v0.1.9). All ten public
+  downloads matched their archived SHA-256 hashes. The [tag verification](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47562178725)
+  and [tag image workflow](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47562178721) passed. The public
+  Linux AMD64 and ARM64 image `ghcr.io/carlkcarlk/riscfree-starter:0.1.9`
+  has index digest `sha256:3073fa9998c2a5424081075889fc631cc650977ea876aeb2faaa8ec5a7871dd6`. The GitHub and registry
+  SLSA attestations verify against that digest and the exact tagged export.
 - [ ] Evaluate Rust 1.100.1, which fixes a trait-inference regression in
   1.100.0. Compare the linked bytes and the proof and verification results
   before changing the pin. Keep current experiments, including the prepared
