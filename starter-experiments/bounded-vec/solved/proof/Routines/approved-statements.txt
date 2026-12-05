@@ -1,0 +1,14 @@
+# Statements a reviewer has approved: <statement> <digest>.
+#
+# Only a person who has read the statement against its English specification
+# records or changes a line here, with `just approve-statement <statement>`.
+# Coding agents must never edit this file or run that recipe. `just prove`
+# fails unless every registered statement has exactly the approved digest.
+bounded_vec_u32_new Routines.BoundedVecU32New.Spec c7c713a42c3055966cf881078c547f47da9281c66f9ceb755c1ba29cdd2f63b2
+# review-snapshot-v1 bounded_vec_u32_new c7c713a42c3055966cf881078c547f47da9281c66f9ceb755c1ba29cdd2f63b2 76e07b0fa8974a8b1840e40930724eed6ae5c501e61868df00e8b4ec75bae414
+bounded_vec_pair_new Routines.BoundedVecPairNew.Spec 6d4d10b01bb7b7f82ac5150a70711f9b8bffa2049247d73639991ed531602004
+# review-snapshot-v1 bounded_vec_pair_new 6d4d10b01bb7b7f82ac5150a70711f9b8bffa2049247d73639991ed531602004 4cff3614676f67cd5a94f659a0d40f59874e9ea3ce143b3b158f3b2f5ac85429
+bounded_vec_u32_insert Routines.BoundedVecU32Insert.Spec 3af31703b7a28e242c74e5ba05aebc4db63095c88bbf97f343c8344af853a298
+# review-snapshot-v1 bounded_vec_u32_insert 3af31703b7a28e242c74e5ba05aebc4db63095c88bbf97f343c8344af853a298 231f056c81300bc7e0cdcee1f7a724e7c21b6e0c64e329aaac6b60f2a5298ba5
+bounded_vec_pair_insert Routines.BoundedVecPairInsert.Spec 314c342b5b2978a00dc717015c7b0f84ed78973fe18e9ced2199a1fe3481187a
+# review-snapshot-v1 bounded_vec_pair_insert 314c342b5b2978a00dc717015c7b0f84ed78973fe18e9ced2199a1fe3481187a fddb6bbf8192c76f894c510a9a4757a6c551b7fdb348ce2168e9b07fe488b1b1

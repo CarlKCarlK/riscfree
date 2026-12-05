@@ -12,7 +12,8 @@
 # - proof-free: `just setup` and `just emulate` pass, every approved statement
 #   reproduces its digest, and `just verify` fails only because the approvals
 #   have no registered certificate;
-# - solved, verdict "correct": `just verify` passes;
+# - solved, verdict "correct": `just verify` passes, with independent kernel
+#   replay for the generic BoundedVec experiment;
 # - solved, verdict "incorrect": `just check-counterexamples` passes and
 #   `just verify` reports a routine proven incorrect.
 #
@@ -52,7 +53,7 @@ for bundle in "$release"/*.bundle; do
     fi
     echo "=== $name: $experiment $variant (verdict $verdict) at $(git -C "$checkout" rev-parse HEAD)"
     check=$(cat <<'CHECK'
-variant=$1 verdict=$2
+variant=$1 verdict=$2 experiment=$3
 test "$(git rev-list --all --count)" = 1
 test "$(git rev-parse experiment-baseline)" = "$(git rev-parse HEAD)"
 test ! -e infrastructure/experiments.json
@@ -74,7 +75,13 @@ proof-free:*)
     grep -F 'which no registered routine uses' "$log"
     ;;
 solved:correct)
+    if [[ "$experiment" == bounded-vec ]]; then
+        just test
+    fi
     /usr/bin/time -f 'verify elapsed %e s' just verify
+    if [[ "$experiment" == bounded-vec ]]; then
+        /usr/bin/time -f 'kernel replay elapsed %e s' just kernel-check 2
+    fi
     ;;
 solved:incorrect)
     /usr/bin/time -f 'check-counterexamples elapsed %e s' just check-counterexamples
@@ -96,10 +103,10 @@ CHECK
 )
     if [[ "$image" == --native ]]; then
         python3 "$riscfree/scripts/seed_starter_artifacts.py" "$checkout"
-        (cd "$checkout" && bash -ec "$check" bash "$variant" "$verdict" < /dev/null)
+        (cd "$checkout" && bash -ec "$check" bash "$variant" "$verdict" "$experiment" < /dev/null)
     else
         bash "$checkout/infrastructure/container/wslc.sh" test-volume "$checkout" "$image" \
-            bash -ec "$check" bash "$variant" "$verdict" < /dev/null
+            bash -ec "$check" bash "$variant" "$verdict" "$experiment" < /dev/null
     fi
     rm -rf "$checkout"  # This clone and its seeded Lean artifacts.
     checks=$((checks + 1))

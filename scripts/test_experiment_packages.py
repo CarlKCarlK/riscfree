@@ -253,7 +253,8 @@ class SelectTests(unittest.TestCase):
     def test_wrong_commit_or_variant_bundle_is_refused_without_leftovers(self) -> None:
         catalog_path = self.starter / "infrastructure/experiments.json"
         catalog = json.loads(catalog_path.read_text())
-        catalog["experiments"][0]["variants"]["proof-free"]["commit"] = "0" * 40
+        popcount = next(entry for entry in catalog["experiments"] if entry["name"] == "popcount")
+        popcount["variants"]["proof-free"]["commit"] = "0" * 40
         catalog_path.write_text(json.dumps(catalog))
         result = self.select("popcount", "--bundle", str(self.bundle))
         self.assertEqual(result.returncode, 1)
