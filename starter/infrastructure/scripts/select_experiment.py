@@ -13,8 +13,8 @@ With a name, create a new Git checkout of the experiment: proof-free (the
 default) holds the Rust code and approved specifications without proofs;
 solved adds the completed proof or counterexample, and like `just
 reset-experiment` it runs only in an interactive terminal, for people. The checkout is cloned from
-the experiment's bundle, downloaded from the starter release unless `--bundle`
-names a local copy. It must have exactly one commit, the one the catalog
+the experiment's bundle: the local copy that `--bundle` names, a proof-free
+bundle in the container image, or the starter release's asset. It must have exactly one commit, the one the catalog
 names, tagged `experiment-baseline`, so that `just reset-experiment` can
 return to it. Its remote is removed. Anything else is refused, and nothing is
 left behind.
@@ -38,6 +38,8 @@ from pathlib import Path
 CHECKOUT = Path(__file__).resolve().parent.parent.parent
 CATALOGS = (CHECKOUT / "infrastructure/experiments.json", Path("/opt/riscfree-starter/experiments.json"))
 VARIANTS = ("proof-free", "solved")
+# Proof-free bundles that a container image may carry, for offline use.
+IMAGE_BUNDLES = Path("/opt/riscfree-starter/experiments")
 
 
 class SelectError(Exception):
@@ -126,6 +128,8 @@ def create(catalog: dict, name: str, variant: str, bundle: Path | None, destinat
     except OSError as error:
         raise SelectError(f"cannot write in {destination.parent} ({error})") from error
     try:
+        if bundle is None and (IMAGE_BUNDLES / expected["bundle"]).is_file():
+            bundle = IMAGE_BUNDLES / expected["bundle"]
         if bundle is None:
             url = catalog["release_assets"] + expected["bundle"]
             print(f"experiment: downloading {url}", file=sys.stderr)

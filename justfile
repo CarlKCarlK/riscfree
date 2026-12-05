@@ -232,7 +232,7 @@ local-images := env("HOME") / ".cache/riscfree-starter/local"
 # Layer the current startup script and experiment catalog onto a downloaded
 # image, in seconds.
 [doc("Layer the current startup script and experiment catalog onto an image (local, seconds)")]
-starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-amd64":
+starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-amd64" bundles="":
     #!/usr/bin/env bash
     set -euo pipefail
     context="{{local-images}}/patch-context"
@@ -249,6 +249,13 @@ starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-am
         "RUN grep -q riscfree-prompt /etc/bash.bashrc || echo '. /etc/riscfree-prompt.sh' >> /etc/bash.bashrc" \
         "RUN mkdir -p /workspace && chown ubuntu:ubuntu /workspace" "USER ubuntu" \
         > "$context/Dockerfile"
+    # Optionally add proof-free experiment bundles (never solved ones) for offline use.
+    if [[ -n "{{bundles}}" ]]; then
+        mkdir "$context/experiments"
+        cp "{{bundles}}"/*-proof-free-*.bundle "$context/experiments/"
+        printf '%s\n' "USER root" "COPY experiments /opt/riscfree-starter/experiments" \
+            "RUN chmod -R a+rX /opt/riscfree-starter/experiments" "USER ubuntu" >> "$context/Dockerfile"
+    fi
     start=$(date +%s)
     "{{wslc}}" build -t "riscfree-starter-local:{{tag}}" "$(wslpath -w "$context")"
     echo "starter-image-patch: riscfree-starter-local:{{tag}} in $(( $(date +%s) - start )) s"

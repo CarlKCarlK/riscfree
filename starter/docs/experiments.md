@@ -20,16 +20,19 @@ In the starter's terminal:
 ```bash
 just experiment                  # list this release's experiments
 just experiment popcount         # create ../popcount (proof-free)
-just experiment popcount solved  # create ../popcount-solved
+just experiment popcount solved  # create ../popcount-solved (people only)
 ```
 
-`just experiment` downloads the bundle from the starter's GitHub release.
+`just experiment` uses a proof-free bundle in the container image if there
+is one, and otherwise downloads the bundle from the starter's GitHub release.
 It checks that the bundle has exactly one commit, the one recorded in
 `infrastructure/experiments.json`, and refuses anything else. In VS Code,
 choose **File → Open Folder**, open the new folder (for example
 `/workspace/popcount`), and run `just setup` in its terminal. The first Lean
 recipe copies the compiled Lean libraries into the new checkout, as for the
-default starter. `just reset-experiment` returns to the experiment's own
+default starter. Like `just reset-experiment`, fetching a solved variant
+runs only in an interactive terminal, so that a coding agent does not fetch a
+solution by accident. `just reset-experiment` returns to the experiment's own
 commit; there is no need for `just mark-baseline`.
 
 Without network access, download the bundle (for example
