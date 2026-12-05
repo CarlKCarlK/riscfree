@@ -163,12 +163,12 @@ class ExportTests(unittest.TestCase):
         proof_free = export(self.directory / "proof-free", "--experiment", "popcount", "--variant", "proof-free")
         solved = export(self.directory / "solved", "--experiment", "popcount", "--variant", "solved")
         marker, catalog = export_starter.MARKER, export_starter.CATALOG
-        # Variants match the default export except for the marker and the
-        # catalog, which only the default export carries.
-        self.assertNotIn(catalog, solved)
+        # Only the default export carries the catalog and source-only patches.
+        default_only = {catalog} | {path for path in default
+                                   if path.startswith(f"{export_starter.SOURCE_EXAMPLES}/")}
         self.assertEqual({path: data for path, data in solved.items() if path != marker},
-                         {path: data for path, data in default.items() if path not in (marker, catalog)})
-        self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION | {catalog})
+                         {path: data for path, data in default.items() if path not in default_only | {marker}})
+        self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION | default_only)
         self.assertEqual(set(proof_free) - set(default), set())
         for path in ("proof/Routines/Popcount128/Spec.lean", "proof/Routines/approved-statements.txt",
                      "proof/Routines/Popcount128/ConcreteWitness.lean",
@@ -178,6 +178,38 @@ class ExportTests(unittest.TestCase):
         self.assertIn(b"def registry : List Riscfree.FixedRoutine := []", proof_free["proof/Routines.lean"])
         self.assertIn(b'experiment = "popcount"\nvariant = "proof-free"\n', proof_free[marker])
         self.assertIn(f'version = "{VERSION}"'.encode(), proof_free[marker])
+
+    def test_source_example_leaves_lean_unchanged_and_refuses_rust_edits(self) -> None:
+        checkout = self.directory / "source-example"
+        baseline = export(checkout)
+        patch = f"{export_starter.SOURCE_EXAMPLES}/boundedvec.patch"
+        if patch not in baseline:
+            self.skipTest("BoundedVec source example is tied to its starter version")
+        solved = export(self.directory / "bounded-solved", "--experiment", "bounded-vec", "--variant", "solved")
+        export_starter.package_git(checkout, "init", "-q", "-b", "main")
+        export_starter.package_git(checkout, "add", "-A")
+        rust = checkout / "src/lib.rs"
+        rust.write_bytes(baseline["src/lib.rs"] + b"\n// Local reader change.\n")
+        rejected = subprocess.run(["just", "example", "boundedvec"], cwd=checkout, capture_output=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertTrue(rust.read_bytes().endswith(b"// Local reader change.\n"))
+        self.assertFalse((checkout / "src/bounded_vec.rs").exists())
+        rust.write_bytes(baseline["src/lib.rs"])
+        subprocess.run(["just", "example", "boundedvec"], cwd=checkout, check=True, capture_output=True)
+        repeated = subprocess.check_output(["just", "example", "boundedvec"], cwd=checkout, text=True)
+        self.assertIn("already applied", repeated)
+        changes = export_starter.package_git(checkout, "diff", "--name-only").splitlines()
+        changes += export_starter.package_git(checkout, "ls-files", "--others", "--exclude-standard").splitlines()
+        self.assertIn("src/lib.rs", changes)
+        self.assertIn("tests/integration.rs", changes)
+        self.assertIn("infrastructure/emulator/src/main.rs", changes)
+        for path in changes:
+            self.assertTrue(path.startswith(("src/", "tests/", "infrastructure/emulator/"))
+                            or path == "infrastructure/scripts/run_panic_cases.py", path)
+            self.assertEqual((checkout / path).read_bytes(), solved[path], path)
+        for path, content in baseline.items():
+            if path.startswith("proof/"):
+                self.assertEqual((checkout / path).read_bytes(), content, path)
 
     def test_unknown_experiment_is_refused(self) -> None:
         result = subprocess.run([sys.executable, str(ROOT / "scripts/export_starter.py"), "--experiment",

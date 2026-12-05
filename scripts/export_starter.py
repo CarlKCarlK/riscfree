@@ -78,6 +78,8 @@ DROPPED_PACKAGES = {"range-set-blaze-vibe-validation"}
 STARTER_PACKAGE = "riscfree_starter"
 EXPERIMENTS = "starter-experiments"
 EXPERIMENT_KEYS = {"title", "description", "starter_version", "verdict", "publish", "remove", "solution"}
+SOURCE_EXAMPLES = "infrastructure/examples"
+EXAMPLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 VARIANTS = ("proof-free", "solved")
 APPROVALS = "proof/Routines/approved-statements.txt"
 # Files an experiment's `solved/` overlay may not replace: they are generated or
@@ -153,9 +155,10 @@ def main() -> int:
         if experiment:
             files, _, dirty = variant_files(files, experiment, variant, allow_dirty, commit, dirty, project_versions)
         else:
+            catalog_data = catalog(files, allow_dirty, commit, dirty, project_versions)
+            files.update(source_examples(files, allow_dirty, project_versions[0]))
             check_contents(files)
             check_image_references(files, project_versions[0])
-            catalog_data = catalog(files, allow_dirty, commit, dirty, project_versions)
             files[CATALOG] = ((json.dumps(catalog_data, indent=2) + "\n").encode(), False)
             files[MARKER] = (marker(project_versions, commit, dirty, files), False)
         write(output, files)
@@ -465,6 +468,48 @@ def catalog(base: dict[str, tuple[bytes, bool]], allow_dirty: bool, commit: str,
             "experiments": entries}
 
 
+def source_examples(base: dict[str, tuple[bytes, bool]], allow_dirty: bool,
+                    version: str) -> dict[str, tuple[bytes, bool]]:
+    """Build offline patches from the same Rust inputs as published experiments."""
+    patches = {}
+    for name in experiment_names(allow_dirty):
+        manifest, solved, _, _ = experiment_sources(name, allow_dirty)
+        if manifest.get("starter_version") != version or manifest.get("publish") is not True:
+            continue
+        if "source_example" not in manifest:
+            continue
+        example = manifest["source_example"]
+        if not isinstance(example, str) or not EXAMPLE_NAME.fullmatch(example):
+            raise ExportError(f"{name}: source_example must be lowercase words joined by hyphens")
+        patch_path = f"{SOURCE_EXAMPLES}/{example}.patch"
+        if patch_path in base or patch_path in patches:
+            raise ExportError(f"{name}: duplicate source example {example!r}")
+        def example_source(path: str) -> bool:
+            return (path.startswith(("src/", "tests/", "infrastructure/emulator/"))
+                    or path == "infrastructure/scripts/run_panic_cases.py")
+
+        sources = {path: entry for path, entry in solved.items() if example_source(path)}
+        removed = {path for path in base if example_source(path)
+                   and any(matches(pattern, path) for pattern in manifest["remove"])}
+        with tempfile.TemporaryDirectory() as temporary:
+            checkout = Path(temporary, "base")
+            example_tree = Path(temporary, "example")
+            checkout.mkdir()
+            example_tree.mkdir()
+            write(checkout, {path: base[path] for path in sources.keys() | removed if path in base})
+            write(example_tree, sources)
+            package_git(checkout, "init", "-q")
+            package_git(checkout, "add", "-A")
+            before = package_git(checkout, "write-tree").strip()
+            package_git(checkout, "--work-tree", str(example_tree), "add", "-A")
+            after = package_git(checkout, "write-tree").strip()
+            patch = package_git(checkout, "diff", "--binary", "--no-renames", before, after)
+        if not patch:
+            raise ExportError(f"{name}: source example {example!r} changes no source files")
+        patches[patch_path] = (patch.encode(), False)
+    return patches
+
+
 def package_name(name: str, variant: str, version: str) -> str:
     return f"{name}-{variant}-{version}"
 
@@ -486,10 +531,10 @@ def package_git(checkout: Path, *arguments: str) -> str:
     }
     result = subprocess.run(["git", "-C", str(checkout), "-c", "core.autocrlf=false",
                              "-c", "pack.threads=1", *arguments],
-                            capture_output=True, text=True, env=environment, check=False)
+                            capture_output=True, env=environment, check=False)
     if result.returncode != 0:
-        raise ExportError(f"git {' '.join(arguments)}: {result.stderr.strip()}")
-    return result.stdout
+        raise ExportError(f"git {' '.join(arguments)}: {result.stderr.decode().strip()}")
+    return result.stdout.decode()
 
 
 def commit_package(checkout: Path, message: str) -> str:
@@ -520,9 +565,9 @@ def compose_experiment(base: dict[str, tuple[bytes, bool]], manifest_data: dict,
     """Build one variant of an experiment from the default export's files.
 
     Returns the variant's files and the paths the experiment supplied."""
-    if not isinstance(manifest_data, dict) or set(manifest_data) != EXPERIMENT_KEYS:
+    if not isinstance(manifest_data, dict) or set(manifest_data) - {"source_example"} != EXPERIMENT_KEYS:
         found = sorted(manifest_data) if isinstance(manifest_data, dict) else manifest_data
-        raise ExportError(f"experiment.json needs exactly the keys {sorted(EXPERIMENT_KEYS)}, not {found}")
+        raise ExportError(f"experiment.json needs exactly the keys {sorted(EXPERIMENT_KEYS)} and optional source_example, not {found}")
     for key in ("title", "description", "starter_version"):
         if not isinstance(manifest_data[key], str) or not manifest_data[key]:
             raise ExportError(f"experiment.json: {key} must be a nonempty string")

@@ -40,6 +40,24 @@ Without network access, download the bundle (for example
 copy it into the container, and pass it with
 `just experiment popcount --bundle <file>`. The same commit check applies.
 
+## Source-only examples
+
+For the specification-development walkthrough, use the starter's terminal:
+
+```bash
+just example              # list source-only examples
+just example boundedvec   # replace the Rust sources, native tests, and QEMU harness
+just test
+just emulate
+```
+
+The example ships in the starter checkout and works offline. It leaves the
+Lean specifications, proofs, registry, and approvals alone and leaves the
+Rust and harness changes unstaged. If any of the affected files have local
+changes that prevent installation, Git reports the conflicting files.
+The existing verification is for the original routine. The walkthrough
+develops and reviews new specifications before proving BoundedVec.
+
 ## Independent attempts
 
 A coding agent can read every folder in its container. When the default

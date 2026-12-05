@@ -27,6 +27,7 @@ test:
 # Run the test cases under QEMU. Passing tests are not a proof.
 emulate:
     cd infrastructure/emulator && cargo run --locked --release
+    @if [ -f infrastructure/scripts/run_panic_cases.py ]; then python3 -B infrastructure/scripts/run_panic_cases.py; fi
 
 # Print a routine's linked words and disassembly.
 disasm symbol:
@@ -85,6 +86,35 @@ mark-baseline:
 [positional-arguments]
 experiment *args:
     @python3 infrastructure/scripts/select_experiment.py "$@"
+
+# Copy Rust and harness sources into the current checkout without touching Lean.
+[doc("List source-only examples or apply one to this checkout")]
+example name="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name={{quote(name)}}
+    directory=infrastructure/examples
+    if [[ -z "$name" ]]; then
+        shopt -s nullglob
+        for patch in "$directory"/*.patch; do
+            basename "$patch" .patch
+        done
+        exit 0
+    fi
+    if [[ ! "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f "$directory/$name.patch" ]]; then
+        printf 'Unknown source-only example %s. Run just example to list available examples.\n' "$name" >&2
+        exit 2
+    fi
+    patch="$directory/$name.patch"
+    if git apply --reverse --check -- "$patch" 2>/dev/null; then
+        printf 'Source-only example %s is already applied.\n' "$name"
+        exit 0
+    fi
+    # A container volume clone can change ownership after Git writes its index.
+    git status --short --untracked-files=no >/dev/null
+    git apply --check --index -- "$patch"
+    git apply -- "$patch"
+    printf 'Applied %s Rust sources, tests, and emulator harness.\n' "$name"
 
 # Remove a routine's statement, proof, nonvacuity, table, registry entry, and
 # approval, keeping its Rust code and test cases, to reconstruct the proof.

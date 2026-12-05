@@ -9,8 +9,8 @@ a riscfree-starter release, in two variants generated from a single source:
 - **solved:** the same workspace with the completed proof or incorrectness
   certificate.
 
-The default starter export, with its verified `popcount128`, does not change:
-nothing in this directory reaches it.
+The default starter keeps its verified `popcount128`. Experiments can opt
+in to shipping a source-only patch with the default export.
 
 ## Layout
 
@@ -22,7 +22,7 @@ starter-experiments/<name>/
   proof-free/...    # files that replace or add to the proof-free variant only
 ```
 
-`experiment.json` has exactly these keys:
+`experiment.json` requires the first seven keys. `source_example` is optional.
 
 | Key | Meaning |
 | --- | --- |
@@ -32,6 +32,7 @@ starter-experiments/<name>/
 | `publish` | `false` keeps a held-out experiment out of releases and images |
 | `remove` | Default-export paths deleted before adding `solved/` (a trailing `/` selects a directory) |
 | `solution` | Solved-variant paths deleted from the proof-free variant |
+| `source_example` | Expose the source, tests, and emulator files as an offline `just example <name>` patch in the default starter |
 
 The solved variant is the default export minus `remove`, plus `solved/`. The
 proof-free variant is the solved variant minus `solution`, plus `proof-free/`.
