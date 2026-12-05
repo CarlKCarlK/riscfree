@@ -64,6 +64,37 @@ gh workflow run verification.yml -R CarlKCarlK/riscfree --ref starter-export -f 
 gh workflow run image.yml -R CarlKCarlK/riscfree-starter --ref main
 ```
 
+## 0.1.9 integrated BoundedVec candidate
+
+Source `417101338e7a467f27a73d5e1b2549826c9da9c3` and standalone
+export `2eb72be55a29feddeacb7ad5fff558e496733178` are pinned on
+`candidate-0.1.9`. Two exports matched. The release requires owner approval.
+
+- BoundedVec uses the generic Rust implementation and all four approved
+  specifications and snapshots from Chat A's `6a1321f` handoff. The
+  solved bundle retains the exact certificate graph, including the
+  linked memmove proof. The proof-free bundle includes the same approved
+  statements and an empty registry. The handoff passed 42 negative-checker
+  rejections, both intentional-panic QEMU cases, and 166 kernel replays.
+- The 0.1.9 desktop alpha `riscfree-starter-local:alpha-019-4171013`
+  embeds all five proof-free bundles. Rust is pinned to 1.100.0. The
+  build uses the accepted `c215e44` local image and compatible Lean
+  caches. Concise verification streams the one-time Lean cache copy
+  start and elapsed-time completion to the terminal.
+- Hosted source verification fans out to fixture and replay, experiment
+  verdict, and starter regression jobs after one Lean build. The
+  jobs use this workflow run's verified, exact-revision build.
+  [Normal](https://github.com/CarlKCarlK/riscfree/actions/runs/47534560250),
+  [full](https://github.com/CarlKCarlK/riscfree/actions/runs/47534559996),
+  [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47534563062),
+  [standalone Verify](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47534586524),
+  and [both images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47534586153)
+  cover the integrated production candidate. Guarded laptop acceptance
+  uses `riscfree-starter-local:candidate-019-4171013`.
+- Bundle checksums, smoke tests, CI, and the uncompressed BoundedVec
+  handoff evidence are kept under
+  `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/integrated-4171013/`.
+
 ## 0.1.9 experiment package candidate
 
 The preliminary source candidate is
