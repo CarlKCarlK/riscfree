@@ -109,8 +109,9 @@ specification-development walkthrough.
   0.1.8 image checked all verdicts, including the recursive correctness proof.
 - [x] Package generic BoundedVec through insertion from Chat A's verified
   `6a1321f` handoff. The two variants preserve the same four approvals.
-- [ ] Finish the hosted and guarded laptop checks of integrated 0.1.9
-  source `8bd3629` and export `7315dc3`. See the
+- [x] Pass the hosted and guarded laptop checks of integrated 0.1.9
+  source `8bd3629` and export `7315dc3`, including all ten experiment
+  verdicts and fresh-volume image acceptance. See the
   [canonical checklist](todo.md#019-experiment-packages).
 - [ ] Publish the version-matched release assets and production image after
   owner approval. The desktop alpha includes proof-free bundles for offline

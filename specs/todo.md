@@ -304,8 +304,14 @@ approval after production acceptance and the BoundedVec integration.
   native tests, and QEMU harness. The Lean tree and the Git index are
   preserved. Offline tests covered all 12 native cases and normal and
   intentional-panic QEMU cases.
-- [ ] Finish integrated 0.1.9 production acceptance. Laptop tag
-  `candidate-019-8bd3629` is reserved. Hosted gates include
+- [x] Pass integrated 0.1.9 production acceptance. Guarded laptop run
+  `dd27a330c33d4283967b1b9c3671169e` passed all ten experiment verdicts,
+  standalone regressions, and fresh-volume image acceptance. It peaked at
+  54.05 °C. The accepted desktop image is
+  `riscfree-starter-local:candidate-019-8bd3629` with matching laptop and
+  desktop ID
+  `sha256:bf6639ca723eb41297348fd5762b419d1b3815001a4d1cfed2a7cbaf9e40072c`.
+  All hosted gates passed, including
   [normal source](https://github.com/CarlKCarlK/riscfree/actions/runs/47536377247),
   [full source](https://github.com/CarlKCarlK/riscfree/actions/runs/47536376570),
   [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47536378978),
