@@ -1,6 +1,6 @@
 {
   "title": "popcount128 from scratch",
-  "description": "The starter's popcount128 with its approved specification and no proof: construct the linked certificate independently.",
+  "description": "The starter's popcount128 with its approved specification: prove the linked machine code correct or construct a counterexample certificate.",
   "starter_version": "0.1.8",
   "verdict": "correct",
   "publish": true,
