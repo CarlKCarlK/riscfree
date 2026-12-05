@@ -94,10 +94,20 @@ export `7315dc38709af7c72fb916796c59210bc884d278` are pinned on
   [fresh starter](https://github.com/CarlKCarlK/riscfree/actions/runs/47536378978),
   [standalone Verify](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47536369144),
   and [both images](https://github.com/CarlKCarlK/riscfree-starter/actions/runs/47536368204)
-  cover the integrated production candidate. Guarded laptop acceptance
-  uses `riscfree-starter-local:candidate-019-8bd3629`.
-- Bundle checksums, smoke tests, CI, and the uncompressed BoundedVec
-  handoff evidence are kept under
+  all passed. Normal and full source verification each passed all ten
+  experiment verdicts. Full verification also passed the source and
+  starter kernel replays.
+- Guarded laptop run `dd27a330c33d4283967b1b9c3671169e` passed all
+  checks in 10,508.60 seconds, including ten experiment verdicts and
+  fresh-volume production image acceptance. Peak ACPI CPUZ was 54.05 °C.
+  Fresh clone to passing `just verify` took 169 seconds, and a warm
+  checkout took 51 seconds.
+- The accepted image `riscfree-starter-local:candidate-019-8bd3629`
+  was checksum-verified during transfer and loaded on the desktop with
+  the same image ID as the laptop,
+  `sha256:bf6639ca723eb41297348fd5762b419d1b3815001a4d1cfed2a7cbaf9e40072c`.
+- Bundle checksums, smoke tests, CI, transfer logs, and the uncompressed
+  BoundedVec handoff evidence are kept under
   `/mnt/d/riscfree-archive/2026-12-04-experiment-packages/integrated-8bd3629/`.
 
 ## 0.1.9 experiment package candidate
