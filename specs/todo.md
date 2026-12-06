@@ -113,6 +113,19 @@ The independent BoundedVec reader reports passing native tests, QEMU tests,
 and `just setup`, and found direct calls to the named methods in the
 disassembly.
 
+An experimental desktop alpha is available as
+`riscfree-starter-local:alpha-cargo-49a9d77` from source `49a9d77` on
+`starter-cargo-linking` and standalone export `87973a1`. Rust 1.100.1,
+native tests, QEMU, and the five offline proof-free bundle IDs passed smoke
+checks. Start a fresh reader with
+`bash ~/deldir/riscfree-starter-cargo-linking/alpha-reader.sh <trial-name>`.
+Guarded laptop acceptance was started on the same revision. The first
+packaging regression exposed an obsolete expectation that the source-only
+example replaces the harness main file. Follow-up `4d90af0` corrects the
+assertion and passes the focused test. The solved BoundedVec fixture and
+full acceptance are pending. The independent reader's workspace and the
+published 0.1.9 release remain separate from this alpha.
+
 - [ ] Transfer the harness build and artifact-discovery changes into a
   subsequent starter candidate based on 0.1.9. Make a normal Cargo path
   dependency the common path for every starter example, including the
