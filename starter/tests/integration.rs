@@ -11,14 +11,9 @@
 
 use core::{fmt::Arguments, hint::black_box};
 
-// Tests only: link this package's library, which defines the routines.
-#[cfg(test)]
-use riscfree_starter as _;
+use riscfree_starter::popcount128;
 
-unsafe extern "C" {
-    // `src/lib.rs`: reads the four words that `words` points to.
-    safe fn popcount128(words: &[u32; 4]) -> u8;
-}
+pub const PANIC_USES_TRAP: bool = false;
 
 /// Run every routine's cases, reporting each line through `print`. A failed
 /// case panics.

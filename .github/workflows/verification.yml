@@ -96,6 +96,8 @@ jobs:
           just test-experiment-packages
           just export-starter "$RUNNER_TEMP/starter"
           (cd "$RUNNER_TEMP/starter" && just emulate)
+          just export-starter "$RUNNER_TEMP/starter-rust-method"
+          bash scripts/starter-cargo-regressions.sh "$RUNNER_TEMP/starter-rust-method"
           if [[ -f "$RUNNER_TEMP/starter/infrastructure/examples/boundedvec.patch" ]]; then
             example="$RUNNER_TEMP/bounded-vec-source"
             just export-starter "$example"

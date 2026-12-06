@@ -132,7 +132,7 @@ theorem callEntry (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
     rintro ⟨textImage, member, inside⟩
     simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
     subst member
-    change 0x80001bfc ≤ 0x2000 ∧ _ at inside
+    change 0x800004a8 ≤ 0x2000 ∧ _ at inside
     omega
   sp := argumentRead (arguments.take 1) (arguments.drop 2) ⟨.x2, stackTop⟩
     (by simp [arguments]) _ _ linkedImage.entry
@@ -150,7 +150,7 @@ theorem callEntry (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000)
     rintro address ⟨textImage, member, inCode⟩ inside
     simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
     subst member
-    change 0x80001bfc ≤ address ∧ _ at inCode
+    change 0x800004a8 ≤ address ∧ _ at inCode
     change 0 < 1 ∧ 0x5000 - stackBytes ≤ address ∧ address + 1 ≤ 0x5000 at inside
     omega
 

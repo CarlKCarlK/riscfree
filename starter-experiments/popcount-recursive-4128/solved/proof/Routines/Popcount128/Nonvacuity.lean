@@ -6,7 +6,7 @@ import Riscfree.RV32.ConcreteContract
 # Nonvacuity of the `popcount128` statement
 
 For every 128-bit input, `machine bits` is a concrete caller at the checked
-entry: the linked code at `0x80001bfc`, the four input words at `0x1000`
+entry: the linked code at `0x800004a8`, the four input words at `0x1000`
 with `a0` pointing to them, `ra = 0x2000` and `sp = 0x5000` with the reviewed
 4128 bytes of stack below it. `coversEveryInput` shows each such caller is
 admissible, so the domain is covered, including the zero input (which returns
@@ -85,7 +85,7 @@ theorem entry (bits : BitVec 128) :
     subst member
     change entryAddress.toNat ≤ address at low
     change address + 1 ≤ (0x5000 : BitVec 32).toNat at above
-    have : entryAddress.toNat = 0x80001bfc := rfl
+    have : entryAddress.toNat = 0x800004a8 := rfl
     have : (0x5000 : BitVec 32).toNat = 0x5000 := rfl
     omega
   · decide

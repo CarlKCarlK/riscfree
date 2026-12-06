@@ -47,7 +47,7 @@ defaults.
 
 4. From inside the repository, install the pinned Rust toolchain, and `just`
    if you do not have it. `rust-toolchain.toml` and `lean-toolchain` select
-   Rust 1.100.0 (with the RV32 targets and `llvm-tools`) and Lean 4.28.0-rc1
+   Rust 1.100.1 (with the RV32 targets and `llvm-tools`) and Lean 4.28.0-rc1
    for this directory only, so these commands fail with "no default is
    configured" if run anywhere else.
 

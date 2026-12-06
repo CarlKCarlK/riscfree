@@ -11,7 +11,7 @@ that Sail decodes each word to the instruction written next to it. Neither
 check trusts the drafting script or a disassembler.
 
 The routine compares the input with a 16-byte constant (four words of 222)
-by calling `memcmp`, which the linker places directly after `popcount128`.
+by calling the linked `memcmp`.
 -/
 
 namespace Routines.Popcount128
@@ -27,11 +27,11 @@ def instructions : List (BitVec 32 × instruction) :=
   , (0x00812423, .STORE (8, reg 8, reg 2, 4))  --   8: sw s0, 0x8(sp)
   , (0x00050413, .ITYPE (0, reg 10, reg 8, .ADDI))  --  12: mv s0, a0
   , (0x800025b7, .UTYPE (0x80002, reg 11, .LUI))  --  16: lui a1, 0x80002
-  , (0xcd058593, .ITYPE (0xcd0, reg 11, reg 11, .ADDI))  --  20: addi a1, a1, -0x330
+  , (0xaac58593, .ITYPE (0xaac, reg 11, reg 11, .ADDI))  --  20: addi a1, a1, -0x554
   , (0x01000613, .ITYPE (16, reg 0, reg 12, .ADDI))  --  24: li a2, 0x10
-  , (0x00000097, .UTYPE (0, reg 1, .AUIPC))  --  28: auipc ra, 0x0
-  , (0x088080e7, .JALR (136, reg 1, reg 1))  --  32: jalr 0x88(ra) <memcmp>
-  , (0x06050663, .BTYPE (108, reg 0, reg 10, .BEQ))  --  36: beqz a0, 0x80001c8c <popcount128+0x90>
+  , (0x00001097, .UTYPE (1, reg 1, .AUIPC))  --  28: auipc ra, 0x1
+  , (0x3cc080e7, .JALR (0x3cc, reg 1, reg 1))  --  32: jalr 0x3cc(ra) <memcmp>
+  , (0x06050663, .BTYPE (108, reg 0, reg 10, .BEQ))  --  36: beqz a0, 0x80000538 <popcount128+0x90>
   , (0x00000513, .ITYPE (0, reg 0, reg 10, .ADDI))  --  40: li a0, 0x0
   , (0x01040593, .ITYPE (16, reg 8, reg 11, .ADDI))  --  44: addi a1, s0, 0x10
   , (0x55555637, .UTYPE (0x55555, reg 12, .LUI))  --  48: lui a2, 0x55555
@@ -57,7 +57,7 @@ def instructions : List (BitVec 32 × instruction) :=
   , (0x02f80833, .MUL (reg 15, reg 16, reg 16, { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  -- 128: mul a6, a6, a5
   , (0x01885813, .SHIFTIOP (24, reg 16, reg 16, .SRLI))  -- 132: srli a6, a6, 0x18
   , (0x01050533, .RTYPE (reg 16, reg 10, reg 10, .ADD))  -- 136: add a0, a0, a6
-  , (0xfcb412e3, .BTYPE (0x1fc4, reg 11, reg 8, .BNE))  -- 140: bne s0, a1, 0x80001c4c <popcount128+0x50>
+  , (0xfcb412e3, .BTYPE (0x1fc4, reg 11, reg 8, .BNE))  -- 140: bne s0, a1, 0x800004f8 <popcount128+0x50>
   , (0x0ff57513, .ITYPE (255, reg 10, reg 10, .ANDI))  -- 144: zext.b a0, a0
   , (0x00c12083, .LOAD (12, reg 2, reg 1, false, 4))  -- 148: lw ra, 0xc(sp)
   , (0x00812403, .LOAD (8, reg 2, reg 8, false, 4))  -- 152: lw s0, 0x8(sp)
@@ -65,16 +65,16 @@ def instructions : List (BitVec 32 × instruction) :=
   , (0x00008067, .JALR (0, reg 1, reg 0))  -- 160: ret
   ]
 
--- The linked `memcmp`, at byte offset 0xa4 from `popcount128`.
+-- The linked `memcmp`, at byte offset 0x13e8 from `popcount128`.
 def memcmpInstructions : List (BitVec 32 × instruction) :=
-  [ (0x02060063, .BTYPE (32, reg 0, reg 12, .BEQ))  --   0: beqz a2, 0x80001cc0 <memcmp+0x20>
+  [ (0x02060063, .BTYPE (32, reg 0, reg 12, .BEQ))  --   0: beqz a2, 0x800018b0 <memcmp+0x20>
   , (0x00054683, .LOAD (0, reg 10, reg 13, true, 1))  --   4: lbu a3, 0x0(a0)
   , (0x0005c703, .LOAD (0, reg 11, reg 14, true, 1))  --   8: lbu a4, 0x0(a1)
-  , (0x00e69e63, .BTYPE (28, reg 14, reg 13, .BNE))  --  12: bne a3, a4, 0x80001cc8 <memcmp+0x28>
+  , (0x00e69e63, .BTYPE (28, reg 14, reg 13, .BNE))  --  12: bne a3, a4, 0x800018b8 <memcmp+0x28>
   , (0xfff60613, .ITYPE (0xfff, reg 12, reg 12, .ADDI))  --  16: addi a2, a2, -0x1
   , (0x00158593, .ITYPE (1, reg 11, reg 11, .ADDI))  --  20: addi a1, a1, 0x1
   , (0x00150513, .ITYPE (1, reg 10, reg 10, .ADDI))  --  24: addi a0, a0, 0x1
-  , (0xfe0614e3, .BTYPE (0x1fe8, reg 0, reg 12, .BNE))  --  28: bnez a2, 0x80001ca4 <memcmp+0x4>
+  , (0xfe0614e3, .BTYPE (0x1fe8, reg 0, reg 12, .BNE))  --  28: bnez a2, 0x80001894 <memcmp+0x4>
   , (0x00000513, .ITYPE (0, reg 0, reg 10, .ADDI))  --  32: li a0, 0x0
   , (0x00008067, .JALR (0, reg 1, reg 0))  --  36: ret
   , (0x40e68533, .RTYPE (reg 14, reg 13, reg 10, .SUB))  --  40: sub a0, a3, a4
@@ -95,7 +95,7 @@ theorem memcmpWordsDecode : TableDecodes memcmpInstructions := by
   decode_table memcmpInstructions [privilege, landingPad, misaRead, multiply]
 
 -- The program: the routine and the `memcmp` it calls.
-def program : Program := { main := instructions, helpers := [⟨0xa4, memcmpInstructions⟩] }
+def program : Program := { main := instructions, helpers := [⟨0x13e8, memcmpInstructions⟩] }
 
 theorem programDecodes : ProgramDecodes program := by
   refine ⟨linkedWordsDecode, ?_⟩
@@ -106,10 +106,10 @@ theorem programDecodes : ProgramDecodes program := by
 
 -- The `.riscfree_constants` section: the four little-endian words of 222.
 def constantPool : ConstantData :=
-  ⟨0x80001cd0, [0xde, 0, 0, 0, 0xde, 0, 0, 0, 0xde, 0, 0, 0, 0xde, 0, 0, 0]⟩
+  ⟨0x80001aac, [0xde, 0, 0, 0, 0xde, 0, 0, 0, 0xde, 0, 0, 0, 0xde, 0, 0, 0]⟩
 
 -- The entry and load mappings of the pinned linked QEMU executable.
 def linkedImage : ExecutableImage :=
-  ⟨0x80001bfc, program, some constantPool, [⟨0x80000000, 0x1cd0⟩, ⟨0x80001cd0, 0x2ef⟩]⟩
+  ⟨0x800004a8, program, some constantPool, [⟨0x80000000, 0x1aac⟩, ⟨0x80001aac, 0x39b⟩]⟩
 
 end Routines.Popcount128

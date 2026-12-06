@@ -21,10 +21,7 @@ proof/Riscfree/**
 !proof/Riscfree/RV32/DecodeExamples.lean
 docs/supported-instructions.md
 verify.just -> infrastructure/verify.just
-build-support/rust_object.rs -> infrastructure/build-support/rust_object.rs
 emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml
-emulator/link.x -> infrastructure/emulator/link.x
-emulator/src/runtime.rs -> infrastructure/emulator/src/runtime.rs
 scripts/AxiomAudit.lean -> infrastructure/scripts/AxiomAudit.lean
 scripts/AxiomPaths.lean -> infrastructure/scripts/AxiomPaths.lean
 scripts/KernelCheck.lean -> infrastructure/scripts/KernelCheck.lean

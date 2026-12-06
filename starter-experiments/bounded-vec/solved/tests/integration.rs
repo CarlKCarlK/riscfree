@@ -4,43 +4,16 @@ use core::{
     mem::MaybeUninit,
 };
 
-#[cfg(test)]
-use riscfree_starter::{BoundedVec, Pair};
+use riscfree_starter::{
+    BoundedVec, Pair, bounded_vec_pair_insert, bounded_vec_pair_new, bounded_vec_u32_insert,
+    bounded_vec_u32_new,
+};
 
-#[cfg(not(test))]
-#[path = "../src/bounded_vec.rs"]
-#[allow(dead_code)]
-mod bounded_vec;
-#[cfg(not(test))]
-#[path = "../src/pair.rs"]
-mod pair;
-#[cfg(not(test))]
-use {bounded_vec::BoundedVec, pair::Pair};
+pub const PANIC_USES_TRAP: bool = true;
 
 type Constructor<T> =
     for<'a> extern "Rust" fn(&mut MaybeUninit<BoundedVec<'a, T>>, &'a mut [MaybeUninit<T>]);
 type Insert<T> = extern "Rust" fn(&mut BoundedVec<'_, T>, usize, T) -> Result<(), T>;
-
-unsafe extern "Rust" {
-    safe fn bounded_vec_u32_new<'a>(
-        out: &mut MaybeUninit<BoundedVec<'a, u32>>,
-        storage: &'a mut [MaybeUninit<u32>],
-    );
-    safe fn bounded_vec_pair_new<'a>(
-        out: &mut MaybeUninit<BoundedVec<'a, Pair>>,
-        storage: &'a mut [MaybeUninit<Pair>],
-    );
-    safe fn bounded_vec_u32_insert(
-        vec: &mut BoundedVec<'_, u32>,
-        index: usize,
-        value: u32,
-    ) -> Result<(), u32>;
-    safe fn bounded_vec_pair_insert(
-        vec: &mut BoundedVec<'_, Pair>,
-        index: usize,
-        value: Pair,
-    ) -> Result<(), Pair>;
-}
 
 fn construct<T: Copy>(storage: &mut [MaybeUninit<T>], new: Constructor<T>) -> BoundedVec<'_, T> {
     let mut out = MaybeUninit::uninit();
@@ -103,6 +76,14 @@ const PAIRS: [Pair; 5] = [
 ];
 
 pub fn run(mut print: impl FnMut(Arguments<'_>)) {
+    #[cfg(not(test))]
+    match option_env!("BOUNDED_VEC_PANIC_CASE") {
+        None => {}
+        Some("u32") => return panic_u32(),
+        Some("pair") => return panic_pair(),
+        Some(_) => panic!("unknown BoundedVec test mode"),
+    }
+
     ordinary_cases(
         bounded_vec_u32_new,
         bounded_vec_u32_insert,
@@ -135,12 +116,12 @@ fn trigger_invalid_insert<T: Copy + Debug + Eq>(
 }
 
 #[cfg(not(test))]
-pub fn panic_u32() {
+fn panic_u32() {
     trigger_invalid_insert(bounded_vec_u32_new, bounded_vec_u32_insert, [10, 20]);
 }
 
 #[cfg(not(test))]
-pub fn panic_pair() {
+fn panic_pair() {
     trigger_invalid_insert(
         bounded_vec_pair_new,
         bounded_vec_pair_insert,

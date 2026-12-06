@@ -133,11 +133,11 @@ theorem recursiveTail {n : Nat} (ih : CallSpec stack input resume n)
   · exact context6.auipc (S := Snapshot) ⟨26, by decide⟩ rfl rfl (by decide) (Symbolic.writesNext _ _)
       (within shifted2 low1 high1) (within shifted2 low1 high1)
   apply Reach.step
-  · exact callEdge context6 ⟨27, by decide⟩ rfl rfl (link := 0x80001c64#32) rfl (by decide) (by decide)
+  · exact callEdge context6 ⟨27, by decide⟩ rfl rfl (link := 0x80000510#32) rfl (by decide) (by decide)
       (within shifted2 low1 high1) (within shifted2 low1 high1)
   apply Reach.rename 0 rfl
   intro inner sameInner
-  have link1 : inner 1 = 0x80001c6c#32 := (sameInner 1).trans rfl
+  have link1 : inner 1 = 0x80000518#32 := (sameInner 1).trans rfl
   have inner2 : inner 2 = lowered value := (sameInner 2).trans shifted2
   have inner2Nat : (inner 2).toNat = (value 2).toNat - 32 := by rw [inner2, entry.loweredToNat]
   have inner10 : inner 10 = lowered value := (sameInner 10).trans shifted2

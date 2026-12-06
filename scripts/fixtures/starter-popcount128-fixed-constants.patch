@@ -394,14 +394,14 @@
 -    Run base returnAddress input stackPointer stackBytes 10 (sync base frame state) (sync base frame (setupResult state)) := by
 -  refine traceStep platform stack fresh ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
 -  refine traceStep platform stack fresh ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
-+-- The linked `lw a1, -0x390(a1)` loads the first word of the constant pool.
++-- The linked `lw a1, -0x5b4(a1)` loads the first word of the constant pool.
 +private theorem traceConstant {state : Snapshot} {count : Nat} {final : Machine}
 +    (atPC : state.pc = 4) (pointer : state.a1 = 0x80002000)
 +    (loaded : constants.Loaded frame)
 +    (rest : Run base returnAddress input stackPointer stackBytes count
 +      (sync base frame { state with pc := 8, a1 := 0 }) final) :
 +    Run base returnAddress input stackPointer stackBytes (count + 1) (sync base frame state) final := by
-+  let address : Word := 0x80001c70
++  let address : Word := 0x80001a4c
 +  have inPool : constants.range.contains address.toNat 4 := by
 +    unfold ByteRange.contains
 +    decide
@@ -427,14 +427,14 @@
 +  have mode : MachineState frame :=
 +    ⟨platform.common.privilege, platform.common.misa, platform.common.mseccfg,
 +      platform.common.landingPad, platform.common.status, platform.common.htif⟩
-+  have effective : state.a1 + (0xc70#12).signExtend 32 = address := by rw [pointer]; decide
++  have effective : state.a1 + (0xa4c#12).signExtend 32 = address := by rw [pointer]; decide
 +  refine .next ⟨base, instructions⟩ (program.mainMember base) (⟨1, by decide⟩ : Fin instructions.length)
 +    pc (fresh _) (syncDepth stack state) (mode.atSync base state) fetched decoded ?_ ?_ rest
 +  · exact ram.lw fetched decoded (syncRead state (by decide)) (by simp) effective
 +      (by decide) (by advance [viewPc, atPC])
 +  · refine .load (pointer := state.a1) (syncRead state (by decide)) ?_ (by rw [syncMem, syncMem])
 +    change (callPolicy linkedImage (StackRange.below stackPointer stackBytes)
-+      (callerRegions ⟨input, fun _ => 0⟩)).read (state.a1 + (0xc70#12).signExtend 32).toNat 4
++      (callerRegions ⟨input, fun _ => 0⟩)).read (state.a1 + (0xa4c#12).signExtend 32).toNat 4
 +    rw [effective]
 +    exact ⟨by decide, Or.inr ⟨constants, rfl, inPool⟩⟩
 +
@@ -579,7 +579,7 @@
 -  [ (0x00000593, .ITYPE (0, reg 0, reg 11, .ADDI))  --   0: li a1, 0x0
 -  , (0x555556b7, .UTYPE (0x55555, reg 13, .LUI))  --   4: lui a3, 0x55555
 +  [ (0x800025b7, .UTYPE (0x80002, reg 11, .LUI))  --   0: lui a1, 0x80002
-+  , (0xc705a583, .LOAD (0xc70, reg 11, reg 11, false, 4))  --   4: lw a1, -0x390(a1)
++  , (0xa4c5a583, .LOAD (0xa4c, reg 11, reg 11, false, 4))  --   4: lw a1, -0x5b4(a1)
    , (0x01050613, .ITYPE (16, reg 10, reg 12, .ADDI))  --   8: addi a2, a0, 0x10
 -  , (0x33333737, .UTYPE (0x33333, reg 14, .LUI))  --  12: lui a4, 0x33333
 -  , (0x55568693, .ITYPE (0x555, reg 13, reg 13, .ADDI))  --  16: addi a3, a3, 0x555
@@ -642,7 +642,7 @@
  
 --- The program: this routine calls no helper.
 +def constants : ConstantData :=
-+  ⟨0x80001c70, [0, 0, 0, 0, 222, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩
++  ⟨0x80001a4c, [0, 0, 0, 0, 222, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩
 +
  def program : Program := { main := instructions }
  
@@ -651,8 +651,8 @@
  
 --- The entry and load mappings of the pinned linked QEMU executable.
  def linkedImage : ExecutableImage :=
--  ⟨0x80001bfc, program, none, [⟨0x80000000, 0x1c6c⟩, ⟨0x80001c6c, 0x2df⟩]⟩
-+  ⟨0x80001bfc, program, some constants, [⟨0x80000000, 0x1c70⟩, ⟨0x80001c70, 0x2ef⟩]⟩
+-  ⟨0x800004a8, program, none, [⟨0x80000000, 0x1a48⟩, ⟨0x80001a48, 0x38b⟩]⟩
++  ⟨0x800004a8, program, some constants, [⟨0x80000000, 0x1a4c⟩, ⟨0x80001a4c, 0x39b⟩]⟩
  
  end Routines.Popcount128
 --- a/proof/Routines/Popcount128/Nonvacuity.lean
@@ -662,7 +662,7 @@
  
  def data (w0 w1 w2 w3 : BitVec 32) : List (Nat × BitVec 32) :=
 -  [(0x3000, w0), (0x3004, w1), (0x3008, w2), (0x300c, w3)]
-+  [(0x80001c70, 0), (0x80001c74, 222), (0x80001c78, 0), (0x80001c7c, 0), (0x3000, w0), (0x3004, w1), (0x3008, w2), (0x300c, w3)]
++  [(0x80001a4c, 0), (0x80001a50, 222), (0x80001a54, 0), (0x80001a58, 0), (0x3000, w0), (0x3004, w1), (0x3008, w2), (0x300c, w3)]
  
  def memoryOf (w0 w1 w2 w3 : BitVec 32) (address : BitVec 32) : BitVec 32 :=
    if address = inputBase then w0
@@ -678,16 +678,16 @@
 +        (witness w0 w1 w2 w3).mem[constants.address + index.val]? = some (BitVec.ofNat 8 value.toNat) := by
 +      intro index
 +      have bytes0 := dataWord (base := linkedImage.entry) (arguments := arguments)
-+        instructions (data w0 w1 w2 w3) 0x80001c70 0
++        instructions (data w0 w1 w2 w3) 0x80001a4c 0
 +        (by decide) (by decide) (by simp [data])
 +      have bytes1 := dataWord (base := linkedImage.entry) (arguments := arguments)
-+        instructions (data w0 w1 w2 w3) 0x80001c74 222
++        instructions (data w0 w1 w2 w3) 0x80001a50 222
 +        (by decide) (by decide) (by simp [data])
 +      have bytes2 := dataWord (base := linkedImage.entry) (arguments := arguments)
-+        instructions (data w0 w1 w2 w3) 0x80001c78 0
++        instructions (data w0 w1 w2 w3) 0x80001a54 0
 +        (by decide) (by decide) (by simp [data])
 +      have bytes3 := dataWord (base := linkedImage.entry) (arguments := arguments)
-+        instructions (data w0 w1 w2 w3) 0x80001c7c 0
++        instructions (data w0 w1 w2 w3) 0x80001a58 0
 +        (by decide) (by decide) (by simp [data])
 +      fin_cases index <;> intro value selected <;>
 +        simp [constants] at selected <;> subst value
@@ -714,7 +714,7 @@
 +    refine ⟨[wholeSpaceRegion], wholeSpaceRegion,
 +      systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl⟩
 +    have small : width ≤ 4 := by simp at supported; omega
-+    change 0 < width ∧ 0x80001c70 ≤ address ∧ address + width ≤ 0x80001c80 at inside
++    change 0 < width ∧ 0x80001a4c ≤ address ∧ address + width ≤ 0x80001a5c at inside
 +    let pointer := BitVec.ofNat 32 address
 +    have value : pointer.toNat = address := Nat.mod_eq_of_lt (by omega)
 +    have wide : pointer.setWidth 34 = BitVec.ofNat 34 address := by

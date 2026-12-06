@@ -1,9 +1,7 @@
 # The Rust functions whose compiled machine code the Lean proofs verify
 # (`src/lib.rs`), and their test cases (`tests/integration.rs`). The QEMU
-# harness builds the library into one object (see
-# `infrastructure/build-support/rust_object.rs`) and links it, so it runs the
-# bytes that `just prove` checks. Changing this file, `Cargo.lock`, the Rust
-# toolchain, or `src/` changes the machine code: rerun `just prove`.
+# harness links the library as a normal Cargo dependency. The checker inspects
+# the compiled library object from that build and the linked executable.
 [package]
 name = "riscfree-starter"
 version = "0.1.0"
@@ -11,6 +9,11 @@ edition = "2024"
 publish = false
 
 [workspace]
+members = ["infrastructure/emulator"]
+default-members = ["."]
+
+[profile.dev]
+panic = "abort"
 
 [lib]
 path = "src/lib.rs"
@@ -21,5 +24,6 @@ path = "src/lib.rs"
 # makes shorter tables and proofs. Changing this changes the machine code.
 opt-level = "s"
 codegen-units = 1
+lto = "off"
 panic = "abort"
 debug = false

@@ -41,13 +41,13 @@ def data : List (Nat × BitVec 32) :=
 -- At entry: `ra` holds the return address, `sp` the stack top, `a0` the
 -- input pointer, and every other register 0.
 def entryState : Snapshot :=
-  ⟨0x80001bfc, fun index =>
+  ⟨0x800004a8, fun index =>
     if index = 1 then Witness.returnTo
     else if index = 2 then stackTop
     else if index = 10 then inputBase
     else 0⟩
 
-abbrev frame : Machine := Witness.machine instructions data [] 0x80001bfc
+abbrev frame : Machine := Witness.machine instructions data [] 0x800004a8
 
 abbrev start : Machine := sync 0 frame entryState
 
@@ -55,9 +55,9 @@ theorem noArguments : Witness.Valid ([] : List Witness.Assignment) := by
   intro entry member
   cases member
 
-theorem system : System frame := witnessSystem instructions data 0x80001bfc
+theorem system : System frame := witnessSystem instructions data 0x800004a8
 
-theorem frameImage : CodeImage instructions 0x80001bfc frame :=
+theorem frameImage : CodeImage instructions 0x800004a8 frame :=
   Witness.image instructions data noArguments (by decide)
 
 def args : Arguments := ⟨inputBase, fun address => if address = inputBase then 2 else 0⟩
@@ -71,8 +71,8 @@ theorem bitsOf : inputBits args.words args.pointer = bits := by decide
 
 theorem inputWords : InputWords start inputBase args.words := by
   intro address member
-  have outside : address.toNat + 4 ≤ (0x80001bfc : BitVec 32).toNat ∨
-      (0x80001bfc : BitVec 32).toNat + 4 * instructions.length ≤ address.toNat := by
+  have outside : address.toNat + 4 ≤ (0x800004a8 : BitVec 32).toNat ∨
+      (0x800004a8 : BitVec 32).toNat + 4 * instructions.length ≤ address.toNat := by
     simp only [inputAddresses, List.mem_cons, List.not_mem_nil, or_false] at member
     left
     rcases member with rfl | rfl | rfl | rfl <;> decide
@@ -85,7 +85,7 @@ theorem inputWords : InputWords start inputBase args.words := by
     rcases member with rfl | rfl | rfl | rfl <;> decide
   obtain ⟨regions, region, byte0, byte1, byte2, byte3, pma, matches', readable, aligned', read0,
       read1, read2, read3, value⟩ :=
-    Witness.ramWord (base := 0x80001bfc) instructions data noArguments address (args.words address)
+    Witness.ramWord (base := 0x800004a8) instructions data noArguments address (args.words address)
       aligned (by have := address.isLt; omega) outside first
   exact ⟨regions, region, byte0, byte1, byte2, byte3,
     syncReadFrame entryState _ (by decide) (by decide) (by decide) pma, matches', readable, aligned',
@@ -103,13 +103,13 @@ theorem programLoaded : ∀ image ∈ program.images entryState.pc, image.loaded
   exact frameImage
 
 -- Every byte of the program's text (there is one image, the routine itself)
--- lies in `[0x80001bfc, 0x80001c9c)`.
+-- lies in `[0x800004a8, 0x80000548)`.
 theorem programText (address : Nat) (text : program.text entryState.pc address) :
-    0x80001bfc ≤ address ∧ address < 0x80001c9c := by
+    0x800004a8 ≤ address ∧ address < 0x80000548 := by
   obtain ⟨image, member, inside⟩ := text
   simp only [Program.images, program, List.map_nil, List.mem_singleton] at member
   subst member
-  change 0x80001bfc ≤ address ∧ address < 0x80001bfc + 4 * 40 at inside
+  change 0x800004a8 ≤ address ∧ address < 0x800004a8 + 4 * 40 at inside
   omega
 
 theorem callEntry :
@@ -118,7 +118,7 @@ theorem callEntry :
     (by simp [Program.Disjoint, Program.images, program])
     (fun text => by
       have := programText _ text
-      change 0x80001bfc ≤ 0x2000 ∧ 0x2000 < 0x80001c9c at this
+      change 0x800004a8 ≤ 0x2000 ∧ 0x2000 < 0x80000548 at this
       omega)
     (by decide) (by decide)
     (by
@@ -182,11 +182,11 @@ set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
 theorem thirdCallOverrunsBudget : ∃ endpoint,
     Prefix Witness.returnTo 57
-      (sync (0 : BitVec 32) (Witness.machine instructions data [] 0x80001bfc) entryState) endpoint ∧
+      (sync (0 : BitVec 32) (Witness.machine instructions data [] 0x800004a8) entryState) endpoint ∧
     ¬ (StackRange.below stackTop Spec.stackBudget).spWithin endpoint := by
   refine ⟨?endpoint, ?run, ?outside⟩
   case run =>
-    concrete_run 57 from 0x80001bfc using instructions, linkedWordsDecode
+    concrete_run 57 from 0x800004a8 using instructions, linkedWordsDecode
   case outside =>
     exact notWithinBudget (by decide)
 

@@ -13,7 +13,8 @@ setup:
     #!/usr/bin/env bash
     set -euo pipefail
     just audit-proofs
-    mapfile -t paths < <({{harness}})
+    built=$({{harness}})
+    mapfile -t paths <<< "$built"
     { printf 'import Routines\n'
       cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean
       printf '#eval RoutineChecks.setup "%s" "%s" "%s"\n' "${paths[1]}" "${paths[0]}" "{{scratch}}"
@@ -26,21 +27,29 @@ test:
 
 # Run the test cases under QEMU. Passing tests are not a proof.
 emulate:
-    cd infrastructure/emulator && cargo run --locked --release
-    @if [ -f infrastructure/scripts/run_panic_cases.py ]; then python3 -B infrastructure/scripts/run_panic_cases.py; fi
+    #!/usr/bin/env bash
+    set -euo pipefail
+    built=$({{harness}})
+    mapfile -t paths <<< "$built"
+    python3 infrastructure/scripts/run_harness.py "${paths[0]}"
+    if [[ -f infrastructure/scripts/run_panic_cases.py ]]; then
+        python3 -B infrastructure/scripts/run_panic_cases.py
+    fi
 
 # Print a routine's linked words and disassembly.
 disasm symbol:
     #!/usr/bin/env bash
     set -euo pipefail
-    mapfile -t paths < <({{harness}})
+    built=$({{harness}})
+    mapfile -t paths <<< "$built"
     "{{llvm_objdump}}" -d --disassemble-symbols="{{symbol}}" "${paths[0]}"
 
 # Draft the Lean instruction table for a routine. Lean checks every entry.
 draft-table symbol:
     #!/usr/bin/env bash
     set -euo pipefail
-    mapfile -t paths < <({{harness}})
+    built=$({{harness}})
+    mapfile -t paths <<< "$built"
     python3 infrastructure/scripts/lean_table.py "{{llvm_objdump}}" "${paths[0]}" "{{symbol}}"
 
 # Print the behavior and the coverage obligation before review.

@@ -61,10 +61,14 @@ extern "C" fn trap(cause: u32, pc: u32, value: u32) -> ! {
 }
 
 #[panic_handler]
-fn panic(_: &PanicInfo<'_>) -> ! {
-    // SAFETY: The RV32IM harness routes the illegal instruction to its
-    // machine-mode exception observer.
-    unsafe { core::arch::asm!("unimp", options(noreturn, nostack, nomem)) }
+fn panic(info: &PanicInfo<'_>) -> ! {
+    if crate::cases::PANIC_USES_TRAP {
+        // SAFETY: The RV32IM harness routes the illegal instruction to its
+        // machine-mode exception observer.
+        unsafe { core::arch::asm!("unimp", options(noreturn, nostack, nomem)) }
+    }
+    println(format_args!("FAIL: {info}"));
+    exit(Exit::Panic)
 }
 
 struct Uart;
@@ -88,9 +92,10 @@ impl Write for Uart {
     }
 }
 
-/// How the run ends. QEMU exits with 0 for a pass and 2 for a trap.
+/// QEMU exits with 0 for a pass, 1 for a panic report, and 2 for a trap.
 enum Exit {
     Pass,
+    Panic,
     Trap,
 }
 
@@ -99,6 +104,7 @@ fn exit(exit: Exit) -> ! {
     const FAIL: u32 = 0x3333;
     let command = match exit {
         Exit::Pass => PASS,
+        Exit::Panic => 1 << 16 | FAIL,
         Exit::Trap => 2 << 16 | FAIL,
     };
     // SAFETY: QEMU's `virt` board maps the SiFive test device at TEST_BASE.

@@ -196,4 +196,7 @@ fi
 if [[ "$scope" == verify ]]; then
     mapfile -t checked_harness < "$logs/harness-paths"
     run_stage qemu "QEMU tests" python3 infrastructure/scripts/run_harness.py "${checked_harness[0]}"
+    if [[ -f infrastructure/scripts/run_panic_cases.py ]]; then
+        run_stage qemu-panics "QEMU expected-trap tests" python3 -B infrastructure/scripts/run_panic_cases.py
+    fi
 fi

@@ -365,6 +365,18 @@ run kernel replay before relying on it.
 
 ## Compiler settings
 
+`just test` and the QEMU harness use the same Rust library and test cases.
+The harness builds the library as a Cargo path dependency and uses the
+workspace's pinned release profile without LTO. Verification extracts the
+routine object from the archive reported by Cargo and checks the final ELF.
+`just verify` runs that checked ELF directly under QEMU.
+
+Use a stable symbol such as `#[unsafe(export_name = "counter_add")]` to
+register an ordinary Rust method for verification. The test cases can call
+the method through its normal Rust API. Set `PANIC_USES_TRAP` in the test
+cases to choose the machine trap for intentional-panic examples. Ordinary
+examples use `false` to print an assertion or panic message.
+
 `Cargo.toml` compiles at `opt-level = "s"`, which optimizes for size.
 Cargo's release default, `opt-level = 3`, can unroll loops into much longer
 straight-line code, and `"z"` can move code into outlined helper functions

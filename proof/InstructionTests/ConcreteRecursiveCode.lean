@@ -6,7 +6,7 @@ namespace Riscfree.RV32.Concrete.Recursive
 open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
 
 def firstText : Code :=
-  [ (0x08058c63, .BTYPE (152, reg 0, reg 11, .BEQ))  --   0: beqz a1, 0x80001c94 <count_words+0x98>
+  [ (0x08058c63, .BTYPE (152, reg 0, reg 11, .BEQ))  --   0: beqz a1, 0x80000540 <count_words+0x98>
   , (0xff010113, .ITYPE (0xff0, reg 2, reg 2, .ADDI))  --   4: addi sp, sp, -0x10
   , (0x00112623, .STORE (12, reg 1, reg 2, 4))  --   8: sw ra, 0xc(sp)
   , (0x00812423, .STORE (8, reg 8, reg 2, 4))  --  12: sw s0, 0x8(sp)
@@ -61,10 +61,10 @@ def secondText : Code :=
   ]
 
 def image : ExecutableImage where
-  entry := 0x80001c9c
+  entry := 0x80000548
   program := ⟨secondText, [⟨-0xa0, firstText⟩]⟩
   constants := none
-  reserved := [⟨0x80000000, 0x1cc0⟩, ⟨0x80001cc0, 0x2df⟩]
+  reserved := [⟨0x80000000, 0x1a9c⟩, ⟨0x80001a9c, 0x38b⟩]
 
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
