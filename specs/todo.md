@@ -999,6 +999,23 @@ specifications.
   - Measure proof size, AI construction time, failed builds,
     elaboration time, and independent kernel replay time.
   - Preserve exact Sail semantics and the existing trust model.
+- [x] Integrate Chat 3's symbolic automation (branch
+  `symbolic-automation`, commits `6187911` and `173efa4`, cherry-picked as
+  `2fe3658` and `f647597` on `starter-cargo-linking`). `symbolic_alu` now
+  covers AND, SUB, XORI, and AUIPC through existing checked Sail rules, and
+  `symbolic_regs` normalizes register reads through snapshot writes
+  (`simp only` with `assumption`/`decide`; no new axioms). The proof guide
+  gains a type-checked AND/SUB example. Measured: trace proof bodies 32 to
+  7 lines at 1.7 to 2.4 times elaboration; on the published SWAR proof the
+  instruction section went from 153 to 129 lines with mixed build and
+  replay times; explicit address bridges with `omega` closed all seven
+  arithmetic goals, while default `grind` was fragile (4/7 to 0/7 when one
+  default rule was removed). Report:
+  `experiments/riscfree-symbolic-automation/`; raw logs:
+  `~/deldir/riscfree-symbolic-automation/`. Desktop checks: dependent
+  modules rebuilt and the guide example type-checked. Not delivered to the
+  running reader. Remaining: measure fresh-reader construction effort with
+  one held-out proof.
 - [ ] Deferred until the independent BoundedVec reader experiment
   finishes: investigate why the reader needed routine-specific pure-step
   helpers and per-instruction lemmas despite the shared symbolic execution
