@@ -75,6 +75,37 @@ class ComposeTests(unittest.TestCase):
         approvals = "proof/Routines/approved-statements.txt"
         self.assertEqual(solved[approvals], proof_free[approvals])
 
+    def test_variants_keep_only_named_snapshots_and_proof_free_keeps_none(self) -> None:
+        snapshots = export_starter.SNAPSHOTS
+        base = base_files() | {
+            "proof/Routines/approved-statements.txt": entry(
+                "sample Routines.Sample.Spec 00\n# review-snapshot-v1 sample 00 aa\n"),
+            f"{snapshots}sample/aa.json": entry('{"sources": {"proof/Routines/Sample.lean": "helperLemma"}}'),
+        }
+        overlay = {
+            "proof/Routines/approved-statements.txt": entry(
+                "other Routines.Other.Spec 11\n# review-snapshot-v1 other 11 bb\n"),
+            f"{snapshots}other/bb.json": entry('{"sources": {}}'),
+        }
+        solved, _ = compose_experiment(base, manifest(), overlay, PROOF_FREE, "solved")
+        self.assertEqual({path for path in solved if path.startswith(snapshots)}, {f"{snapshots}other/bb.json"})
+        proof_free, _ = compose_experiment(base, manifest(), overlay, PROOF_FREE, "proof-free")
+        self.assertFalse(any(path.startswith(snapshots) for path in proof_free))
+        self.assertEqual(proof_free["proof/Routines/approved-statements.txt"],
+                         solved["proof/Routines/approved-statements.txt"])
+
+    def test_proof_free_overlay_may_not_add_a_snapshot(self) -> None:
+        overlay = PROOF_FREE | {f"{export_starter.SNAPSHOTS}sample/aa.json": entry("{}")}
+        with self.assertRaisesRegex(ExportError, "an approval snapshot"):
+            compose_experiment(base_files(), manifest(), {}, overlay, "proof-free")
+
+    def test_solution_names_quoted_in_a_snapshot_stay_secret(self) -> None:
+        snapshot = f"{export_starter.SNAPSHOTS}sample/aa.json"
+        base = base_files() | {snapshot: entry('{"sources": {"x": "helperLemma"}}')}
+        overlay = PROOF_FREE | {"docs/hint.md": entry("Try helperLemma.\n")}
+        with self.assertRaisesRegex(ExportError, "helperLemma"):
+            compose_experiment(base, manifest(), {}, overlay, "proof-free")
+
     def test_solved_applies_remove_then_overlay(self) -> None:
         overlay = {"src/lib.rs": entry("pub fn other() {}\n"), "proof/Routines/Other.lean": entry("x\n")}
         files, exempt = compose_experiment(base_files(), manifest(remove=["proof/Routines/Sample/"],
@@ -168,7 +199,9 @@ class ExportTests(unittest.TestCase):
                                    if path.startswith(f"{export_starter.SOURCE_EXAMPLES}/")}
         self.assertEqual({path: data for path, data in solved.items() if path != marker},
                          {path: data for path, data in default.items() if path not in default_only | {marker}})
-        self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION | default_only)
+        snapshots = {path for path in default if path.startswith(export_starter.SNAPSHOTS)}
+        self.assertTrue(snapshots)
+        self.assertEqual(set(default) - set(proof_free), POPCOUNT_SOLUTION | default_only | snapshots)
         self.assertEqual(set(proof_free) - set(default), set())
         for path in ("proof/Routines/Popcount128/Spec.lean", "proof/Routines/approved-statements.txt",
                      "proof/Routines/Popcount128/ConcreteWitness.lean",

@@ -82,6 +82,13 @@ SOURCE_EXAMPLES = "infrastructure/examples"
 EXAMPLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 VARIANTS = ("proof-free", "solved")
 APPROVALS = "proof/Routines/approved-statements.txt"
+# Review snapshots record the full text of every shared source at approval,
+# which in a solved variant includes solution modules under proof/Riscfree.
+# A variant keeps only the snapshots its own approvals name, and a proof-free
+# variant keeps none. Verification does not read snapshots; review falls back
+# to showing the full statement when one is missing.
+SNAPSHOTS = "proof/Routines/approval-snapshots/"
+SNAPSHOT_COMMENT = "# review-snapshot-v1 "
 # Files an experiment's `solved/` overlay may not replace: they are generated or
 # carry the starter's version. A proof-free overlay may not replace the approvals
 # either, so both variants approve exactly the same statements.
@@ -596,6 +603,9 @@ def compose_experiment(base: dict[str, tuple[bytes, bool]], manifest_data: dict,
         if path in GENERATED:
             raise ExportError(f"solved/{path} would replace a generated file")
         files[path] = entry
+    named = referenced_snapshots(files)
+    files = {path: entry for path, entry in files.items()
+             if not path.startswith(SNAPSHOTS) or path in named}
     solution: set[str] = set()
     for pattern in manifest_data["solution"]:
         selected = {path for path in files if matches(pattern, path)}
@@ -611,7 +621,8 @@ def compose_experiment(base: dict[str, tuple[bytes, bool]], manifest_data: dict,
             raise ExportError(f"proof-free/{path} would put a solution path back")
     if variant == "solved":
         return files, frozenset(solved)
-    reduced = {path: entry for path, entry in files.items() if path not in solution}
+    reduced = {path: entry for path, entry in files.items()
+               if path not in solution and not path.startswith(SNAPSHOTS)}
     reduced.update(proof_free)
     check_proof_free(files, reduced, solution, set(proof_free))
     return reduced, frozenset(solved) | frozenset(proof_free)
@@ -622,6 +633,19 @@ DECLARATION = re.compile(
     r"(?:theorem|lemma|def|abbrev|instance|structure|inductive|class|opaque|axiom|example)\s+"
     r"([A-Za-z_][\w'.]*)", re.MULTILINE)
 IDENTIFIER = re.compile(r"[A-Za-z_][\w']*")
+
+
+def referenced_snapshots(files: dict[str, tuple[bytes, bool]]) -> set[str]:
+    """Return the snapshot paths that the approvals file's pointer comments name."""
+    approvals = files.get(APPROVALS)
+    if approvals is None:
+        return set()
+    named = set()
+    for line in approvals[0].decode("utf-8").splitlines():
+        if line.startswith(SNAPSHOT_COMMENT):
+            symbol, _digest, checksum = line[len(SNAPSHOT_COMMENT):].split()
+            named.add(f"{SNAPSHOTS}{symbol}/{checksum}.json")
+    return named
 
 
 def check_proof_free(solved: dict[str, tuple[bytes, bool]], proof_free: dict[str, tuple[bytes, bool]],
@@ -636,6 +660,7 @@ def check_proof_free(solved: dict[str, tuple[bytes, bool]], proof_free: dict[str
         return entry[0].decode("utf-8", errors="replace")
 
     problems = [f"{path}: a solution path" for path in sorted(solution & set(proof_free))]
+    problems += [f"{path}: an approval snapshot" for path in sorted(proof_free) if path.startswith(SNAPSHOTS)]
     copies = {hashlib.sha256(solved[path][0]).hexdigest(): path
               for path in solution if solved[path][0].strip()}
     declared: set[str] = set()
@@ -645,7 +670,8 @@ def check_proof_free(solved: dict[str, tuple[bytes, bool]], proof_free: dict[str
                 declared |= set(IDENTIFIER.findall(name))
     known: set[str] = set()
     for path, entry in solved.items():
-        if path not in solution and path not in replaced:
+        # Snapshots quote solution sources, so their names are not public.
+        if path not in solution and path not in replaced and not path.startswith(SNAPSHOTS):
             known |= set(IDENTIFIER.findall(text(entry)))
     secret = declared - known
     for path, entry in sorted(proof_free.items()):
