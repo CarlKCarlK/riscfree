@@ -31,6 +31,21 @@ they are more specific.
 
 ## Starter releases: prioritize local experiments and parallel CI
 
+- Run expensive builds, full verification, image builds, and regression
+  matrices on the laptop. Use the desktop for editing and lightweight
+  inspection. Reuse `just laptop-ci` from a worktree with the existing CI
+  launcher, such as `../worktrees/riscfree-experiment-packages`. The
+  [local starter CI runbook](docs/starter-local-ci.md) lists the `verify`,
+  `image`, `fresh`, and `all --full` modes.
+- Before starting expensive work, check the laptop handoff and use the
+  launcher's existing Windows SSH connection at `10.0.0.38` to WSL host
+  `carlk128`. The laptop has 32 logical CPUs and about 86 GiB of WSL RAM,
+  with CPU boost disabled on AC power. Keep the pinned identity and host key
+  under `~/.ssh/rsb-amd/`,
+  the thermal watchdog, and the shared build lock. Keep the SSH session
+  attached so the launcher cancels the run on connection loss. Reuse the
+  laptop's caches in `~/.cache/riscfree-starter-local-ci/` and keep logs in
+  `~/deldir/riscfree-starter-local-ci/`.
 - Deliver a reproducible local alpha suitable for reader experiments as
   early as possible. Reuse compatible Lean artifacts without weakening
   verification. Distinguish alpha, locally accepted production candidate,
