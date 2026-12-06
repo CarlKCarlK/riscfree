@@ -135,8 +135,19 @@ proof-free bundle IDs. Start a reader with
 `bash ~/deldir/riscfree-starter-cargo-linking/alpha-reader-068f096.sh <trial-name>`.
 The prior laptop run passed source proofs and the concrete fixtures. Its
 solved BoundedVec package reached linked-byte verification and rejected the
-relocated entry. The updated candidate is running guarded laptop verification
-and hosted source, standalone, and image checks. Full acceptance is open.
+relocated entry. The candidate below superseded that laptop run.
+
+The current experimental alpha is
+`riscfree-starter-local:alpha-cargo-66b5fdc`, from source `66b5fdc` and
+standalone export `b32000a`. It includes disposable CI checkouts for source
+mutation tests and matches the archived published BoundedVec certificate's
+linked addresses and instruction tables to the new ELF. Its approval
+snapshots and behavioral specifications are unchanged. Fresh-volume native
+and QEMU smoke checks and all five offline proof-free bundle IDs passed.
+Start a fresh reader with
+`bash ~/deldir/riscfree-starter-cargo-linking/alpha-reader-66b5fdc.sh <trial-name>`.
+Guarded laptop acceptance and hosted source, standalone, and image checks
+are in progress. The desktop artifact is an experimental alpha.
 
 - [ ] Transfer the harness build and artifact-discovery changes into a
   subsequent starter candidate based on 0.1.9. Make a normal Cargo path
