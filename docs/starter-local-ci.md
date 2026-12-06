@@ -116,6 +116,27 @@ checks the policy with a fake container engine. The Docker engine's reader
 uses the same flags but does not resume; restart an existing Docker reader
 with `docker start <name>`.
 
+### Updating a running reader's shared infrastructure
+
+Deliver shared infrastructure changes to a running reader without
+discarding its work or exposing solutions:
+
+```sh
+python3 scripts/reader_update.py <alpha base checkout> <old source revision> \
+    <new source revision> ~/deldir/<folder>/reader-update-<revision>
+```
+
+The script exports both revisions and keeps changed files under
+`proof/Riscfree/` and `docs/` only. It skips routine proofs,
+specifications, approvals, experiment packages, solutions, and the export
+manifest, and lists each skipped path. It refuses a file that the alpha base
+customized. The output is a one-commit `reader-update.patch` for `git am`,
+plus a manifest with hashes. A patch also applies to a standalone project
+whose history was rewritten. Dry-run it on a throwaway reader started from
+the same identity with `scripts/start-reader-alpha.sh`, then give the owner
+the hash-checked apply command. Run full acceptance in parallel; it is not
+on the reader's critical path.
+
 To run the same checks directly from a checkout on the laptop, use
 just local-ci all. The Docker backend remains available for direct
 local runs with just local-ci image --engine docker.
