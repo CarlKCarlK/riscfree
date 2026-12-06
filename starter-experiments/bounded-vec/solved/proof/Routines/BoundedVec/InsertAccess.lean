@@ -10,13 +10,13 @@ variable {stride : Nat} {indirect : Bool} {args : BoundedVec.InsertArgs}
   {image : ExecutableImage} {resume sp : Word} {stackBytes : Nat} {m : Machine}
 
 def lengthReader (args : BoundedVec.InsertArgs) : CallerRegion :=
-  ⟨lengthRange args.toInsertArgs, true, false⟩
+  ⟨lengthRange args.toInsertArgs, true, false, false⟩
 
 def capacityReader (args : BoundedVec.InsertArgs) : CallerRegion :=
-  ⟨⟨args.header.toNat + 4, 4⟩, true, false⟩
+  ⟨⟨args.header.toNat + 4, 4⟩, true, false, false⟩
 
 def dataReader (args : BoundedVec.InsertArgs) : CallerRegion :=
-  ⟨⟨args.header.toNat, 4⟩, true, false⟩
+  ⟨⟨args.header.toNat, 4⟩, true, false, false⟩
 
 theorem lengthReaderMember : lengthReader args ∈ BoundedVec.regions stride indirect args := by
   by_cases bad : BoundedVec.invalid args
@@ -36,13 +36,13 @@ theorem dataReaderMember (valid : ¬ BoundedVec.invalid args) (room : BoundedVec
 
 def tailReader (stride : Nat) (args : BoundedVec.InsertArgs) : CallerRegion :=
   ⟨⟨args.data.toNat + stride * args.index.toNat,
-    stride * (args.length.toNat - args.index.toNat)⟩, true, false⟩
+    stride * (args.length.toNat - args.index.toNat)⟩, true, false, false⟩
 
 def tailWriter (stride : Nat) (args : BoundedVec.InsertArgs) : CallerRegion :=
-  ⟨BoundedVec.touched stride args, false, true⟩
+  ⟨BoundedVec.touched stride args, false, true, false⟩
 
 def lengthWriter (args : BoundedVec.InsertArgs) : CallerRegion :=
-  ⟨lengthRange args.toInsertArgs, false, true⟩
+  ⟨lengthRange args.toInsertArgs, false, true, false⟩
 
 theorem tailReaderMember (valid : ¬ BoundedVec.invalid args) (room : BoundedVec.full args = false) :
     tailReader stride args ∈ BoundedVec.regions stride indirect args := by
@@ -162,9 +162,9 @@ theorem tailCopy {Element : Type} (ops : Elements Element) {xs : List Element}
   · exact fun i alignedI within => writeBytes i 4 within (by decide) (by omega)
 
 theorem ownedMembers :
-    ∀ region ∈ ([⟨headerRange args.toStorage, false, false⟩,
-        ⟨backingRange stride args.toStorage, false, false⟩] : List CallerRegion) ++
-      (if indirect then [⟨BoundedVec.resultRange args, false, false⟩] else []),
+    ∀ region ∈ ([⟨headerRange args.toStorage, false, false, false⟩,
+        ⟨backingRange stride args.toStorage, false, false, false⟩] : List CallerRegion) ++
+      (if indirect then [⟨BoundedVec.resultRange args, false, false, false⟩] else []),
       region ∈ BoundedVec.regions stride indirect args := by
   intro region member
   by_cases bad : BoundedVec.invalid args <;> by_cases full : BoundedVec.full args = true <;>
@@ -175,7 +175,7 @@ theorem preservesCallerOfStackOnly
     {final : Machine} (only : StackOnly m final sp stackBytes) :
     BoundedVec.preservesCaller stride indirect args m final [] := by
   rintro byte ⟨range, member, inside⟩ _
-  let region : CallerRegion := ⟨range, false, false⟩
+  let region : CallerRegion := ⟨range, false, false, false⟩
   have included : region ∈ BoundedVec.regions stride indirect args := by
     apply ownedMembers
     cases indirect <;> simpa [region] using member
@@ -201,7 +201,7 @@ theorem preservesCallerOfMemoryFrame
       (BoundedVec.regions stride indirect args)) m final) :
     BoundedVec.preservesCaller stride indirect args m final (returnWrites stride indirect args) := by
   rintro byte ⟨range, member, inside⟩ outside
-  let object : CallerRegion := ⟨range, false, false⟩
+  let object : CallerRegion := ⟨range, false, false, false⟩
   have included : object ∈ BoundedVec.regions stride indirect args := by
     apply ownedMembers
     cases indirect <;> simpa [object] using member
@@ -252,7 +252,7 @@ theorem resultWriteAllowed {image : ExecutableImage} {args : BoundedVec.InsertAr
     (fits : offset + 4 ≤ (BoundedVec.pairResultWrite args).size) :
     (Policy image sp stackBytes (BoundedVec.regions 8 true args) m).write
       (args.resultPointer.toNat + offset) 4 := by
-  let region : CallerRegion := ⟨BoundedVec.pairResultWrite args, false, true⟩
+  let region : CallerRegion := ⟨BoundedVec.pairResultWrite args, false, true, false⟩
   have member : region ∈ BoundedVec.regions 8 true args := by
     by_cases full : BoundedVec.full args = true <;> simp [region, BoundedVec.regions, valid, full]
   exact regionWrite entry member (access _ member) rfl (by decide) (by have := layout.2.1; omega)
@@ -266,7 +266,7 @@ theorem resultOffStack {image : ExecutableImage} {args : BoundedVec.InsertArgs}
     (entry : MachineEntry image resume sp stackBytes (BoundedVec.regions 8 true args) m)
     {byte : Nat} (within : (BoundedVec.resultRange args).contains byte 1) :
     byte < sp.toNat - stackBytes ∨ sp.toNat ≤ byte :=
-  regionOffStack entry (ownedMembers ⟨BoundedVec.resultRange args, false, false⟩
+  regionOffStack entry (ownedMembers ⟨BoundedVec.resultRange args, false, false, false⟩
     (List.mem_append_right _ List.mem_cons_self)) within
 
 end Routines.BoundedVec

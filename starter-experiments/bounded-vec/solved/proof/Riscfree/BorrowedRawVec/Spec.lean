@@ -71,7 +71,7 @@ def newSpec (stride : Nat) (elementAt : ByteMemory → Nat → Element → Prop)
     Behavior Storage Word where
   stackBudget := 64
   domain capacity := stride * capacity.toNat < 2 ^ 31
-  regions args := [⟨headerRange args, false, true⟩, ⟨backingRange stride args, false, false⟩]
+  regions args := [⟨headerRange args, false, true, false⟩, ⟨backingRange stride args, false, false, false⟩]
   bind m args capacity :=
     m.regs.get? Register.x10 = some args.header ∧
     m.regs.get? Register.x11 = some args.data ∧
@@ -100,15 +100,15 @@ def affected (stride : Nat) (args : InsertArgs) : ByteRange :=
     stride * (args.length.toNat + 1 - args.index.toNat)⟩
 
 def insertRegions (stride : Nat) (args : InsertArgs) : List CallerRegion :=
-  let len := ⟨lengthRange args, true, false⟩
-  let cap := ⟨⟨args.header.toNat + 4, 4⟩, true, false⟩
-  let storage := ⟨backingRange stride args.toStorage, false, false⟩
+  let len := ⟨lengthRange args, true, false, false⟩
+  let cap := ⟨⟨args.header.toNat + 4, 4⟩, true, false, false⟩
+  let storage := ⟨backingRange stride args.toStorage, false, false, false⟩
   if canInsert args.length.toNat args.capacity.toNat args.index.toNat then
-    [len, cap, storage, ⟨⟨args.header.toNat, 4⟩, true, false⟩,
-      ⟨lengthRange args, false, true⟩,
+    [len, cap, storage, ⟨⟨args.header.toNat, 4⟩, true, false, false⟩,
+      ⟨lengthRange args, false, true, false⟩,
       ⟨⟨args.data.toNat + stride * args.index.toNat,
-        stride * (args.length.toNat - args.index.toNat)⟩, true, false⟩,
-      ⟨affected stride args, false, true⟩]
+        stride * (args.length.toNat - args.index.toNat)⟩, true, false, false⟩,
+      ⟨affected stride args, false, true, false⟩]
   else [len, cap, storage]
 
 def insertSpec (stride : Nat) (readValue : Machine → Element → Prop)

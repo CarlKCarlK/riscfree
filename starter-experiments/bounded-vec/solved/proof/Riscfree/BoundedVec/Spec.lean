@@ -47,21 +47,21 @@ def touched (stride : Nat) (args : InsertArgs) : ByteRange :=
   affected stride args.toInsertArgs
 
 def regions (stride : Nat) (indirectResult : Bool) (args : InsertArgs) : List CallerRegion :=
-  let length : CallerRegion := ⟨lengthRange args.toInsertArgs, true, false⟩
-  let owned := [⟨backingRange stride args.toStorage, false, false⟩,
-    ⟨headerRange args.toStorage, false, false⟩] ++
-    (if indirectResult then [⟨resultRange args, false, false⟩] else [])
+  let length : CallerRegion := ⟨lengthRange args.toInsertArgs, true, false, false⟩
+  let owned := [⟨backingRange stride args.toStorage, false, false, false⟩,
+    ⟨headerRange args.toStorage, false, false, false⟩] ++
+    (if indirectResult then [⟨resultRange args, false, false, false⟩] else [])
   if invalid args then length :: owned
   else
-    let cap : CallerRegion := ⟨⟨args.header.toNat + 4, 4⟩, true, false⟩
-    let resultWrites := if indirectResult then [⟨pairResultWrite args, false, true⟩] else []
+    let cap : CallerRegion := ⟨⟨args.header.toNat + 4, 4⟩, true, false, false⟩
+    let resultWrites := if indirectResult then [⟨pairResultWrite args, false, true, false⟩] else []
     if full args then length :: cap :: (owned ++ resultWrites)
     else length :: cap :: (owned ++ resultWrites ++
-      [⟨⟨args.header.toNat, 4⟩, true, false⟩,
-       ⟨lengthRange args.toInsertArgs, false, true⟩,
+      [⟨⟨args.header.toNat, 4⟩, true, false, false⟩,
+       ⟨lengthRange args.toInsertArgs, false, true, false⟩,
        ⟨⟨args.data.toNat + stride * args.index.toNat,
-         stride * (args.length.toNat - args.index.toNat)⟩, true, false⟩,
-       ⟨touched stride args, false, true⟩])
+         stride * (args.length.toNat - args.index.toNat)⟩, true, false, false⟩,
+       ⟨touched stride args, false, true, false⟩])
 
 def accessible (m : Machine) (region : CallerRegion) : Prop :=
   region.read = true ∨ region.write = true →

@@ -152,9 +152,9 @@ theorem returningCall {args : BoundedVec.InsertArgs} {input : BorrowedRawVec.Ins
       apply stackOnly
       rcases inside with h | h
       · exact regionOffStack entry (ownedMembers (stride := 8) (indirect := true)
-          ⟨BorrowedRawVec.headerRange args.toStorage, false, false⟩ (List.mem_append_left _ List.mem_cons_self)) h
+          ⟨BorrowedRawVec.headerRange args.toStorage, false, false, false⟩ (List.mem_append_left _ List.mem_cons_self)) h
       · exact regionOffStack entry (ownedMembers (stride := 8) (indirect := true)
-          ⟨BorrowedRawVec.backingRange 8 args.toStorage, false, false⟩
+          ⟨BorrowedRawVec.backingRange 8 args.toStorage, false, false, false⟩
             (List.mem_append_left _ (List.mem_cons_of_mem _ List.mem_cons_self))) h
   have lengthMember : lengthReader args ∈ Regions args := lengthReaderMember
   have lengthRead : (Pol args sp m).read (args.header.toNat + 8) 4 :=
@@ -347,7 +347,7 @@ theorem returningCall {args : BoundedVec.InsertArgs} {input : BorrowedRawVec.Ins
     have headerApart (byte : Nat) (low : args.header.toNat ≤ byte) (high : byte < args.header.toNat + 12) :
         byte < sp.toNat - 64 ∨ sp.toNat ≤ byte :=
       regionOffStack entry (ownedMembers (stride := 8) (indirect := true)
-        ⟨BorrowedRawVec.headerRange args.toStorage, false, false⟩ (List.mem_append_left _ List.mem_cons_self))
+        ⟨BorrowedRawVec.headerRange args.toStorage, false, false, false⟩ (List.mem_append_left _ List.mem_cons_self))
         ⟨by decide, low, by change byte + 1 ≤ args.header.toNat + 12; omega⟩
     have spill := spillAddress (frameSp sp) (by have := frameSpNat entry; omega)
     rw [frameSpNat entry] at spill

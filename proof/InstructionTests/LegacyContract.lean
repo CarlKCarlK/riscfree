@@ -173,6 +173,51 @@ theorem incorrectCall_lift {behavior : Behavior Arguments Input} :
     Riscfree.RV32.IncorrectCall behavior.lift image ↔ IncorrectCall behavior image :=
   forall_congr' fun _ => not_congr verifiedCall_lift
 
+/-! ## Every unowned behavior is a lifted legacy behavior
+
+A current behavior none of whose regions is owned, for any arguments, is
+exactly the lift of the legacy behavior obtained by dropping `owned`. Its
+certificates and refutations therefore mean what they meant before the
+contract change. This covers every statement migrated by adding `, false` to
+its anonymous `CallerRegion` literals, such as the archived BoundedVec
+fixture's statements. -/
+
+def CallerRegion.lower (region : Riscfree.RV32.CallerRegion) : CallerRegion :=
+  ⟨region.range, region.read, region.write⟩
+
+def Behavior.lower (behavior : Riscfree.RV32.Behavior Arguments Input) : Behavior Arguments Input :=
+  { stackBudget := behavior.stackBudget, domain := behavior.domain,
+    regions := fun args => (behavior.regions args).map CallerRegion.lower,
+    bind := behavior.bind, post := behavior.post }
+
+theorem lift_lower {behavior : Riscfree.RV32.Behavior Arguments Input}
+    (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
+    (Behavior.lower behavior).lift = behavior := by
+  cases behavior with
+  | mk stackBudget domain regions bind post =>
+    simp only [Behavior.lift, Behavior.lower, List.map_map]
+    congr
+    funext args
+    conv_rhs => rw [← List.map_id (regions args)]
+    apply List.map_congr_left
+    intro region member
+    have owned := unowned args region member
+    cases region
+    simp_all [CallerRegion.lift, CallerRegion.lower]
+
+theorem verifiedCall_of_unowned {behavior : Riscfree.RV32.Behavior Arguments Input} {stackBytes : Nat}
+    (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
+    Riscfree.RV32.VerifiedCall behavior image stackBytes ↔
+      VerifiedCall (Behavior.lower behavior) image stackBytes := by
+  conv_lhs => rw [← lift_lower unowned]
+  exact verifiedCall_lift
+
+theorem incorrectCall_of_unowned {behavior : Riscfree.RV32.Behavior Arguments Input}
+    (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
+    Riscfree.RV32.IncorrectCall behavior image ↔ IncorrectCall (Behavior.lower behavior) image := by
+  conv_lhs => rw [← lift_lower unowned]
+  exact incorrectCall_lift
+
 /-! ## The default starter's approved `popcount128` statement
 
 A frozen copy of the region list and statement as approved before the

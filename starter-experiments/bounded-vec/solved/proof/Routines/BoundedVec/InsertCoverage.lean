@@ -163,7 +163,12 @@ theorem insertionCoverage (ops : Elements Element) (indirect : Bool)
         Nat.mod_eq_of_lt (by have := inside.1; omega)
       have matched := wholeSpaceMatches (BitVec.ofNat 32 address) width small (by simpa [logical])
       rwa [physical _ (by have := inside.1; omega)] at matched
-  · refine ⟨?_, ⟨_, systemFrame.misaAt state, by decide⟩, by simp [constants], ?_, ?_⟩
+  · have unowned : ∀ region ∈ BoundedVec.regions ops.stride indirect args, region.owned = false := by
+      cases indirect <;> simp only [BoundedVec.regions] <;> repeat' split
+      all_goals simp
+    have allocations := MachineEntry.allocations_of_unowned (image := image) (machine := m) unowned
+    refine ⟨?_, ⟨_, systemFrame.misaAt state, by decide⟩, by simp [constants], ?_, ?_,
+      allocations.1, allocations.2⟩
     · apply systemFrame.callEntry state image.program 64
       · intro text member
         obtain ⟨low, high, aligned⟩ := codeBounds text member

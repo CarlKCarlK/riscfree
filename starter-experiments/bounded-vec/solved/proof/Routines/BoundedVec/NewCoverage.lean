@@ -52,8 +52,12 @@ theorem covers {Element : Type} (stride : Nat) (elementAt : ByteMemory → Nat �
     · right; right; right
       change 4 + stride * cap.toNat ≤ 0x90000000
       omega
-  · refine ⟨?_, ⟨_, Concrete.System.misaAt (system base) (state base cap), by decide⟩,
-      by simp [image], fun _ _ => Or.inr (Or.inl rfl), ?_⟩
+  · have unowned : ∀ region ∈ (BoundedVec.newBehavior stride elementAt).regions (callerArgs cap),
+        region.owned = false := by
+      simp [BoundedVec.newBehavior, BorrowedRawVec.newSpec]
+    have allocations := MachineEntry.allocations_of_unowned (image := image base) (machine := m) unowned
+    refine ⟨?_, ⟨_, Concrete.System.misaAt (system base) (state base cap), by decide⟩,
+      by simp [image], fun _ _ => Or.inr (Or.inl rfl), ?_, allocations.1, allocations.2⟩
     · apply (system base).callEntry (state base cap) program 0
       · intro text member
         change text ∈ [Routines.BoundedVecNew.text base] at member
@@ -78,8 +82,8 @@ theorem covers {Element : Type} (stride : Nat) (elementAt : ByteMemory → Nat �
         rw [ra]
         exact (show getElem (0x2000#32) 1 (of_decide_eq_true rfl) = false by decide)
     · intro region member
-      change region ∈ [⟨headerRange (callerArgs cap), false, true⟩,
-        ⟨backingRange stride (callerArgs cap), false, false⟩] at member
+      change region ∈ [⟨headerRange (callerArgs cap), false, true, false⟩,
+        ⟨backingRange stride (callerArgs cap), false, false, false⟩] at member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with rfl | rfl
       · refine ⟨by simp [headerRange, callerArgs], Or.inr (Or.inl rfl), ?_⟩

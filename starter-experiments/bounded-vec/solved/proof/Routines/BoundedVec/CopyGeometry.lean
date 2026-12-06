@@ -72,7 +72,7 @@ theorem backingOffStack {image : ExecutableImage} {args : BoundedVec.InsertArgs}
     (high : byte < args.data.toNat + stride * args.capacity.toNat) :
     byte < sp.toNat - stackBytes ∨ sp.toNat ≤ byte :=
   regionOffStack entry
-    (ownedMembers (stride := stride) (indirect := indirect) ⟨backingRange stride args.toStorage, false, false⟩
+    (ownedMembers (stride := stride) (indirect := indirect) ⟨backingRange stride args.toStorage, false, false, false⟩
       (List.mem_append_left _ (List.mem_cons_of_mem _ List.mem_cons_self)))
     ⟨by decide, low, by change byte + 1 ≤ args.data.toNat + stride * args.capacity.toNat; omega⟩
 

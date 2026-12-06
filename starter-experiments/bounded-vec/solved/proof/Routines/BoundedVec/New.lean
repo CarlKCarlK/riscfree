@@ -71,7 +71,7 @@ theorem correct {Element : Type} (stride : Nat) (elementAt : ByteMemory → Nat 
     change byte < base.toNat + 16 at high
     change 0 < 1 ∧ 0x80000000 ≤ byte ∧ byte + 1 ≤ 0x8000381c
     omega
-  let region : CallerRegion := ⟨headerRange args, false, true⟩
+  let region : CallerRegion := ⟨headerRange args, false, true, false⟩
   have mem : region ∈ (BoundedVec.newBehavior stride elementAt).regions args := List.mem_cons_self
   have writable (offset : Nat) (bound : offset ≤ 8) (aligned : offset % 4 = 0)
       (access : wordAccess m (args.header.toNat + offset) false true) :
