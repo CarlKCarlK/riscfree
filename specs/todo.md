@@ -67,6 +67,9 @@ active release paths.
   with proof-free and solved variants and keep the default verified
   popcount example. See [0.1.9](#019-experiment-packages) for acceptance
   and publication.
+- [ ] Adopt and validate [common Cargo linking for the QEMU harness](#common-cargo-linking-for-the-qemu-harness)
+  for the next starter candidate. Transfer the infrastructure separately
+  from the independent BoundedVec reader experiment.
 
 ## Release and development workflow
 
@@ -99,6 +102,83 @@ Report local and public status separately.
   results, and unresolved issues. Do not mark a release published until its
   public artifacts and provenance are checked. Obtain release authorization
   according to the owner's instructions for that release.
+
+## Common Cargo linking for the QEMU harness
+
+Use ordinary Rust methods with `#[unsafe(export_name = "...")]` as
+verification entry points. A stable symbol names the compiled method, so
+new examples can use Rust's ordinary types and calling convention without
+`extern "C"`, `repr(C)`, raw-pointer interfaces, or forwarding functions.
+The independent BoundedVec reader reports passing native tests, QEMU tests,
+and `just setup`, and found direct calls to the named methods in the
+disassembly.
+
+- [ ] Transfer the harness build and artifact-discovery changes into a
+  subsequent starter candidate based on 0.1.9. Make a normal Cargo path
+  dependency the common path for every starter example, including the
+  existing `extern "C"` examples with their current APIs. Build locked for
+  `riscv32im-unknown-none-elf` with the library's pinned release settings and
+  LTO disabled. Replace separate compilation and linking of `routines.o`.
+  Have `build_harness.py` select the harness ELF and target library archive
+  by Cargo artifact identity from that build and extract the actual object
+  for the existing checker. Fail on ambiguous or unsupported archive
+  layouts. Keep artifact capture isolated from concurrent builds.
+- [ ] Share auxiliary files across examples. Keep `main.rs` and `runtime.rs`
+  byte-for-byte identical, as reported for the reader experiment and
+  released popcount starter. Keep example-specific calls, test cases, and
+  optional panic cases separate from shared build and runtime code.
+- [ ] Preserve the checked constant pool. The current `link.x` sends only
+  `*/routines.o` sections `.rodata.cst4`, `.rodata.cst8`, `.rodata.cst16`,
+  and `.rodata.cst32` to `.riscfree_constants`. A synthetic RV32IM test
+  with the Rust 1.100.0 linker showed that an archive member's constants
+  fall into ordinary `.rodata` under the current selector. An
+  archive-and-member selector placed only the selected constants in
+  `.riscfree_constants`, even with an identically named member in another
+  archive. Validate a narrowly scoped selector against actual Cargo
+  archives and linker maps. The archive member selected at link time must
+  agree with the object sent to the checker. Keep harness and other
+  dependency constants outside the checked pool.
+- [ ] Keep accepted 0.1.9 source, export, tag, images, and bundles pinned.
+  The transfer covers shared infrastructure. The independent reader keeps
+  responsibility for its own specifications and proofs.
+
+### Required migration regressions
+
+- [ ] Run `just test`, `just emulate`, and `just setup` on an ordinary
+  Rust method example and on the existing C-ABI examples. Confirm linked
+  calls reach the intended exported symbols. Exercise clean and warm
+  builds, source edits, and alternate target directories. Reject missing
+  or ambiguous artifact selections and stale or mismatched object/ELF
+  pairs. Confirm missing registrations and undeclared reachable helpers
+  still fail the existing checks.
+- [ ] Exercise a constant-free routine, the fixed-constant and four-222
+  fixtures, and a harness or other dependency with its own fixed-size
+  constants. Check input ownership in the link map and verify the final
+  pool's bytes, address, and read-only load mapping. Confirm the checker
+  rejects changed pool or instruction bytes and mismatched addresses.
+- [ ] Preserve the exact-ELF handoff. Verify that QEMU in `just verify`
+  receives the snapshotted ELF checked by Lean with the recorded SHA-256,
+  without rebuilding, even if the Cargo output changes after capture. Keep
+  optional panic tests skippable for examples without them. For panic-enabled
+  examples, check each case against the expected trap address, instruction,
+  cause, and exit status in its own ELF, and reject a normal return or wrong
+  trap.
+- [ ] Test concise verification on fresh and warm Lean caches. The fresh
+  run must stream copy start and elapsed-time completion and retain the
+  log. The warm run must skip the copy and its progress messages. In a
+  network-disabled fresh export, apply `just example boundedvec` twice.
+  Confirm the source and test swap works, the second application is a
+  no-op, and the Lean tree and Git index are preserved. Check shared
+  auxiliary files byte-for-byte across the export and experiment bundles.
+- [ ] Reproduce the standalone export twice and rerun the experiment
+  package matrix. Proof-free variants must pass setup and report unproved
+  routines. Solved correct variants must verify and replay, and solved
+  incorrect variants must retain their checked counterexample verdicts.
+  Compare linked entry addresses, routine and helper bytes, and constant
+  pools against the baseline. Review any changed fixed images before
+  accepting the candidate, and preserve the approval and axiom checks.
+  Run the normal, full, and fresh-starter hosted gates, standalone
+  verification, and local and hosted image acceptance.
 
 ## Independent reader experiments
 
