@@ -94,6 +94,7 @@ jobs:
         run: |
           just check-starter-export
           just test-experiment-packages
+          python3 -B scripts/test_reader_workflow.py
           just export-starter "$RUNNER_TEMP/starter"
           (cd "$RUNNER_TEMP/starter" && just emulate)
           (

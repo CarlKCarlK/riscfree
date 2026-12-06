@@ -20,7 +20,9 @@ LEAN_NAME = rf"{IDENTIFIER}(?:\.{IDENTIFIER})*"
 SPEC_MODULE = rf"Routines(?:\.{IDENTIFIER})+\.Spec"
 RECORD_MARKER = "RISCFREE statement record: "
 SNAPSHOT_COMMENT = "# review-snapshot-v1"
+RETIRED_COMMENT = "# retired-approval-v1"
 SHA256 = r"[0-9a-f]{64}"
+APPROVAL_LOCK = Path("target/checks/statement-approval.lock")
 
 
 def main():
@@ -168,9 +170,8 @@ def atomic_write(path, contents):
 
 def save_approval(record, module, sources):
     symbol, statement, digest = record.split()
-    lock_path = Path("target/checks/statement-approval.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a") as lock:
+    APPROVAL_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with APPROVAL_LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         require_unchanged(sources)
         lines = APPROVALS.read_text(encoding="utf-8").splitlines()
@@ -188,8 +189,14 @@ def save_approval(record, module, sources):
         atomic_write(snapshot, contents)
         reference = f"{SNAPSHOT_COMMENT} {symbol} {digest} {checksum}"
         atomic_write(APPROVALS, ("\n".join(lines + [record, reference]) + "\n").encode("utf-8"))
+        retired = [line.split() for line in lines]
+        prefix = [*RETIRED_COMMENT.split(), symbol]
+        retained = {f"{fields[5]}.json" for fields in retired
+                    if fields[:len(prefix)] == prefix and len(fields) >= 6
+                    and re.fullmatch(SHA256, fields[5])}
+        retained.add(snapshot.name)
         for outdated in directory.glob("*.json"):
-            if outdated != snapshot:
+            if outdated.name not in retained:
                 outdated.unlink()
     print(f"approved {record}")
     print(f"Saved review sources to {snapshot}. Commit it with {APPROVALS}.")
@@ -199,25 +206,40 @@ def retire_approval(symbol):
     """Remove an obsolete active approval while retaining its review snapshot."""
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         sys.exit("retire-statement: run this yourself, in a terminal")
-    recorded = approval_for(APPROVALS.read_text(encoding="utf-8"), symbol)
+    text = APPROVALS.read_bytes().decode("utf-8")
+    recorded = approval_for(text, symbol)
     if recorded is None:
         sys.exit(f"retire-statement: no active approval for {symbol}")
+    checksum = snapshot_checksum(text, recorded)
     print(f"Active approval: {recorded}")
+    if checksum:
+        print(f"Recorded review snapshot: {snapshot_directory(symbol) / (checksum + '.json')}")
     if input(f"To retire this approval, type {symbol}: ") != symbol:
         sys.exit("retire-statement: approval retained")
 
-    lock_path = Path("target/checks/statement-approval.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a") as lock:
+    APPROVAL_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with APPROVAL_LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        text = APPROVALS.read_text(encoding="utf-8")
-        if approval_for(text, symbol) != recorded:
+        text = APPROVALS.read_bytes().decode("utf-8")
+        if approval_for(text, symbol) != recorded or snapshot_checksum(text, recorded) != checksum:
             sys.exit("retire-statement: approval changed during review; run the command again")
         prefix = [*SNAPSHOT_COMMENT.split(), symbol]
-        lines = (line for line in text.splitlines(keepends=True)
-                 if line.split()[:1] != [symbol] and line.split()[:len(prefix)] != prefix)
+        lines = []
+        for line in text.splitlines(keepends=True):
+            if line.split()[:1] == [symbol]:
+                body = line.rstrip("\r\n")
+                ending = line[len(body):]
+                archived = f"{RETIRED_COMMENT} {recorded}"
+                if checksum:
+                    archived += f" {checksum}"
+                _, separator, comment = body.partition("#")
+                if separator:
+                    archived += f" #{comment}"
+                lines.append(archived + ending)
+            elif line.split()[:len(prefix)] != prefix:
+                lines.append(line)
         atomic_write(APPROVALS, "".join(lines).encode("utf-8"))
-    print(f"Retired the approval for {symbol}. The saved review snapshot is still on disk.")
+    print(f"Retired the approval for {symbol}. Review and commit {APPROVALS}.")
 
 
 def approval_for(text, symbol):
@@ -288,9 +310,7 @@ def review_changes(record, module, rendered, current_sources):
         print(rendered, end="")
 
 
-def approved_sources(approvals, approved):
-    if approved is None:
-        return None
+def snapshot_checksum(approvals, approved):
     symbol, _, digest = approved.split()
     prefix = [*SNAPSHOT_COMMENT.split(), symbol]
     references = [line.split()[len(prefix):] for line in approvals.splitlines()
@@ -300,7 +320,16 @@ def approved_sources(approvals, approved):
     if (len(references) != 1 or len(references[0]) != 2 or references[0][0] != digest
             or not re.fullmatch(SHA256, references[0][1])):
         raise ValueError("snapshot reference does not match the recorded approval")
-    checksum = references[0][1]
+    return references[0][1]
+
+
+def approved_sources(approvals, approved):
+    if approved is None:
+        return None
+    checksum = snapshot_checksum(approvals, approved)
+    if checksum is None:
+        return None
+    symbol = approved.split()[0]
     snapshot = snapshot_directory(symbol) / f"{checksum}.json"
     try:
         contents = snapshot.read_bytes()

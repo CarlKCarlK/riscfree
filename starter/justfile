@@ -83,6 +83,16 @@ approve-statement symbol name="":
 retire-statement symbol:
     @python3 -B infrastructure/scripts/review_statement.py retire {{quote(symbol)}}
 
+[doc("Make a local ZIP for an outside advisor")]
+[positional-arguments]
+export-advice *args:
+    @python3 -B infrastructure/scripts/export_advice.py "$@"
+
+[doc("Start a separate Git project from this starter commit")]
+[positional-arguments]
+standalone-project *args:
+    @python3 -B infrastructure/scripts/standalone_project.py "$@"
+
 # For people only: start the next experiment from the verified baseline. It
 # archives the current changes as the local ref `refs/experiments/<time>`
 # (`discard` skips the archive), then restores the baseline, keeping `.lake`,

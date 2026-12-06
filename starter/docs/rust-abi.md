@@ -20,4 +20,6 @@ shared contract grants access to checked constant data and the declared
 stack range. Review how those implicit permissions interact with the
 routine's input-dependent caller permissions. Rerun the exact ELF check and
 review any affected statement before trusting a changed build. See
-[Specification review](proof-guide.md#specification-review).
+[Specification review](proof-guide.md#specification-review). The
+[reader workflow guide](reader-workflow.md#ask-an-outside-agent-for-advice)
+shows how to share a selected disassembly and matching verification log.

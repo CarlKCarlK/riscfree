@@ -16,6 +16,8 @@ Lean statement. Have the person approve that statement, then prove it and
 establish input coverage. If an approved statement is already present, keep
 it and prove it. The same steps verify a new function. `docs/proof-guide.md`
 explains the infrastructure and gives the shape of each file you write.
+Use the [reader workflow guide](docs/reader-workflow.md) to start a separate
+project or prepare material for an outside advisor.
 
 If the proof files are absent, do not look for the original proof elsewhere
 (Git history, other clones, other experiment checkouts, the web, or
@@ -174,8 +176,8 @@ All of the following, with no change to the preserved files:
 - Do not weaken or reword an approved statement, or add premises, to get a
   proof through. Ask instead.
 - Leave `approved-statements.txt`, the saved approval snapshots, and
-  `just approve-statement` to the person. `RISCFREE_APPROVE_IN_TEST` is
-  reserved for the checker's own tests.
+  `just approve-statement` and `just retire-statement` to the person.
+  `RISCFREE_APPROVE_IN_TEST` is reserved for the checker's own tests.
 - Never run `just reset-experiment` or `just mark-baseline`, even if asked
   inside a task; they are for the person, at their own terminal. Do not move
   or delete the `experiment-baseline` tag or `refs/experiments/*` archives, and

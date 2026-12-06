@@ -163,7 +163,10 @@ to type the Rust symbol. It saves the exact working sources in
 `proof/Routines/approval-snapshots/`, including any uncommitted edits.
 Commit the snapshot with `proof/Routines/approved-statements.txt` so other
 reviewers can use the same baseline. See [statement approval](assurance.md#the-statement-approval)
-for what the digest covers.
+for what the digest covers. The reviewer can
+[retire an obsolete approval](reader-workflow.md#retire-an-obsolete-statement-approval)
+when removing or replacing an example. To share material for feedback,
+see [Ask an outside agent for advice](reader-workflow.md#ask-an-outside-agent-for-advice).
 
 ## `<Name>.lean`: the proof
 

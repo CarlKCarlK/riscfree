@@ -98,6 +98,9 @@ of the specification and stops for you to review and approve it with
 An implementation change can reuse the same approval.
 `git restore proof` brings back the original.
 
+See the [reader workflow guide](docs/reader-workflow.md) to retire an
+obsolete approval, ask an outside advisor, or start a separate Git project.
+
 ## Other experiments
 
 Each release also publishes experiments: other routines with approved
