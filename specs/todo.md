@@ -266,12 +266,28 @@ Use the same initial prompt for comparable trials:
 
 ### Independent BoundedVec reader experiment (December 5, 2026)
 
-This experiment is the critical path for Paper 1. Develop the specifications
-and proofs independently of the previously verified BoundedVec implementation.
-The experiment is paused pending the owner's review of the Rust source. No new
-specifications have been approved, and correctness proof work has yet to
-begin. Preserve the reader workspace and agent transcripts. The accepted
+This experiment is the critical path for Paper 1. The first reader completed
+the simplified ordinary Rust ABI implementation at `52918d3` on
+`boundedvec-reader`. Full verification and independent kernel replay passed.
+The repeat verification took 43.322 seconds. Preserve both reader
+environments and the Git bundle of the completed branch. The accepted
 0.1.9 release retains its pinned revisions.
+
+For the second trial, start a fresh agent before drafting the English
+specification. Use the same Rust source and tests, the general specification
+checklist, and the reusable proof tools. Keep the reference solution,
+approval snapshots, and solution artifacts outside the trial. Record the
+source, tools, prompt, verification timings, failures, and interventions.
+The owner reviews the English behavior before formalization and approves the
+formal statement before relying on a certificate.
+
+- [ ] Preserve the accepted Cargo-linking checkpoint separately from reader
+  development. Use focused intermediate checks and retain full acceptance
+  for changes to the released trust, proof, or executable inputs.
+- [ ] Reuse generated instruction facts, block summaries over symbolic
+  snapshots, loop induction, localized arithmetic, and constructive
+  admissible-call witnesses. Carry the lessons into the agent requirements
+  and reader documentation without importing the first reader solution.
 
 - [x] Establish a fresh reader environment from the accepted pre-BoundedVec
   0.1.9 candidate.
@@ -283,19 +299,18 @@ begin. Preserve the reader workspace and agent transcripts. The accepted
   routines.
 - [x] Have Claude recover the interrupted Codex session and begin independent
   specification review.
-- [ ] Simplify the Rust example before approving specifications. Investigate
-  removing explicit ABI wrappers, consolidating source files, and simplifying
-  tests while preserving the substantive verification challenge.
-- [ ] Investigate general-purpose panic termination contracts that distinguish
-  routine-level panic invocation from executable-specific panic handling.
-- [ ] Resolve the specification review findings. Cover invalid indices,
-  including on full vectors. Restrict memory permissions according to the
-  expected outcome. Specify meaningful and unspecified result bytes.
-  Accommodate halfword accesses in compiler-generated memory-copy helpers.
-  Check ABI assumptions, stack bounds, nonvacuity, and unintended side effects.
-- [ ] Obtain explicit human approval of the revised specifications.
-- [ ] Independently prove the four compiled routines, pass linked verification
-  and kernel replay, and archive the complete experiment.
+- [x] Simplify the Rust example to two ordinary Rust ABI entries before
+  approving specifications. The completed reader commit preserves the
+  exact Rust sources and tests for the second trial.
+- [ ] For examples that use panic, investigate general-purpose termination
+  contracts that distinguish routine-level panic invocation from
+  executable-specific panic handling.
+- [x] Verify and replay the two routines against the first reader's approved
+  specifications and archive the completed branch.
+- [ ] In the second trial, use the shared checklist when reviewing invalid
+  inputs, capacity failures, allocation ownership, input coverage, and
+  the permissions used by compiler helpers. Record the reviewed English
+  behavior and obtain human approval of the new formal statement.
 - [ ] Align the published walkthrough with the final Rust example in a
   subsequent starter release if necessary.
 

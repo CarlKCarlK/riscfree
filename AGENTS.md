@@ -82,13 +82,34 @@ they are more specific.
 
 ## Conditional theorems
 
-- Every conditional correctness theorem needs a machine-checked nonvacuity
-  result next to it. Bundle the theorem's premises, prove that the bundle
-  invokes the theorem, and exhibit concrete states that satisfy the bundle on
-  each execution path. Check the result with the kernel. See
+- Every conditional correctness theorem needs machine-checked witnesses
+  for its intended paths. Bundle the premises, prove that the bundle
+  invokes the theorem, and exhibit concrete states that satisfy it.
+  **Input coverage** means that every intended abstract input has an
+  admissible starting state. Prove domain satisfiability separately when
+  the certificate requires it. Check both with the kernel. See
   `proof/RawVec/Nonvacuity.lean` and `docs/rawvec-assurance.md`.
-- When a theorem's statement changes, update its nonvacuity proof in the same
-  change.
+- Update affected coverage and witness proofs with a change to the theorem.
+
+## Proof development and maintenance
+
+- Preserve approved behavior and successful certificates when changing
+  infrastructure. Track statement approval, Lean elaboration and kernel
+  replay, linked-byte verification, and QEMU as distinct results. A change
+  to the approval closure requires human review. A change to the executable
+  requires checking the new exact ELF and updating affected image facts.
+- For longer proofs, generate checked instruction facts and summarize basic
+  blocks over typed symbolic snapshots. Compose summaries and place loop
+  induction above them. State only the intermediate facts the next block
+  needs. Prove address, alignment, and frame facts in small lemmas. Split
+  a declaration at a block boundary when kernel recursion grows too deep.
+- Verify ordinary Rust methods by stable exported symbol where practical.
+  Check the actual ABI, representation, helper calls, stack use, and
+  implicit constant-data permissions for the pinned build.
+- Treat the original example and its approval as a reproducible checkpoint.
+  For a blind reader trial, start with a fresh checkout, workspace and home
+  volumes, and keep the reference solution and its build artifacts outside
+  that environment.
 
 ## Compressed instructions
 
