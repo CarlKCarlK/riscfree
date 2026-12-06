@@ -932,6 +932,16 @@ specifications.
   - Measure proof size, AI construction time, failed builds,
     elaboration time, and independent kernel replay time.
   - Preserve exact Sail semantics and the existing trust model.
+- [ ] Deferred until the independent BoundedVec reader experiment
+  finishes: investigate why the reader needed routine-specific pure-step
+  helpers and per-instruction lemmas despite the shared symbolic execution
+  infrastructure. Determine whether the shared layer lacked a needed
+  operation, was hard to find, or was documented too thinly. Identify
+  helpers that can be generalized into the shared infrastructure and gaps
+  in the proof guide. Analyze only the finished, exported proofs, possibly
+  with a separate temporary agent, together with the coverage-boilerplate
+  analysis below. Do not inspect the reader's workspace while the
+  experiment runs, and do not implement anything before the analysis.
 
 ### Arithmetic and memory-layout automation
 
