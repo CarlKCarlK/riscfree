@@ -93,6 +93,22 @@ gives the procedures.
 - Start preparing subsequent versions without waiting for public
   publication, while preserving distinct revisions, images and baselines.
 
+## Disk storage
+
+The desktop SSD is nearly full. Large Windows HDDs supplement it:
+
+- Keep active Lean builds, `.lake` directories, and other caches in current
+  use on the SSD (the WSL filesystem). The HDDs are too slow for them.
+- Archive unique research artifacts, logs, and historical results that
+  should be kept permanently in `/mnt/d/` (backed up to Backblaze).
+- Put large temporary artifacts that might be useful again, and recoverable
+  caches, in `/mnt/e/`.
+- Delete readily regenerable caches, such as the `.lake` and `target`
+  directories of clean, merged worktrees, when keeping them has little
+  benefit. Before deleting, confirm that no process, symlink, or other
+  worktree depends on them. Keep the worktree, branch, and sources unless
+  the owner approves removing them.
+
 ## README credits
 
 - Keep the Credits section of `README.md` up to date. When the project starts
