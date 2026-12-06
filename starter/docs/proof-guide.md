@@ -290,8 +290,53 @@ incorrectness and fail after those checks pass.
 
 ## Symbolic blocks
 
-For the research pilot, see [Symbolic block proofs](symbolic-execution.md)
-for checked ALU, branch, and memory edges, and help with a failed edge.
+Use `symbolic_run` to compose checked edges when you know the length of
+a block. In this example, AND masks x13 with x17, then SUB subtracts that
+updated x13 from x15. The `WordContext` supplies the table's linked
+fetch and decode facts. Both instructions leave x2 unchanged, so the
+same stack bounds apply at every edge.
+
+```lean
+import Riscfree.RV32.SymbolicContinuation
+
+open Riscfree.RV32 Riscfree.RV32.Symbolic
+open LeanRV32D LeanRV32D.Functions RV32IM
+open Concrete (Snapshot)
+
+private def maskSubtract (base : BitVec 32) : LinkedImage :=
+  ⟨base, [(0x0116f6b3, .RTYPE (reg 17, reg 13, reg 13, .AND)),
+    (0x40d787b3, .RTYPE (reg 13, reg 15, reg 15, .SUB))]⟩
+
+private def result (start : Snapshot) : Snapshot :=
+  let masked := start.value 13 &&& start.value 17
+  (start.write 4 13 masked).write 8 15 (start.value 15 - masked)
+
+example {base stop : BitVec 32} {frame : Machine} {policy : AccessPolicy}
+    {range : StackRange}
+    (context : WordContext (maskSubtract base) policy stop frame)
+    (registers : Fin 32 → BitVec 32)
+    (low : range.low ≤ (registers 2).toNat)
+    (high : (registers 2).toNat ≤ range.high) :
+    LinkedTrace [maskSubtract base] range policy stop 2
+      (sync base frame (⟨0, registers⟩ : Snapshot))
+      (sync base frame (result ⟨0, registers⟩)) := by
+  symbolic_run from 0 for 2 via index =>
+    symbolic_pure context at index
+    all_goals exact spWithinSync low high
+
+example (start : Snapshot) :
+    (result start).value 2 = start.value 2 ∧
+    (result start).value 15 = start.value 15 - (start.value 13 &&& start.value 17) := by
+  unfold result
+  constructor <;> symbolic_regs
+```
+
+If your proof already uses a custom snapshot, keep its existing
+`RegisterView`. On an individual Sail step, pass your checked fetch and
+decode facts and the snapshot's `Writes` proof to
+`symbolic_alu fetched, decoded with update`. See
+[Symbolic block proofs](symbolic-execution.md) for memory edges,
+continuations, and diagnostics.
 
 ## Address arithmetic and layout
 

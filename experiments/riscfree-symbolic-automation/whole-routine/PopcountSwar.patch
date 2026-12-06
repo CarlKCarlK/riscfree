@@ -1,0 +1,99 @@
+--- a/PopcountSwar.lean
++++ b/PopcountSwar.lean
+@@ -3,0 +4 @@
++import Riscfree.RV32.Symbolic
+@@ -352,0 +354,6 @@
++-- Supply the indexed fetch/decode and this snapshot's explicit update.
++local macro "swar_pure " platform:term ", " state:term ", " index:num ", " pc:ident : tactic =>
++  `(tactic| (
++    obtain ⟨fetched, decoded⟩ := fetchAndDecode $platform $state ⟨$index, by decide⟩ $pc
++    symbolic_alu fetched, decoded with (by advance [viewPc, $pc])))
++
+@@ -355,2 +362 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨0, by decide⟩ atPC
+-  exact Step.addi fetched decoded rfl (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 0, atPC
+@@ -366,2 +372 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨2, by decide⟩ atPC
+-  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 2, atPC
+@@ -378,2 +383 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨4, by decide⟩ atPC
+-  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 4, atPC
+@@ -384,2 +388 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨5, by decide⟩ atPC
+-  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 5, atPC
+@@ -402,2 +405 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨8, by decide⟩ atPC
+-  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 8, atPC
+@@ -408,2 +410 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨9, by decide⟩ atPC
+-  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 9, atPC
+@@ -422,2 +423 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨11, by decide⟩ atPC
+-  exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 11, atPC
+@@ -428,2 +428 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨12, by decide⟩ atPC
+-  exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 12, atPC
+@@ -434,3 +433 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨13, by decide⟩ atPC
+-  exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 13, atPC
+@@ -441,3 +438 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨14, by decide⟩ atPC
+-  exact Step.sub fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 14, atPC
+@@ -448,2 +443 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨15, by decide⟩ atPC
+-  exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 15, atPC
+@@ -454,3 +448 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨16, by decide⟩ atPC
+-  exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 16, atPC
+@@ -461,3 +453 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨17, by decide⟩ atPC
+-  exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 17, atPC
+@@ -468,3 +458 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨18, by decide⟩ atPC
+-  exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 18, atPC
+@@ -475,2 +463 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨19, by decide⟩ atPC
+-  exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 19, atPC
+@@ -481,3 +468 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨20, by decide⟩ atPC
+-  exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 20, atPC
+@@ -488,3 +473 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨21, by decide⟩ atPC
+-  exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 21, atPC
+@@ -502,2 +485 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
+-  exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 23, atPC
+@@ -508,3 +490 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨24, by decide⟩ atPC
+-  exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+-    (by advance [viewPc, atPC])
++  swar_pure platform, state, 24, atPC
+@@ -522,2 +502 @@
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
+-  exact Step.andi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
++  swar_pure platform, state, 26, atPC

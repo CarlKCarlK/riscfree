@@ -144,6 +144,12 @@ words and proves that the memory view reconstructs the original input.
 That binding proof is a candidate for comparison in the separate
 full-domain coverage analysis.
 
+## Whole-routine follow-up
+
+The published SWAR popcount module supplies a matched full-proof
+comparison, including build and independent replay timings.
+[Whole-routine benchmark](whole-routine/README.md)
+
 ## Reproduction
 
 Run from the assigned worktree after applying this prototype.
