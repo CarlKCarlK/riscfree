@@ -62,7 +62,8 @@ sorted map, RangeInsert) and synthetic goals.
 - Do not modify any other worktree, including
   `../riscfree-starter-cargo-linking` and the primary checkout.
 - Do not inspect or access the independent reader (CChat) workspace, its
-  containers or volumes, or earlier BoundedVec reader solutions. Use
+  containers or volumes, or any BoundedVec solution, including the archived
+  fixture under `starter-experiments/bounded-vec/`. Use
   separate benchmarks: published routines in this repository or synthetic
   goals.
 - Do not change approved specifications (`Spec.lean` files,
