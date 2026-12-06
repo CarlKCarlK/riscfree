@@ -194,11 +194,16 @@ theorem admissible (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000) (bits
   let word3 := bits.extractLsb' 96 32
   let args : Arguments := ⟨inputBase, memoryOf word0 word1 word2 word3⟩
   have top : stackTop.toNat = 0x5000 := rfl
+  -- The input words are read grants; no region is an owned allocation.
+  have unowned : ∀ region ∈ Spec.regions args, region.owned = false := by
+    simp [Spec, callerRegions]
+  have allocations := MachineEntry.allocations_of_unowned (image := linkedImage)
+    (machine := witness word0 word1 word2 word3) unowned
   refine ⟨args, returnTo, stackTop, witness word0 word1 word2 word3,
     trivial, ⟨argument word0 word1 word2 word3, words word0 word1 word2 word3,
       show inputBase ≠ 0 by decide, show inputBase.toNat + 16 < 2 ^ 32 by decide, ?_⟩,
     ⟨callEntry stackBytes smallStack word0 word1 word2 word3, multiply word0 word1 word2 word3,
-      ?_, ?_, ?_⟩⟩
+      ?_, ?_, ?_, allocations.1, allocations.2⟩⟩
   rotate_left
   · simp [linkedImage]
   · intro reserved member

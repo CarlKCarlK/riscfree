@@ -1,6 +1,9 @@
 import Riscfree.RV32.CallContract
+import Riscfree.RV32.Model
 
 namespace Riscfree.RV32
+
+open LeanRV32D LeanRV32D.Functions RV32IM
 
 private def pool : ConstantData := ⟨0x80001c70, [0, 0, 0, 0]⟩
 
@@ -68,5 +71,61 @@ private def emptyBehavior : Behavior Unit Unit where
 example : ¬ VerifiedCall emptyBehavior testImage 0 := by
   rintro ⟨_, _, _, ⟨_, impossible⟩, _⟩
   exact impossible
+
+/-! ## Allocation ownership -/
+
+private def ownedStorage : CallerRegion :=
+  { range := ⟨0x9000, 64⟩, read := false, write := false, owned := true }
+
+private def ownedPolicy : AccessPolicy := callPolicy testImage testStack [ownedStorage]
+
+-- Ownership alone permits neither a store nor a load.
+example : ¬ ownedPolicy.write 0x9000 4 := by
+  rintro ⟨_, onStack | ⟨region, member, writable, _⟩⟩
+  · exact (by unfold testStack StackRange.contains; decide : ¬ testStack.contains 0x9000 4) onStack
+  · simp [ownedStorage] at member
+    subst region
+    exact absurd writable (by decide)
+
+example : ¬ ownedPolicy.read 0x9000 4 := by
+  rintro ⟨_, allowed | ⟨data, member, inside⟩⟩
+  · rcases allowed 0x9000 (Nat.le_refl _) (by omega) with onStack | ⟨region, member, readable, _⟩
+    · exact (by unfold testStack StackRange.contains; decide : ¬ testStack.contains 0x9000 1) onStack
+    · simp [ownedStorage] at member
+      subst region
+      exact absurd readable (by decide)
+  · have same : pool = data := by simpa [testImage] using member
+    subst data
+    exact (by unfold ByteRange.contains; decide : ¬ pool.range.contains 0x9000 4) inside
+
+-- Owning an ELF load range is inadmissible even without a write grant.
+example (resume : BitVec 32) (machine : Machine) :
+    ¬ MachineEntry canaryImage resume 0x5000 64
+      [{ range := canaryRange, read := false, write := false, owned := true }] machine := by
+  intro entry
+  have apart := (entry.allocations _ (List.mem_singleton_self _) rfl).1 canaryRange (by simp [canaryImage])
+  exact (by unfold ByteRange.disjoint canaryRange; decide : ¬ canaryRange.disjoint canaryRange) apart
+
+-- Overlapping owned allocations are inadmissible.
+example (resume : BitVec 32) (machine : Machine) :
+    ¬ MachineEntry testImage resume 0x5000 64
+      [ownedStorage, { ownedStorage with range := ⟨0x9020, 64⟩ }] machine := by
+  intro entry
+  have separate := entry.allocationsSeparate
+  revert separate
+  simp [ownedStorage, ByteRange.disjoint]
+
+/-- A PMA map whose boundary falls in the middle of the word at `0x9000`. -/
+private def splitRegions : List PMA_Region :=
+  [{ wholeSpaceRegion with size := 0x9002 },
+   { wholeSpaceRegion with base := 0x9002, size := 0x100000000 - 0x9002 }]
+
+-- Each byte of the word lies in a readable, writable region, but the aligned
+-- word access matches no region. Validity must be checked at each width.
+example : ∀ offset < 4, (matching_pma splitRegions (.Physaddr (BitVec.ofNat 34 (0x9000 + offset))) 1).isSome := by
+  decide +kernel
+
+example : matching_pma splitRegions (.Physaddr (BitVec.ofNat 34 0x9000)) 4 = none := by
+  decide +kernel
 
 end Riscfree.RV32

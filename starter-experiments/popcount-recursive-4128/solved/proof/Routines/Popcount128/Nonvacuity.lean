@@ -65,8 +65,13 @@ theorem valid : Riscfree.RV32.Witness.Valid [] := by intro entry member; cases m
 theorem entry (bits : BitVec 128) :
     MachineEntry linkedImage Riscfree.RV32.Witness.returnTo 0x5000 4128 (callerRegions (arguments bits))
       (machine bits) := by
+  -- The input words are read grants; no region is an owned allocation.
+  have unowned : ∀ region ∈ callerRegions (arguments bits), region.owned = false := by
+    simp [callerRegions]
+  have allocations := MachineEntry.allocations_of_unowned (image := linkedImage)
+    (machine := machine bits) unowned
   refine ⟨?_, ⟨Riscfree.RV32.Witness.misaValue, (system bits).misaAt _, by decide⟩,
-    (fun _ member => by cases member), ?_, ?_⟩
+    (fun _ member => by cases member), ?_, ?_, allocations.1, allocations.2⟩
   apply (system bits).callEntry snapshot linkedImage.program 4128
   · intro image member
     simp only [Program.images, linkedImage, program, List.map_nil, List.mem_singleton] at member

@@ -46,7 +46,7 @@ structure Arguments where
   words : BitVec 32 → BitVec 32
 
 def callerRegions (args : Arguments) : List CallerRegion :=
-  (inputAddresses args.pointer).map fun address => ⟨⟨address.toNat, 4⟩, true, false⟩
+  (inputAddresses args.pointer).map fun address => ⟨⟨address.toNat, 4⟩, true, false, false⟩
 
 def Spec : Behavior Arguments (BitVec 128) where
   stackBudget := stackBudget

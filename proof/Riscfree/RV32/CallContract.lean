@@ -24,6 +24,17 @@ def ByteRange.disjoint (first second : ByteRange) : Prop :=
   first.size = 0 ∨ second.size = 0 ∨
     first.start + first.size ≤ second.start ∨ second.start + second.size ≤ first.start
 
+/-- Each naturally aligned access of width 1, 2 or 4 within the range matches
+one readable and writable PMA region. Validity is checked at each access width,
+not only per byte: a word whose bytes are individually mapped can still span
+two PMA regions. An empty range needs no mapping. -/
+def ByteRange.Accessible (range : ByteRange) (machine : Machine) : Prop :=
+  ∀ address width, width ∈ [1, 2, 4] → address % width = 0 → range.contains address width →
+    ∃ regions region,
+      Sail.readReg Register.pma_regions machine = .ok regions machine ∧
+      matching_pma regions (.Physaddr (BitVec.ofNat 34 address)) width = some region ∧
+      region.attributes.readable = true ∧ region.attributes.writable = true
+
 structure ConstantData where
   address : Nat
   bytes : List UInt8
@@ -49,10 +60,22 @@ structure ExecutableImage where
   constants : Option ConstantData
   reserved : List ByteRange
 
+/-- A caller-supplied byte range with the routine's access grants. `read` and
+`write` are the only permissions; `callPolicy` derives the routine's accesses
+from them alone.
+
+`owned` says that the caller holds the range as one exclusively held, valid
+mutable allocation under the supported machine model: it lies outside the
+stack and every ELF load range, it is disjoint from every other owned range,
+and every naturally aligned access of width 1, 2 or 4 within it matches a
+readable and writable PMA region (`MachineEntry.allocations`). Ownership alone
+permits no read or write. Express an allocation as one owned entry and its
+grants as further entries, owned or not, that may overlap it. -/
 structure CallerRegion where
   range : ByteRange
   read : Bool
   write : Bool
+  owned : Bool := false
 
 /-- Contract-owned definitions of the API. `bind` decodes the ABI arguments
 and relates initialized caller memory to the abstract input. `domain`
@@ -87,6 +110,12 @@ structure MachineEntry (image : ExecutableImage) (resume sp : BitVec 32) (stackB
   callerOwned : ∀ region ∈ regions, region.range.start + region.range.size ≤ 2 ^ 32 ∧
     region.range.disjoint ⟨sp.toNat - stackBytes, stackBytes⟩ ∧
     (region.write = true → ∀ reserved ∈ image.reserved, reserved.disjoint region.range)
+  /-- Each owned allocation lies outside every ELF load range and is valid
+  memory at every supported access width. -/
+  allocations : ∀ region ∈ regions, region.owned = true →
+    (∀ reserved ∈ image.reserved, reserved.disjoint region.range) ∧ region.range.Accessible machine
+  /-- Distinct owned allocations do not overlap. -/
+  allocationsSeparate : ((regions.filter (·.owned)).map (·.range)).Pairwise ByteRange.disjoint
 
 def Admissible {Arguments Input : Type} (behavior : Behavior Arguments Input)
     (image : ExecutableImage) (stackBytes : Nat) (args : Arguments) (input : Input)
@@ -164,6 +193,23 @@ theorem MachineEntry.shrink {image : ExecutableImage} {resume sp : BitVec 32}
   callerOwned := fun region member =>
     have owned := entry.callerOwned region member
     ⟨owned.1, ByteRange.disjointBelow le entry.call.stackFits owned.2.1, owned.2.2⟩
+  allocations := entry.allocations
+  allocationsSeparate := entry.allocationsSeparate
+
+/-- With no owned region, both allocation clauses hold trivially. Existing
+contracts list no owned region, so their entry premises are unchanged. -/
+theorem MachineEntry.allocations_of_unowned {image : ExecutableImage} {regions : List CallerRegion}
+    {machine : Machine} (unowned : ∀ region ∈ regions, region.owned = false) :
+    (∀ region ∈ regions, region.owned = true →
+      (∀ reserved ∈ image.reserved, reserved.disjoint region.range) ∧ region.range.Accessible machine) ∧
+    ((regions.filter (·.owned)).map (·.range)).Pairwise ByteRange.disjoint := by
+  have empty : regions.filter (·.owned) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro region member
+    simp [unowned region member]
+  refine ⟨fun region member owned => ?_, by simp [empty]⟩
+  rw [unowned region member] at owned
+  exact absurd owned (by decide)
 
 theorem Admissible.shrink {Arguments Input : Type} {behavior : Behavior Arguments Input}
     {image : ExecutableImage} {small large : Nat} {args : Arguments} {input : Input}

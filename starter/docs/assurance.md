@@ -157,6 +157,20 @@ The contract sorts memory into three kinds.
 - **Caller-granted memory** is the regions the specification lists, with the
   read and write permissions it states. A read-only region may lie in
   image-owned memory, for example a caller's pointer to a static constant.
+- **Caller-owned allocations** are the listed regions marked `owned`: memory
+  the caller holds exclusively as valid mutable storage under the supported
+  machine model. `MachineEntry.allocations` requires each to be disjoint
+  from every ELF load range and to be readable and writable memory at
+  every naturally aligned access of width 1, 2 or 4
+  (`ByteRange.Accessible`), and `allocationsSeparate` keeps them pairwise
+  disjoint. `callerOwned` also separates them from the stack. Ownership
+  grants no access: `callPolicy` reads only `read` and `write`, so a routine
+  may touch an owned byte only through a grant, and `MemoryFrame` keeps
+  every owned byte outside the write grants unchanged. Validity is stated
+  at each access width because a word whose bytes are each mapped can
+  still span two PMA regions. A specification with no owned region means
+  exactly what it meant before the field existed; the source tests prove
+  this equivalence against a frozen copy of the earlier contract.
 - **Other memory** is everything else: RAM outside the image, the caller's
   frames at and above the stack pointer, and device registers. The only
   part a routine may use is the stack the caller supplies below the stack

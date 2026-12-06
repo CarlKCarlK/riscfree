@@ -99,14 +99,23 @@ Review the routine's specification together with the shared machine contract.
 
 - **Argument aliasing.** State the required disjointness or allowed overlap
   between arguments in the routine's binding. The shared entry checks
-  separation from the stack and restricts writable caller regions against
-  reserved image ranges. Argument regions can still overlap each other.
+  separation from the stack, restricts writable caller regions against
+  reserved image ranges, and keeps owned allocations apart from each other.
+  Other argument regions can still overlap each other.
 - **Object and allocation ownership.** Account for the full extents of
   objects and their backing allocations, including unused capacity and bytes
-  with neither read nor write permission. Where ownership matters, express
-  separation for those extents and grant access only to the bytes the routine
-  may use. A caller region with both permissions clear still participates in
-  the shared stack separation check.
+  with neither read nor write permission. List each allocation the caller
+  holds exclusively as one region with `owned := true`, and list the routine's
+  grants as further regions that may overlap it. `owned` describes exclusively
+  held, valid mutable memory under the supported machine model: the shared
+  entry separates the allocation from the stack, every ELF load range, and
+  every other owned allocation, and requires every naturally aligned access
+  of width 1, 2 or 4 within it to be readable and writable memory
+  (`ByteRange.Accessible`). Ownership grants no access. Keep `read` and
+  `write` as narrow as the routine needs on each input, including failure
+  inputs, so ownership never widens what a routine may touch. A zero-size
+  allocation needs no mapping. Do not mark read-only views owned: they may
+  point into image-owned memory.
 - **Address arithmetic.** Bound scaled indexes and sums in natural numbers
   before using machine addresses. A mathematical range may end at
   `2 ^ 32`. A one-past-end pointer that the RV32 code constructs or returns

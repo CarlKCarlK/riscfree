@@ -180,8 +180,8 @@ theorem correct : CorrectCall Spec linkedImage 4128 := by
   have owned : ∀ k < 4, (args.pointer.toNat + 4 * k + 4 ≤ sp.toNat - 4128 ∨ sp.toNat ≤ args.pointer.toNat + 4 * k) := by
     intro k small
     obtain ⟨element, member, located⟩ := inputMember pointerFits small
-    have apart := (entry.callerOwned ⟨⟨element.toNat, 4⟩, true, false⟩
-      (List.mem_map_of_mem (f := fun address : BitVec 32 => (⟨⟨address.toNat, 4⟩, true, false⟩ : CallerRegion)) member)).2.1
+    have apart := (entry.callerOwned ⟨⟨element.toNat, 4⟩, true, false, false⟩
+      (List.mem_map_of_mem (f := fun address : BitVec 32 => (⟨⟨address.toNat, 4⟩, true, false, false⟩ : CallerRegion)) member)).2.1
     unfold ByteRange.disjoint at apart
     simp only at apart
     omega
@@ -257,8 +257,8 @@ theorem correct : CorrectCall Spec linkedImage 4128 := by
     · subst wide
       refine ⟨by decide, Or.inl fun byte low high => Or.inr ?_⟩
       obtain ⟨element, member, elementAt⟩ := inputMember pointerFits small
-      refine ⟨⟨⟨element.toNat, 4⟩, true, false⟩,
-        List.mem_map_of_mem (f := fun address : BitVec 32 => (⟨⟨address.toNat, 4⟩, true, false⟩ : CallerRegion))
+      refine ⟨⟨⟨element.toNat, 4⟩, true, false, false⟩,
+        List.mem_map_of_mem (f := fun address : BitVec 32 => (⟨⟨address.toNat, 4⟩, true, false, false⟩ : CallerRegion))
           member, rfl, by decide, ?_, ?_⟩
       · show element.toNat ≤ byte; omega
       · show byte + 1 ≤ element.toNat + 4; omega

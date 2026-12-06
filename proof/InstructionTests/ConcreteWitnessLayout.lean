@@ -66,12 +66,46 @@ example : ({ initial with memory := [⟨2 ^ 32 - 1, [0xaa, 0xbb]⟩] }).valid = 
 
 -- Writable grants cannot overlap reserved ELF ranges. The read-only alias
 -- uses the same exact layout check.
-example : initial.Layout 16 [⟨⟨0x6303, 1⟩, true, false⟩] := by concrete_layout
+example : initial.Layout 16 [⟨⟨0x6303, 1⟩, true, false, false⟩] := by concrete_layout
 
-example : ¬ initial.Layout 16 [⟨⟨0x6303, 1⟩, true, true⟩] := by
+example : ¬ initial.Layout 16 [⟨⟨0x6303, 1⟩, true, true, false⟩] := by
   intro layout
   have owned := layout.callerOwned
   revert owned
   decide +kernel
+
+-- An owned allocation outside the image and stack grants nothing and needs
+-- no access permission. Its validity comes from the concrete PMA map.
+private def storage : CallerRegion := { range := ⟨0x8000, 64⟩, read := false, write := false, owned := true }
+
+example : MachineEntry initial.image initial.resume initial.stackTop 16 [storage] initial.machine :=
+  initial.machineEntry (by concrete_layout)
+
+-- An owned metadata object with a read grant, beside separate owned storage.
+example : initial.Layout 16
+    [{ range := ⟨0x7000, 12⟩, read := true, write := false, owned := true }, storage] := by
+  concrete_layout
+
+-- A zero-size owned range needs no separation or mapping, even inside the image.
+example : initial.Layout 16 [{ range := ⟨0x6100, 0⟩, read := false, write := false, owned := true }] := by
+  concrete_layout
+
+-- Ownership of an ELF load range is rejected even without a write grant.
+example : ¬ initial.Layout 16 [{ range := ⟨0x6303, 1⟩, read := false, write := false, owned := true }] := by
+  intro layout
+  have allocations := layout.allocations
+  revert allocations
+  decide +kernel
+
+-- Two owned allocations may not overlap.
+example : ¬ initial.Layout 16 [storage, { storage with range := ⟨0x8020, 64⟩ }] := by
+  intro layout
+  have separate := layout.allocationsSeparate
+  revert separate
+  decide +kernel
+
+-- An unowned grant may overlap an owned allocation.
+example : initial.Layout 16 [storage, { range := ⟨0x8000, 4⟩, read := true, write := false }] := by
+  concrete_layout
 
 end Riscfree.RV32.Concrete

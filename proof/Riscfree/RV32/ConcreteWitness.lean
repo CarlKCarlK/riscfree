@@ -38,6 +38,10 @@ structure Initial.Layout (initial : Initial) (stackBytes : Nat) (regions : List 
     decide (region.range.start + region.range.size ≤ 2 ^ 32) &&
       disjoint region.range (stackRange initial stackBytes) &&
       (!region.write || initial.image.reserved.all (fun reserved => disjoint reserved region.range))) = true
+  allocations : regions.all (fun region =>
+      !region.owned || initial.image.reserved.all (fun reserved => disjoint reserved region.range)) = true
+  allocationsSeparate :
+    ((regions.filter (·.owned)).map (·.range)).Pairwise fun first second => disjoint first second = true
 
 /-- Discharge the finite layout checks of a concrete caller. Each field can
 also be proved directly for witnesses with symbolic parts. -/
@@ -91,12 +95,29 @@ private theorem constantLoaded {initial : Initial} (valid : initial.valid = true
     rw [← physical]
     exact wholeSpaceMatches (BitVec.ofNat 32 address) width widthFits (by rw [logical]; omega)
 
+/-- The concrete machine maps the whole address space readable and writable,
+so every representable range is valid memory. -/
+private theorem wholeSpaceAccessible (initial : Initial) {range : ByteRange}
+    (fits : range.start + range.size ≤ 2 ^ 32) : range.Accessible initial.machine := by
+  intro address width supported _ inside
+  have widthFits : width ≤ 4 := by simp at supported; omega
+  have upper := inside.2.2
+  have positive := inside.1
+  have logical : (BitVec.ofNat 32 address).toNat = address :=
+    (BitVec.toNat_ofNat _ _).trans (Nat.mod_eq_of_lt (by omega))
+  have physical : (BitVec.ofNat 32 address).setWidth 34 = BitVec.ofNat 34 address := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_setWidth, logical, BitVec.toNat_ofNat]
+  refine ⟨[wholeSpaceRegion], wholeSpaceRegion, initial.system.pmaAt _, ?_, rfl, rfl⟩
+  rw [← physical]
+  exact wholeSpaceMatches (BitVec.ofNat 32 address) width widthFits (by rw [logical]; omega)
+
 theorem Initial.machineEntry {initial : Initial} {stackBytes : Nat} {regions : List CallerRegion}
     (layout : initial.Layout stackBytes regions) :
     MachineEntry initial.image initial.resume initial.stackTop stackBytes regions initial.machine := by
   have textChecks := List.all_eq_true.mp layout.textLayout
   refine ⟨?_, ⟨Witness.misaValue, initial.system.misaAt _, by decide⟩,
-    fun _ member => constantLoaded layout.valid member, ?_, ?_⟩
+    fun _ member => constantLoaded layout.valid member, ?_, ?_, ?_, ?_⟩
   · apply initial.system.callEntry initial.snapshot initial.image.program stackBytes
     · intro text member
       have checked := of_decide_eq_true (Bool.and_eq_true_iff.mp (textChecks text member)).1
@@ -131,6 +152,15 @@ theorem Initial.machineEntry {initial : Initial} {stackBytes : Nat} {regions : L
     have reservedChecks := checked.2
     simp only [writable, Bool.not_true, Bool.false_or] at reservedChecks
     exact disjoint_iff.mp (List.all_eq_true.mp reservedChecks reserved reservedMember)
+  · intro region member owned
+    have checked := Bool.and_eq_true_iff.mp (List.all_eq_true.mp layout.callerOwned region member)
+    have fits := of_decide_eq_true (Bool.and_eq_true_iff.mp checked.1).1
+    have reservedChecks := List.all_eq_true.mp layout.allocations region member
+    simp only [owned, Bool.not_true, Bool.false_or] at reservedChecks
+    exact ⟨fun reserved reservedMember =>
+      disjoint_iff.mp (List.all_eq_true.mp reservedChecks reserved reservedMember),
+      wholeSpaceAccessible initial fits⟩
+  · exact layout.allocationsSeparate.imp fun separated => disjoint_iff.mp separated
 
 /-- Supply only the concrete routine's domain and binding proofs in addition to
 the finite layout checks. The stack size is the reviewed budget. -/
