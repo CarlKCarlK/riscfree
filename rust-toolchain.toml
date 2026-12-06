@@ -2,7 +2,7 @@
 # their linked machine code against the proofs, so changing this version
 # requires rerunning it.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 targets = ["riscv32imc-unknown-none-elf", "riscv32im-unknown-none-elf"]
 # `llvm-objdump` disassembles RV32 code, which host binutils cannot.
 components = ["llvm-tools"]

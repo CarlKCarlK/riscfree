@@ -11,7 +11,7 @@ open LeanRV32D LeanRV32D.Functions RV32IM
 open Riscfree.RV32 Riscfree.RawVec
 
 def symbol : String :=
-  "_RINvNtCshXAqeJ8rBSP_12range_insert22range_insert_algorithm12delete_extramNtB4_5ErrorNtB4_10BoundedMapNtB4_11BoundedKeysNCNvB4_16range_insert_u320EB4_"
+  "_RINvNtCs4XsMGQeBKf4_12range_insert22range_insert_algorithm12delete_extramNtB4_5ErrorNtB4_10BoundedMapNtB4_11BoundedKeysNCNvB4_16range_insert_u320EB4_"
 
 def instructions : List (Word × instruction) :=
   [ (0xfc010113, .ITYPE (0xfc0, reg 2, reg 2, .ADDI))
