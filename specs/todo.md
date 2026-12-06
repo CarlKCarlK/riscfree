@@ -75,11 +75,21 @@ active release paths.
   independent BoundedVec reader stopped before formalization because
   ownership could be expressed only by granting write access. The owner
   approved the design. It is implemented in `bb47970`, and the allowlisted
-  reader update was delivered on December 6. Remaining: the owner's
-  re-approval of `popcount128` (digest `de50a07…` becomes `44f3444…`, with
-  meaning proved unchanged by `InstructionTests/LegacyContract.lean`), the
-  recursive-4128 and archived BoundedVec fixtures, and full laptop and
-  hosted acceptance.
+  reader update was delivered on December 6. The owner re-approved all
+  six affected statements on December 6: `popcount128` in the default
+  starter (`44f3444…`) and the recursive-4128 fixture (`07e103c…`), and the
+  four archived BoundedVec statements. Meaning is proved unchanged by
+  `InstructionTests/LegacyContract.lean` for `Behavior` statements.
+  Remaining: full laptop and hosted acceptance.
+- [ ] Deferred assurance (do not block alphas): prove an `OutcomeBehavior`
+  legacy-equivalence theorem, the trap-aware analogue of
+  `Legacy.verifiedCall_of_unowned`. The archived BoundedVec insert
+  statements are `OutcomeBehavior`s, whose re-approval rested on the
+  machine-checked `Legacy.machineEntry_lift` and `Legacy.callPolicy_lift`
+  plus the observation that `OutcomeBehavior` uses regions only through
+  those two definitions. Add it as a source-only test next to the fixture,
+  outside every approval closure, or retire the requirement if the fixture
+  is frozen as a historical archive.
 - [x] Deliver the integrated desktop alpha
   `riscfree-starter-local:alpha-cargo-6008d29` (image
   `sha256:4f11c974781b…`), from source `6008d29` and standalone export
