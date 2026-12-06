@@ -1013,6 +1013,16 @@ and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
   validation logs.
 - [ ] Try the guide and lemmas in fresh reader experiments before claiming
   any reduction in proof-construction effort.
+- [ ] Investigate `grind` against the current pattern of explicit
+  rewriting followed by `omega`, beyond the nine-goal pilot above. Focus on
+  bitvector-to-`Nat` conversions, address arithmetic, and symbolic register
+  updates. Measure proof length, elaboration time, and independent kernel
+  replay time for each approach. Investigate whether a small, carefully
+  selected set of `@[grind]` lemmas (for example the shared no-wrap and
+  address lemmas) simplifies routine proofs without the fragility the pilot
+  saw in default `grind` rule sets; compare against explicit `grind only`
+  lists. Use separate benchmarks built from published routines or
+  synthetic goals; do not modify the independent reader's active proof.
 
 ### Full-domain coverage boilerplate
 
