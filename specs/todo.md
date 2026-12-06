@@ -171,6 +171,20 @@ Start a fresh reader with
 Guarded laptop acceptance and hosted source, standalone, and image checks
 are in progress. The desktop artifact is an experimental alpha.
 
+Known-good hosted checkpoint: `3a04580` on `starter-cargo-linking`
+(reader container network policy, on top of `66b5fdc`). Hosted
+[Verification run 47692636620](https://github.com/CarlKCarlK/riscfree/actions/runs/47692636620)
+passed every job it ran: classification, Lean proofs and linked ELFs,
+linked fixtures and source kernel replay, Rust host and QEMU tests, starter
+verification and regressions, and experiment package verdicts. It was a
+normal push run: `fresh_starter` was skipped, and it ran no full-mode
+verification, standalone export, or image builds. The changed
+`acceptance.sh` passed one offline desktop acceptance run (755 s), but
+`3a04580` has had no full laptop acceptance (`verify`, `image`, `fresh`).
+The last full laptop acceptance is of `66b5fdc`. `3a04580` is the last
+commit before the allocation ownership change and still matches every
+recorded approval. Reuse it as a checkpoint; do not rebuild it.
+
 - [ ] Transfer the harness build and artifact-discovery changes into a
   subsequent starter candidate based on 0.1.9. Make a normal Cargo path
   dependency the common path for every starter example, including the
