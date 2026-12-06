@@ -1321,7 +1321,22 @@ critical path for current experiments.
   clean project proof build took 1,116 s, including 949 s for
   `DecoderNormalForm`. Its replay at about 210 s set the floor for
   `just kernel-check` in that measurement.
+- [ ] Investigate decoding-proof scalability for large instruction tables.
+  The independent BoundedVec reader's 246-instruction memmove table took
+  605 s to build its Sail decoding proof. Consider:
+  - independently checked chunks of the table, composed into the full
+    decoding fact;
+  - parallel elaboration of those chunks as separate Lake modules;
+  - reusable decoding certificates, so an unchanged instruction or table
+    is not decoded again after an unrelated change;
+  - the cost of subsequent kernel replay, measured separately from
+    elaboration, so a faster build does not move the cost into replay.
 
+  Schedule this after the current alpha and acceptance work. Consider a
+  temporary agent working on a separate benchmark, such as a synthetic
+  table or a published routine of similar size, never the reader's table.
+  Do not inspect or interfere with the reader's active proof. Preserve
+  exact Sail decoding semantics and the trusted base.
 
 - [x] Implement and independently validate the specification review and
   approval workflow for 0.1.8.
