@@ -128,7 +128,10 @@ they are more specific.
 
 - **Specification review.** Review what each theorem states, not merely
   whether Lean accepts its proof. Look for unnecessarily restrictive
-  premises, missing postconditions, and vacuous guarantees.
+  premises, missing postconditions, and vacuous guarantees. Use the
+  [specification review checklist](docs/proof-guide.md#specification-review)
+  to check aliasing, ownership, address bounds, memory permissions, and
+  constructor invariants.
 
 - **Pin the toolchain; verify the bytes.** Pin compiler versions
   and compilation settings to make machine code reproducible.
