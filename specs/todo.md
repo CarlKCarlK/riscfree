@@ -89,7 +89,31 @@ active release paths.
   plus the observation that `OutcomeBehavior` uses regions only through
   those two definitions. Add it as a source-only test next to the fixture,
   outside every approval closure, or retire the requirement if the fixture
-  is frozen as a historical archive.
+  is frozen as a historical archive (see the retirement item below; no
+  other statement is an `OutcomeBehavior`).
+- [ ] Retire the archived four-routine BoundedVec fixture
+  (`starter-experiments/bounded-vec`, u32 and Pair) once the new u32-only
+  BoundedVec experiment is verified and ready to replace it.
+  - Archive first: the fixture, its specifications, proofs, approvals,
+    snapshots, and reproduction instructions (exact revision, image, and
+    commands), as a permanent archive under `/mnt/d/` and in Git history
+    (tag the last revision that verifies it).
+  - Then remove it from active CI (`Experiment package verdicts`, the
+    `test-experiment-packages` cases, the laptop `proof-experiments` step),
+    from experiment packaging and the catalog, and from future approval
+    migrations.
+  - Its unique regression coverage, absent from every other active example:
+    trap-aware `OutcomeBehavior` statements and the QEMU expected-trap
+    tests; a linked compiler-builtin callee (`memmove`) with
+    `CallerContext` nested calls; an indirect (pointer-returned) result ABI;
+    one specification instantiated for two element types; 42 checker
+    self-test rejections against 18 for `popcount128`; and a 10,800-line
+    proof that exercises shared infrastructure at scale (it found the
+    coverage-constructor breakage in the ownership migration). Decide which
+    of these the new experiment covers, and preserve the rest as small,
+    separate regressions before retirement.
+  - Retire the deferred `OutcomeBehavior` equivalence item above if nothing
+    else needs it.
 - [x] Deliver the integrated desktop alpha
   `riscfree-starter-local:alpha-cargo-6008d29` (image
   `sha256:4f11c974781b…`), from source `6008d29` and standalone export
@@ -102,6 +126,25 @@ active release paths.
   `popcount128` re-approval is pending. Start a reader with
   `bash scripts/start-reader-alpha.sh ~/deldir/riscfree-starter-cargo-linking/alpha-6008d29.identity <prefix> <trial>`.
   After the re-approvals, rebuild the layer and rerun the smoke.
+- [x] Deliver the re-approved desktop alpha
+  `riscfree-starter-local:alpha-cargo-2c97677` (image
+  `sha256:faede35fac3a…`), from source `2c97677` and standalone export
+  `e644ba3`, a thin layer on `alpha-cargo-66b5fdc`. It carries the six
+  re-approved statements (`60c642f`) and keeps approval snapshots out of
+  proof-free experiment variants (`2c97677`). The fresh-volume smoke passed
+  native tests, QEMU, and `just verify` with statement approval, and all
+  five offline bundle IDs. Start a reader with
+  `bash scripts/start-reader-alpha.sh ~/deldir/riscfree-starter-cargo-linking/alpha-2c97677.identity <prefix> <trial>`.
+  Laptop verify and hosted CI of `2c97677` run in parallel.
+- [x] Found and fixed while building it: approval snapshots quote the full
+  text of `proof/Riscfree/**`, which in the BoundedVec solved variant
+  includes solution modules (`Memmove/*`, `CallerContext`, `OutcomeTrace`,
+  `BoundedVec/Composition`). The bounded-vec proof-free bundles in the
+  local alphas `66b5fdc`, `6008d29` and `60c642f` carried them; the leak
+  checker treated quoted names as public. Nothing was published, and the
+  independent reader's base checkout (`4f97957`) and image contain no
+  snapshots or experiment bundles. Do not use `riscfree-experiment
+  bounded-vec` from those three alpha images for a blind trial.
 
 ## Release and development workflow
 
