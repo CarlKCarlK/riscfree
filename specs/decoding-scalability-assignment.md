@@ -20,9 +20,8 @@ under "Proof tooling and build time"; read it and the neighboring
 
 - `proof/Riscfree/RV32/Decode.lean`, `DecoderNormalForm.lean`,
   `DecodeExamples.lean`, `Supported.lean`, `Fetch.lean`, and how
-  routine instruction tables use them (for example the memmove tables
-  under `proof/Riscfree/RV32/Memmove/` in the starter and
-  `RangeInsert` tables).
+  routine instruction tables use them (for example the `RangeInsert`
+  delete and insert tables and the RawVec instruction tables).
 - `docs/supported-instructions.md`, `docs/build-performance.md`, and
   the `slowest-replays` notes in `justfile` and `verify.just`.
 - `~/.cache/riscfree-decoder/` may hold earlier decoder build results.
@@ -55,7 +54,8 @@ instruction set, or a published routine's table of similar size.
 - Do not modify any other worktree, including
   `../riscfree-starter-cargo-linking` and the primary checkout.
 - Do not inspect or access the independent reader (CChat) workspace, its
-  containers or volumes, or earlier BoundedVec reader solutions. Use
+  containers or volumes, or any BoundedVec solution, including the archived
+  fixture under `starter-experiments/bounded-vec/`. Use
   separate benchmarks: published routines in this repository or synthetic
   goals.
 - Do not change approved specifications (`Spec.lean` files,
