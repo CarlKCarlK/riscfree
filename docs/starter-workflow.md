@@ -124,6 +124,33 @@ multi-architecture index, provenance, and attestation. Record the exact
 source/export SHAs, image digest, CI links, and approval. A development
 image or a GitHub tag alone is not a completed public release.
 
+## Maintain approved examples across releases
+
+Record four independent results for each example.
+
+| Check | What it establishes |
+| --- | --- |
+| Statement approval | The reviewer accepted the behavioral statement, its input coverage obligation, and the shared definitions in its approval digest. |
+| Proof elaboration and kernel replay | The existing Lean certificate builds and the kernel independently checks its declarations. |
+| Linked-byte verification | The linked routine, helper targets, constant data, and image layout agree with the certificate. |
+| Native and QEMU tests | The test inputs produce their expected results. When verification runs QEMU, it uses the ELF the checker just examined. |
+
+Keep the approved examples and their certificates pinned independently of
+the distribution. A change to the statement digest requires human review.
+When compiler, linker, profile, or harness changes affect a linked image,
+compare its entries, instructions, helper calls, reserved ranges, and
+checked constant bytes. Regenerate the affected drafts and update the Lean
+proofs where their inputs changed. The table drafter's `facts` mode prints
+instruction facts that can be checked separately in Lean.
+
+During development, prefer an affected Lean module check, native and QEMU
+smoke, and a focused export or linked-image check. Reuse compatible Lean
+builds. Record which gates ran and the exact artifacts they saw. Complete
+the full pinned acceptance gates above before publishing. Preserve the
+source and export revisions, approved statement digests, checked images,
+bundle identities, and replay results so a later release can reproduce or
+reuse the evidence.
+
 ## Independent reader experiments
 
 Keep the researcher/developer role separate from the reader role. For
