@@ -288,6 +288,16 @@ formal statement before relying on a certificate.
   snapshots, loop induction, localized arithmetic, and constructive
   admissible-call witnesses. Carry the lessons into the agent requirements
   and reader documentation without importing the first reader solution.
+- [x] Integrate reader workflows at `0579c38`, including an advisory ZIP
+  with explicit opt-in for Lean sources, human-confirmed approval
+  retirement, and independent Git projects that preserve the committed
+  tree. Run the focused regressions in starter CI.
+- [x] Apply the workflows to the experimental desktop alpha
+  `riscfree-starter-local:boundedvec-reader-alpha-0579c38`. The alpha
+  starts from the unchanged Rust source and tests with no English draft
+  or approved Lean statement for BoundedVec. Native and QEMU tests,
+  kernel checking of generated facts, advisory ZIP, and standalone
+  project smoke checks passed.
 
 - [x] Establish a fresh reader environment from the accepted pre-BoundedVec
   0.1.9 candidate.
