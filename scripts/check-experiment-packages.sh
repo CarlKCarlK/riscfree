@@ -35,6 +35,7 @@ trap 'rm -rf "$scratch"' EXIT
 
 (cd "$release" && sha256sum --check --quiet SHA256SUMS)
 checks=0
+failures=()
 for bundle in "$release"/*.bundle; do
     name=$(basename "$bundle" .bundle)
     checkout="$scratch/$name"
@@ -101,18 +102,30 @@ test -z "$(git status --porcelain)"
 echo "PASS $variant $verdict"
 CHECK
 )
+    status=0
     if [[ "$image" == --native ]]; then
         python3 "$riscfree/scripts/seed_starter_artifacts.py" "$checkout"
-        (cd "$checkout" && bash -ec "$check" bash "$variant" "$verdict" "$experiment" < /dev/null)
+        (cd "$checkout" && bash -eo pipefail -c "$check" bash "$variant" "$verdict" "$experiment" < /dev/null) ||
+            status=$?
     else
         bash "$checkout/infrastructure/container/wslc.sh" test-volume "$checkout" "$image" \
-            bash -ec "$check" bash "$variant" "$verdict" "$experiment" < /dev/null
+            bash -eo pipefail -c "$check" bash "$variant" "$verdict" "$experiment" < /dev/null ||
+            status=$?
+    fi
+    if (( status != 0 )); then
+        printf 'FAIL %s (exit %s)\n' "$name" "$status" >&2
+        failures+=("$name")
     fi
     rm -rf "$checkout"  # This clone and its seeded Lean artifacts.
     checks=$((checks + 1))
 done
 if (( checks == 0 )); then
     echo "check-experiment-packages: no bundles in $release" >&2
+    exit 1
+fi
+if (( ${#failures[@]} != 0 )); then
+    printf 'check-experiment-packages: %s of %s bundles failed\n' "${#failures[@]}" "$checks" >&2
+    printf '  %s\n' "${failures[@]}" >&2
     exit 1
 fi
 echo "check-experiment-packages: all $checks bundles passed"
