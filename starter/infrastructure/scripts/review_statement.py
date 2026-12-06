@@ -32,6 +32,11 @@ def main():
     symbol = target
     if not re.fullmatch(IDENTIFIER, symbol):
         sys.exit(f"invalid routine symbol: {symbol}")
+    if action == "retire":
+        if arguments:
+            sys.exit("Usage: just retire-statement SYMBOL")
+        retire_approval(symbol)
+        return
     (target,) = arguments
     module = specification_module(target) if target else ""
     test_approval = os.environ.get("RISCFREE_APPROVE_IN_TEST") == "1"
@@ -188,6 +193,31 @@ def save_approval(record, module, sources):
                 outdated.unlink()
     print(f"approved {record}")
     print(f"Saved review sources to {snapshot}. Commit it with {APPROVALS}.")
+
+
+def retire_approval(symbol):
+    """Remove an obsolete active approval while retaining its review snapshot."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        sys.exit("retire-statement: run this yourself, in a terminal")
+    recorded = approval_for(APPROVALS.read_text(encoding="utf-8"), symbol)
+    if recorded is None:
+        sys.exit(f"retire-statement: no active approval for {symbol}")
+    print(f"Active approval: {recorded}")
+    if input(f"To retire this approval, type {symbol}: ") != symbol:
+        sys.exit("retire-statement: approval retained")
+
+    lock_path = Path("target/checks/statement-approval.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        text = APPROVALS.read_text(encoding="utf-8")
+        if approval_for(text, symbol) != recorded:
+            sys.exit("retire-statement: approval changed during review; run the command again")
+        prefix = [*SNAPSHOT_COMMENT.split(), symbol]
+        lines = (line for line in text.splitlines(keepends=True)
+                 if line.split()[:1] != [symbol] and line.split()[:len(prefix)] != prefix)
+        atomic_write(APPROVALS, "".join(lines).encode("utf-8"))
+    print(f"Retired the approval for {symbol}. The saved review snapshot is still on disk.")
 
 
 def approval_for(text, symbol):

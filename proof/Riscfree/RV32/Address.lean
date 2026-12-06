@@ -34,6 +34,15 @@ theorem addImmediateToNat {base : BitVec 32} {immediate : BitVec 12} {offset : N
   rw [extended]
   exact addOffsetToNat fits
 
+/-- Subtract a natural offset from a machine address without underflow. -/
+theorem subOffsetToNat {width : Nat} {base : BitVec width} {offset : Nat}
+    (fits : offset ≤ base.toNat) :
+    (base - BitVec.ofNat width offset).toNat = base.toNat - offset := by
+  have magnitude : (BitVec.ofNat width offset).toNat = offset :=
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt fits base.isLt)
+  have ordered : BitVec.ofNat width offset ≤ base := BitVec.le_def.mpr (by rw [magnitude]; exact fits)
+  rw [BitVec.toNat_sub_of_le ordered, magnitude]
+
 /-- Subtract the magnitude of a negative RV32 immediate without underflow.
 The bitvector equation identifies the immediate, and the natural bound
 proves the subtraction is representable. -/

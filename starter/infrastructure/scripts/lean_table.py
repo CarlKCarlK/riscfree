@@ -1,6 +1,6 @@
 """Draft the Lean instruction table of a linked routine.
 
-Usage: python3 infrastructure/scripts/lean_table.py <llvm-objdump> <ELF> <symbol>
+Usage: python3 infrastructure/scripts/lean_table.py <llvm-objdump> <ELF> <symbol> [--facts]
 
 Reads the routine's words from the ELF symbol table and section headers, as
 the Lean linked-byte check does, decodes each RV32IM word's fields into the
@@ -18,9 +18,11 @@ names the word, its byte offset, its disassembly, and its excluded family: no
 table is printed, because no proof can cover such a routine.
 
 `--words <hex word>...` prints the AST of each word, or `unsupported: <family>`,
-for the agreement tests.
+for the agreement tests. `--facts` also drafts lemmas for the table length,
+instruction indexing, sign-extended immediates, and direct targets.
 """
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
@@ -38,13 +40,17 @@ def main() -> int:
             except Unsupported as family:
                 print(f"unsupported: {family}")
         return 0
-    if len(sys.argv) != 4:
-        print(__doc__, file=sys.stderr)
-        return 2
-    objdump, elf, symbol = sys.argv[1:]
-    words = linked_words(Path(elf), symbol)
-    comments = disassembly(objdump, elf, symbol)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("objdump")
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("symbol")
+    parser.add_argument("--facts", action="store_true")
+    arguments = parser.parse_args()
+    symbol = arguments.symbol
+    words = linked_words(arguments.elf, symbol)
+    comments = disassembly(arguments.objdump, str(arguments.elf), symbol)
     lines = []
+    instructions = []
     for index, word in enumerate(words):
         comment = comments[index] if index < len(comments) else ""
         try:
@@ -57,10 +63,48 @@ def main() -> int:
             return 1
         prefix = "  [ " if index == 0 else "  , "
         lines.append(f"{prefix}(0x{word:08x}, {ast})  -- {4 * index:3}: {comment}")
+        instructions.append(ast)
     print("def instructions : List (BitVec 32 × instruction) :=")
     print("\n".join(lines))
     print("  ]")
+    if arguments.facts:
+        print()
+        print("\n".join(instruction_facts(instructions)))
     return 0
+
+
+SIGNED_IMMEDIATES = {"ITYPE": 12, "LOAD": 12, "STORE": 12, "JALR": 12, "BTYPE": 13, "JAL": 21}
+
+
+def instruction_facts(instructions: list[str]) -> list[str]:
+    lines = [f"theorem instructionsCount : instructions.length = {len(instructions)} := rfl"]
+    for index, instruction in enumerate(instructions):
+        lines.extend([
+            "",
+            f"theorem instruction{index} :",
+            f"    (instructions[{index}]'(by rw [instructionsCount]; decide)).2 = {instruction} := rfl",
+        ])
+        constructor, _, operands = instruction.partition(" (")
+        width = SIGNED_IMMEDIATES.get(constructor.removeprefix("."))
+        if width is None:
+            continue
+        immediate = int(operands.split(",", 1)[0], 0)
+        signed = immediate - (1 << width) if immediate >= (1 << (width - 1)) else immediate
+        lines.append(
+            f"theorem instructionImm{index} : ({hex(immediate)} : BitVec {width}).signExtend 32"
+            f" = {signed % 2**32:#x}#32 := rfl"
+        )
+        if constructor in (".BTYPE", ".JAL"):
+            offset = 4 * index
+            target = (offset + signed) % 2**32
+            lines.extend([
+                f"theorem instructionTarget{index} :",
+                f"    ({offset} : BitVec 32) + ({hex(immediate)} : BitVec {width}).signExtend 32"
+                f" = {target:#x}#32 ∧ ({target:#x}#32).toNat % 4 = {target % 4} := by",
+                f"  rw [instructionImm{index}]",
+                "  exact ⟨by decide, by decide⟩",
+            ])
+    return lines
 
 
 def linked_words(elf: Path, symbol: str) -> list[int]:
@@ -75,6 +119,10 @@ def linked_words(elf: Path, symbol: str) -> list[int]:
     data = elf.read_bytes()[offset + address - base: offset + address - base + size]
     if size % 4 or address % 4:
         sys.exit(f"{symbol} is not a whole number of aligned 32-bit words")
+    section_size = int(row[2], 16)
+    if not (size and base <= address and address - base + size <= section_size
+            and len(data) == size):
+        sys.exit(f"{symbol} does not have a complete nonempty range in .text")
     return [int.from_bytes(data[start:start + 4], "little") for start in range(0, size, 4)]
 
 

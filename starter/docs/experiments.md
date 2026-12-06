@@ -90,3 +90,35 @@ article or catalog names. The catalog in `infrastructure/experiments.json`
 records each variant's commit ID, which identifies every file in it,
 including `infrastructure/RISCFREE_EXPORT.toml` with the riscfree commit the
 experiment was generated from.
+
+## Start a standalone reader project
+
+Start an English-first exercise in a new workspace with the given Rust
+source, tests, and general specification checklist. Use a single-commit
+checkout with no remote and no previous approval or routine certificate.
+Use a new home volume and keep any prior checkout or solved bundle outside
+the container. For a blind trial, disable access to solution repositories
+in both the container and the agent's tools.
+
+Run `just test`, `just emulate`, and `just setup`. Record the proposed
+behavior in English and discuss it with the reviewer before drafting a Lean
+statement. Use [Specification review](proof-guide.md#specification-review)
+to examine the domain, outcomes, and memory model. Only the person runs
+`just approve-statement`. When replacing an example in a non-blind
+checkout, a reviewer can run `just retire-statement OLD_SYMBOL` to retire
+an obsolete approval independently of its proof files. Commit the updated
+approval file after reviewing the removed record and preserve the saved
+review snapshot.
+
+## Prepare material for an outside reviewer
+
+Copy the relevant Rust source and tests and your draft English specification
+to a new review folder. Include the toolchain pin, exact question, and any
+diagnostic needed to answer it. Once a Lean statement exists, run
+`just review-statement SYMBOL path/to/Spec.lean > statement-review.txt`.
+To review a question about the compiled ABI, capture
+`just disasm SYMBOL > linked-disassembly.txt` from the same checkout.
+Review these files before sharing them. The reviewer needs the relevant
+material, so share the selected files without repository history, agent
+state, credentials, or reference solutions. Advice does not confer statement
+approval.

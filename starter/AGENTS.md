@@ -10,11 +10,11 @@ and `proof/Routines/Popcount128.lean`. An experiment workspace may hold other
 functions instead, and a proof-free experiment workspace keeps the approved
 specifications but has no proofs; its `README.md` describes the workspace.
 A person may also run `just reset-proof <symbol>`, which removes the
-statement, proof, table, nonvacuity, registry entry, and approval. The usual
-task is then to rebuild the proof: write the Lean statement of its
-specification, have the person approve it, prove it, and prove that its
-premises can hold. If the approved statement is already present, keep it and
-prove it. The same steps verify a new function. `docs/proof-guide.md`
+statement, proof, table, input coverage proof, registry entry, and approval.
+If the exercise starts from English, agree on the behavior before writing a
+Lean statement. Have the person approve that statement, then prove it and
+establish input coverage. If an approved statement is already present, keep
+it and prove it. The same steps verify a new function. `docs/proof-guide.md`
 explains the infrastructure and gives the shape of each file you write.
 
 If the proof files are absent, do not look for the original proof elsewhere
@@ -50,7 +50,7 @@ Keep them apart, in what you run and in what you report:
 | The instruction table and its decoding theorem | `proof/Routines/<Name>/Code.lean`, drafted by `just draft-table` |
 | The statement to be reviewed | `proof/Routines/<Name>/Spec.lean` |
 | The proof | `proof/Routines/<Name>.lean` |
-| Nonvacuity | `proof/Routines/<Name>/Nonvacuity.lean` |
+| Input coverage and domain satisfiability | `proof/Routines/<Name>/` (existing examples use `Nonvacuity.lean`) |
 | The registry entry | `proof/Routines.lean` |
 
 Add the routine's cases to `tests/integration.rs` and call them from
@@ -61,7 +61,10 @@ the [specification review checklist](docs/proof-guide.md#specification-review).
 Import `Riscfree.RV32.Instructions` and reuse the step lemmas listed in
 [Supported instructions](docs/supported-instructions.md). You may add general
 lemmas under `proof/Riscfree/` when a routine needs one. Preserve the meaning
-of existing definitions.
+of existing definitions. For longer traces, use generated instruction facts,
+small block lemmas over symbolic states, and induction over the blocks.
+Keep arithmetic and witness construction in small lemmas. See
+[Structuring larger proofs](docs/proof-architecture.md).
 
 ## Prove a concrete counterexample
 
@@ -85,7 +88,8 @@ Never edit these to make a check pass. If one seems wrong, stop and ask.
 - The Rust function under verification. Changing it changes the machine
   code, and the task is to verify the function as given.
 - The approval records and review snapshots in `proof/Routines/`. Only a
-  person records an approval, with `just approve-statement`.
+  person records or retires an approval, with `just approve-statement` or
+  `just retire-statement`.
 - The meaning of `proof/Riscfree/`. Adding lemmas is fine; weakening,
   removing, or redefining `MachineMode`, `CodeImage`, `run`, `step`, or any
   definition a statement uses changes every statement that depends on it,

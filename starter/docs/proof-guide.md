@@ -189,11 +189,14 @@ for what the digest covers.
    `syncReadPC`. Use `syncFrame` for preserved registers. Provide the stack
    size along with correctness and coverage.
 
-## `Nonvacuity.lean`
+## Input coverage and domain satisfiability
 
-Prove `CoversDomain Spec linkedImage stackBytes` for the same input domain,
-entry predicate, image and bound as correctness. Also exhibit a value in the
-domain. In the default starter's witness proof,
+Prove **input coverage** with `CoversDomain Spec linkedImage stackBytes`.
+Use the same input domain, entry predicate, image, and stack bound as
+correctness. Coverage requires an
+admissible machine call for every approved abstract input. Domain
+satisfiability requires at least one input in that domain. In the default
+starter's witness proof,
 `proof/Routines/Popcount128/Nonvacuity.lean`, `coversEveryInput` splits each
 128-bit value into four words and realizes it in a concrete machine at the
 checked entry. Show that each intended semantic outcome and important
@@ -203,6 +206,10 @@ boundary case can occur.
 with the linked code, the supplied data and argument registers, and return
 address `Witness.returnTo`. The witness lemmas establish the relevant ABI
 and memory facts.
+
+For longer routines and helper calls, see [Structuring larger proofs](proof-architecture.md).
+It explains generated instruction facts, block summaries, and layered
+witness memory. The original popcount proof already establishes input coverage.
 
 ## The registry
 
