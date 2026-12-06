@@ -29,7 +29,30 @@ they are more specific.
 - Do not merge unrelated development branches, overwrite another agent's
   work, or advance shared starter release refs outside the assigned scope.
 
-## Starter releases: prioritize local experiments and parallel CI
+## Alpha-first development
+
+Minimizing the time until a usable desktop alpha exists is a primary
+development objective. These rules apply to starter, reader, and
+infrastructure work; the [starter workflow](docs/starter-workflow.md)
+gives the procedures.
+
+- Identify the critical path to the next alpha and work it first. Full
+  production acceptance is not on that path.
+- Start expensive laptop and hosted acceptance in parallel with alpha
+  preparation, on the same pinned revision, rather than as a prerequisite.
+- Reuse compatible build caches, images, and completed verification
+  results. Rebuild or recheck only what a change can affect.
+- Prefer a small, tested update to an active reader's shared
+  infrastructure over rebuilding its image or restarting its experiment.
+- Leave running acceptance jobs alone unless there is a concrete reason
+  to cancel them.
+- When a human approval blocks one activity, continue independent work.
+- Keep alpha readiness, full acceptance, and publication distinct. Deliver
+  each alpha with its outstanding checks and known limitations, including
+  any check that fails only because an approval is pending. Never bypass
+  specification approval or a release gate.
+
+## Starter releases: laptop, hosted CI, and publication
 
 - Run expensive builds, full verification, production image builds, and
   regression matrices on the laptop. Use the desktop for editing, lightweight
@@ -48,12 +71,9 @@ they are more specific.
   laptop's caches in `~/.cache/riscfree-starter-local-ci/` and keep logs in
   `~/deldir/riscfree-starter-local-ci/`.
 - After basic smoke tests pass, pin the candidate revision and build a
-  locally tagged desktop alpha using compatible cached artifacts. Start the
-  guarded laptop CI and regression matrix on the same revision in parallel.
-  As soon as the alpha is usable, give the owner its tag, fresh-reader
-  commands, and any checks still pending. Continue monitoring and report
-  failures. Distinguish the alpha, locally accepted production candidate,
-  and public release.
+  locally tagged desktop alpha from compatible cached artifacts, as
+  described under alpha-first development. Continue monitoring the
+  parallel acceptance runs and report failures.
 - Once a production candidate is committed, start local CI and hosted
   GitHub Actions CI concurrently. Start eligible hosted checks on the
   candidate while respecting active release reservations on shared refs.

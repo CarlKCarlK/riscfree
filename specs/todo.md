@@ -80,6 +80,18 @@ active release paths.
   meaning proved unchanged by `InstructionTests/LegacyContract.lean`), the
   recursive-4128 and archived BoundedVec fixtures, and full laptop and
   hosted acceptance.
+- [x] Deliver the integrated desktop alpha
+  `riscfree-starter-local:alpha-cargo-6008d29` (image
+  `sha256:4f11c974781b…`), from source `6008d29` and standalone export
+  `a2e9026`. It combines the 0579c38 reader workflows, the reader container
+  network policy, and allocation ownership. A thin layer on
+  `alpha-cargo-66b5fdc` adds the regenerated experiment catalog and
+  proof-free bundles, reusing the prebuilt Lean libraries. The fresh-volume
+  smoke passed native tests, QEMU, the Lean proof build, the axiom audit, and
+  all five offline bundle IDs. Statement approval fails only because the
+  `popcount128` re-approval is pending. Start a reader with
+  `bash scripts/start-reader-alpha.sh ~/deldir/riscfree-starter-cargo-linking/alpha-6008d29.identity <prefix> <trial>`.
+  After the re-approvals, rebuild the layer and rerun the smoke.
 
 ## Release and development workflow
 

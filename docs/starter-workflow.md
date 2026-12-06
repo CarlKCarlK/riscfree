@@ -62,8 +62,10 @@ alpha tag and separate reader volumes; never modify the prior baseline.
 Before handing over an alpha, check source/export provenance and cache
 validity, run baseline `just verify` in a clean reader checkout, and run
 focused regressions for changed trusted components. Preserve linked-byte,
-approval, and axiom checks. Report exactly which production acceptance
-checks have not run. A partially tested alpha is not a published release.
+approval, and axiom checks. An alpha may be delivered while a check fails
+only because a human approval is pending; report that failure, and never
+approve, weaken, or skip the check to make the alpha pass. Report exactly
+which production acceptance checks have not run. A partially tested alpha is not a published release.
 If cache validity is uncertain, rebuild the affected modules.
 
 Give the owner the exact image name, export revision, startup commands,
