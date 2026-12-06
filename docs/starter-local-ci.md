@@ -176,10 +176,12 @@ just local-ci --source "$source_checkout" reader --tag "$candidate_tag" try-a
 just local-ci --source "$source_checkout" reader --tag "$candidate_tag" try-b
 ```
 
-Each experiment has its own volume. Reusing a name resumes its checkout
-and build caches. Images use `riscfree-starter-local:<tag>`, and reader
-volumes use `riscfree-starter-local-ci-reader-<name>`. Use a fresh volume
-name for a new baseline. The reader recipe commits a regenerated export
+Each experiment has its own container, workspace volume, and home volume.
+Reusing a name resumes its checkout, build caches, and agent sign-ins.
+Images use `riscfree-starter-local:<tag>`, and reader containers and
+volumes use `riscfree-starter-local-ci-reader-<name>`. Use a fresh name for
+a new baseline. Attach with the printed `wslc exec -it <name> bash` command
+or from VS Code. The reader recipe commits a regenerated export
 locally, so the commit SHA can differ from the standalone export commit.
 Before starting the experiment, check the source commit in
 `infrastructure/RISCFREE_EXPORT.toml` and compare the tracked file contents
@@ -191,6 +193,27 @@ local runs with `just local-ci image --engine docker`.
 For heavy work, prefer the SSH launcher, which adds the thermal guard.
 Direct `just local-ci` runs take the build lock and need separate thermal
 monitoring.
+
+### Container network policy
+
+Interactive reader containers run detached (`-d`, `sleep infinity`) on the
+bridge network so AI coding agents inside can authenticate. WSL Containers
+cannot connect an existing `--network none` container to the bridge, so the
+reader container must be created bridged. Offline acceptance tests and
+temporary preparation containers, such as volume cloning, Git cleanup, and
+disposable test volumes, use `--network none`.
+
+On starter source revisions from `3a04580`, start reader containers only
+through `starter/infrastructure/container/wslc.sh start-reader <name> <image>`.
+It resumes an existing reader only if that container is bridged and uses
+the requested image. The reader recipe uses it, and so does
+`scripts/start-reader-alpha.sh <identity file> <prefix> <trial>`, which
+starts a fresh trial from a locally tagged reader alpha after checking the
+image ID and the one-commit checkout. Use it instead of a hand-written
+per-alpha launcher. `scripts/test_container_launch.py` checks the policy
+with a fake container engine. The Docker engine's reader uses the same
+flags but does not resume; restart an existing Docker reader with
+`docker start <name>`.
 
 ### Disposable desktop checks
 

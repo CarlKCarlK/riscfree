@@ -159,6 +159,12 @@ reader volume. Do not provide previous solutions, witnesses, or developer
 handoffs to reader agents. Use exactly the intended starter source and
 matching image, whether alpha, accepted candidate, or published release.
 
+Run each interactive reader container detached on the bridge network, so
+the reader's AI coding agent can authenticate. Keep offline acceptance
+tests and temporary preparation containers network-isolated. Follow the
+[container network policy](starter-local-ci.md#container-network-policy);
+a container's network cannot be changed after it starts.
+
 1. Start a fresh container or restore a verified experimental baseline.
    Follow the starter README and verify the checkout against the intended
    export. For a regenerated local export, check the source manifest and

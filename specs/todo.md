@@ -70,6 +70,13 @@ active release paths.
 - [ ] Adopt and validate [common Cargo linking for the QEMU harness](#common-cargo-linking-for-the-qemu-harness)
   for the next starter candidate. Transfer the infrastructure separately
   from the independent BoundedVec reader experiment.
+- [ ] Resolve [allocation ownership](allocation-ownership-spec.md) in the
+  shared call contract. This is on the Paper 1 critical path. The
+  independent BoundedVec reader stopped before formalization because
+  ownership could be expressed only by granting write access. The proposal
+  is awaiting owner review. After approval, deliver the infrastructure
+  update to the running reader without discarding its work or exposing
+  solutions, and keep full acceptance off its critical path.
 
 ## Release and development workflow
 
@@ -317,6 +324,15 @@ formal statement before relying on a certificate.
   executable-specific panic handling.
 - [x] Verify and replay the two routines against the first reader's approved
   specifications and archive the completed branch.
+- [ ] The second reader found that `CallerRegion` combines permission with
+  ownership: a range is separated from image memory only if it is
+  writable. A specification cannot name image ranges, and placeholder or
+  literal addresses either say nothing or tie the statement to one build.
+  Review found that byte-width PMA validity is insufficient and that
+  changing `callerOwned` would break archived proofs. The general design
+  in [allocation ownership](allocation-ownership-spec.md) adds an `owned`
+  flag that grants no access, plus width-aware validity and separation
+  clauses, and proves that existing statements keep their meaning.
 - [ ] In the second trial, use the shared checklist when reviewing invalid
   inputs, capacity failures, allocation ownership, input coverage, and
   the permissions used by compiler helpers. Record the reviewed English
@@ -884,6 +900,23 @@ specifications.
 - [ ] Review the continuation milestone and measure proof-construction
   effort in a fresh trial before any release integration. Use full
   diagnostics and failed attempts as primary measures.
+- [ ] Prioritize kernel-checked symbolic instruction execution automation
+  as the next proof-infrastructure research step. In the recursive
+  correctness experiment, one Lean elaboration run exceeded 600 s even
+  after reporting several errors. Record this elaboration cost separately
+  from the mathematical difficulty of induction: the reader was still
+  struggling with the mechanical proofs of individual instructions.
+  Preserve the complete build log for the symbolic-execution research.
+  - Reduce repetitive per-instruction lemmas and snapshot bookkeeping.
+  - Automatically expose address bounds, alignment facts, and unchanged
+    register fields to arithmetic tactics.
+  - Investigate reusable symbolic execution of basic blocks.
+  - Support inductive reasoning about loops and recursive calls.
+  - Use the recursive popcount correctness experiment as an initial
+    case study, with held-out implementations for evaluation.
+  - Measure proof size, AI construction time, failed builds,
+    elaboration time, and independent kernel replay time.
+  - Preserve exact Sail semantics and the existing trust model.
 
 ### Arithmetic and memory-layout automation
 
