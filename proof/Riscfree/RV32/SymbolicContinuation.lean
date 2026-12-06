@@ -92,6 +92,17 @@ theorem writeValueOther (state : Concrete.Snapshot) (pc : BitVec 32)
     (state.write pc destination value).value observed = state.value observed :=
   if_neg different
 
+/-- Read the new value of the destination register. -/
+theorem writeValueSame (state : Concrete.Snapshot) (pc : BitVec 32)
+    (destination : Fin 32) (value : BitVec 32) :
+    (state.write pc destination value).value destination = value :=
+  if_pos rfl
+
+/-- Normalize observations of concrete snapshot writes. Unknown register
+indices require an explicit disequality in the local context. -/
+macro "symbolic_regs" : tactic => `(tactic|
+  simp (disch := first | assumption | decide) only [writeValueSame, writeValueOther])
+
 end Symbolic
 
 end Riscfree.RV32

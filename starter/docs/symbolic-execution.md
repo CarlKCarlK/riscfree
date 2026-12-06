@@ -22,8 +22,10 @@ The starting PC must be 28 bytes relative to the image base. Pass the
 supplied index to the edge tactic so it selects that table entry. The example
 uses the same stack bounds after each instruction, which works when the
 three instructions leave `sp` unchanged. For an `sp` update, supply the new
-bound separately. Supported ALU operations are ADDI, ANDI, OR, ADD, SRLI,
-and SLLI with a nonzero destination. Use `symbolic_beq context at index`
+bound separately. Supported operations with a nonzero destination are ADDI, ANDI, OR,
+ADD, SRLI, SLLI, AND, SUB, XORI, and AUIPC. For AUIPC, write the
+destination value as `base + relativePC + (immediate ++ 0#12)` if Lean
+needs the exact endpoint expression. Use `symbolic_beq context at index`
 at the end of a block. Prove target alignment and both stack facts. The
 ending PC is conditional, so prove the two reachable continuations
 separately. For an unconditional JAL with x0 as its link destination, use
@@ -105,6 +107,9 @@ Give the starting snapshot explicitly if Lean tries to recover it from
 a large synchronized machine. Give the predicate with `(post := ...)`
 when Lean cannot infer the continuation. The continuation must prove the
 same goal for an agreeing register file.
+Use `symbolic_regs` on a goal that reads through snapshot writes. The
+tactic rewrites only register observations. It compares literal register
+indices by decision and uses a local disequality for symbolic indices.
 Use `same` at the indices you need. Keep the actual memory frame, and
 transport facts about it with the checked store and frame lemmas.
 

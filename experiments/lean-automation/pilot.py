@@ -22,10 +22,14 @@ OPTIONS = "set_option Elab.async false\nset_option autoImplicit false\nset_optio
 
 def run(command, work, env, log, *, allow_failure=False):
     started = time.monotonic()
-    result = subprocess.run(
-        command, cwd=work, env=env, text=True, check=False, timeout=240,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    )
+    try:
+        result = subprocess.run(
+            command, cwd=work, env=env, text=True, check=False, timeout=240,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+    except subprocess.TimeoutExpired as error:
+        log.write_bytes(error.output or b"")
+        raise RuntimeError(f"{command} timed out, see {log}") from error
     log.write_text(result.stdout)
     if result.returncode and not allow_failure:
         raise RuntimeError(f"{command} failed, see {log}")

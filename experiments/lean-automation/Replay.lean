@@ -7,7 +7,10 @@ open Lean
 -- Adapted from scripts/KernelCheck.lean. Each proof is replayed with its
 -- generated auxiliaries against the same imported environment.
 unsafe def main (arguments : List String) : IO UInt32 := do
-  let [module] := arguments | throw (IO.userError "expected one module name")
+  let (module, reportAxioms) ← match arguments with
+    | [module] => pure (module, false)
+    | [module, "--report-axioms"] => pure (module, true)
+    | _ => throw (IO.userError "expected one module name and optional --report-axioms")
   initSearchPath (← findSysroot)
   let mFile ← findOLean module.toName
   let files ← #[mFile, OLeanLevel.server.adjustFileName mFile,
@@ -49,9 +52,10 @@ unsafe def main (arguments : List String) : IO UInt32 := do
       ("disjointBelow", `Riscfree.RV32.ByteRange.disjointBelow)] do
       if name.toString.startsWith s!"pilot_{goal}_" && audit.visited.contains original then
         throw (IO.userError s!"{name} uses the original proof {original}")
-    for axiomName in audit.axioms do
-      unless [`propext, `Classical.choice, `Quot.sound].contains axiomName do
-        throw (IO.userError s!"unexpected axiom {axiomName} in {name}")
+    unless reportAxioms do
+      for axiomName in audit.axioms do
+        unless [`propext, `Classical.choice, `Quot.sound].contains axiomName do
+          throw (IO.userError s!"unexpected axiom {axiomName} in {name}")
     IO.println s!"REPLAY {name} {elapsed} {audit.axioms}"
   env.freeRegions
   return 0
