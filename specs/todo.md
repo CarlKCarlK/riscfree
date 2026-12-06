@@ -990,6 +990,33 @@ and `trials.csv` are in `~/deldir/riscfree-lean-automation-pilot/results/`.
 - [ ] Try the guide and lemmas in fresh reader experiments before claiming
   any reduction in proof-construction effort.
 
+### Full-domain coverage boilerplate
+
+Deferred: do not implement until the analysis below is done. Full-domain
+coverage proofs (`CoversDomain` and the `Nonvacuity` witnesses) need
+substantial Lean work that is mostly shared infrastructure, not routine
+reasoning. Even the four-instruction BoundedVec constructor needed
+substantial proof in three areas:
+
+- concrete layout construction: placing the image, stack, and caller
+  regions, and proving their bounds and disjointness;
+- allocation separation: the `MachineEntry` clauses for owned allocations,
+  which grew with the allocation ownership change;
+- register initialization: building the entry register file and proving
+  `CallEntry`, `misa`, and argument-register facts.
+
+Work items:
+
+- [ ] After the independent BoundedVec reader experiment finishes, analyze
+  its final coverage proofs for reusable abstractions, such as layout
+  constructors with built-in separation proofs, register-file builders, and
+  extensions of `ConcreteWitness`. Consider assigning the analysis to a
+  separate temporary agent that reads only the finished, exported proofs.
+  Do not inspect the reader's workspace while the experiment runs.
+- [ ] Propose the abstractions for review, with measured line counts
+  before and after on the BoundedVec and `popcount128` coverage proofs.
+  Keep the trusted base and approval closures unchanged.
+
 ### Proof robustness
 
 Both `omega` and `grind` produce kernel-checked proofs. Track soundness,
