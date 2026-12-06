@@ -96,13 +96,18 @@ jobs:
           just test-experiment-packages
           just export-starter "$RUNNER_TEMP/starter"
           (cd "$RUNNER_TEMP/starter" && just emulate)
-          just export-starter "$RUNNER_TEMP/starter-rust-method"
-          bash scripts/starter-cargo-regressions.sh "$RUNNER_TEMP/starter-rust-method"
+          (
+            method=$(mktemp -d "$RUNNER_TEMP/starter-rust-method.XXXXXXXX")
+            trap 'rm -rf -- "$method"' EXIT
+            just export-starter "$method"
+            bash scripts/starter-cargo-regressions.sh "$method"
+          )
           if [[ -f "$RUNNER_TEMP/starter/infrastructure/examples/boundedvec.patch" ]]; then
-            example="$RUNNER_TEMP/bounded-vec-source"
-            just export-starter "$example"
             (
-              cd "$example"
+              example=$(mktemp -d "$RUNNER_TEMP/bounded-vec-source.XXXXXXXX")
+              trap 'rm -rf -- "$example"' EXIT
+              just export-starter "$example"
+              cd "$example" || exit 1
               git init -q
               git add -A
               just example boundedvec
