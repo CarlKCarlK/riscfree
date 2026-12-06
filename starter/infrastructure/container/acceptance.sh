@@ -43,12 +43,14 @@ case "$engine" in
     *) echo "acceptance: unknown container engine $engine" >&2; exit 2 ;;
 esac
 
+# Acceptance runs offline: every container has no network, so a step that
+# needs a download fails here rather than passing on a connected machine.
 container() {
     if [[ "$engine" == wslc ]]; then
         # The Windows CLI prints CRLF, including for Linux console output.
-        "$cli" run --pull never "$@" | tr -d '\r'
+        "$cli" run --pull never --network none "$@" | tr -d '\r'
     else
-        "$cli" run "$@"
+        "$cli" run --network none "$@"
     fi
 }
 
@@ -123,7 +125,7 @@ echo "| Fresh clone to \`just verify\` passing (image already pulled) | $verify_
 
 # rustfmt and Clippy are installed for the pinned toolchain. Without a
 # network, rustup cannot download them on demand, so this checks the image.
-container --rm --network none --user "$owner" "${workspace[@]}" "$image" sh -ec '
+container --rm --user "$owner" "${workspace[@]}" "$image" sh -ec '
     channel=$(sed -n "s/^channel = \"\(.*\)\"$/\1/p" rust-toolchain.toml)
     for component in rustfmt clippy; do
         rustup component list --installed | grep -qx "$component-.*"

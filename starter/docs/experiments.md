@@ -67,20 +67,21 @@ give the experiment its own workspace and home volumes. With WSL Containers,
 in PowerShell:
 
 ```powershell
-wslc run --rm -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.10 riscfree-experiment popcount --destination /workspace/riscfree-starter
-wslc run -d --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.10 sleep infinity
+wslc run --rm --network none -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.10 riscfree-experiment popcount --destination /workspace/riscfree-starter
+wslc run -d --network bridge --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.10 sleep infinity
 ```
 
 The first command creates the proof-free checkout in the new volume at the
-usual path. The second starts a container for it, as in steps 1 to 4 of the
+usual path; it needs no network. The second starts a container for it in the
+background on the bridge network, so an AI coding agent can sign in, as in steps 1 to 4 of the
 [VS Code guide](vscode.md), with a new home volume, so no earlier agent
 conversation or memory carries over. Attach VS Code to `popcount-trial` and
 open `/workspace/riscfree-starter`. With Docker, use the same `docker run`
 options.
 
 The riscfree repository is public and contains the solutions. An agent with
-web access can find them; tell it not to look, or restrict its network
-access.
+web access can find them; tell it not to look. The agent needs the network
+to sign in, so restrict its web tools rather than the container's network.
 
 ## Reproducibility
 

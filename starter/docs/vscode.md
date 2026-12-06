@@ -28,11 +28,12 @@ wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.10
 Then start the container:
 
 ```powershell
-wslc run -d --name riscfree-starter -v riscfree-starter:/workspace -v riscfree-starter-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.10 sleep infinity
+wslc run -d --network bridge --name riscfree-starter -v riscfree-starter:/workspace -v riscfree-starter-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.10 sleep infinity
 ```
 
 This starts a container named `riscfree-starter` in the background and
-returns to PowerShell. The first start copies the compiled Lean libraries into
+returns to PowerShell. The bridge network lets an AI coding agent in the
+container sign in. The first start copies the compiled Lean libraries into
 the checkout (about a minute); wait for it before step 3. The second volume,
 `riscfree-starter-home`, keeps VS Code's server, its extensions, and any coding
 agent you install, from one session to the next.

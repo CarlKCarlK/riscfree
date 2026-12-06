@@ -365,7 +365,8 @@ def setup_reader(run, args, source, exported, volume, image):
         return
     mount = str(exported)
     run.step("reader-clone", source, [
-        "docker", "run", "--pull", "never", "--rm", "--user", "root", "--entrypoint", "sh",
+        "docker", "run", "--pull", "never", "--rm", "--network", "none", "--user", "root",
+        "--entrypoint", "sh",
         "-v", f"{volume}:/workspace", "-v", f"{mount}:/src:ro", image, "-ec",
         'if [ ! -d /workspace/riscfree-starter/.git ]; then '
         'staging=$(mktemp -d /workspace/.clone.XXXXXXXX); '
@@ -419,9 +420,14 @@ def containers(run, args, commit):
             volume = f"riscfree-starter-local-ci-reader-{args.name}"
             print(f"Reader volume: {volume}", flush=True)
             setup_reader(run, args, source, exported, volume, tag)
-            cli = wslc() if args.engine == "wslc" else "docker"
-            return [cli, "run", "--pull", "never", "--rm", "-it", "-v", f"{volume}:/workspace",
-                    "-w", "/workspace/riscfree-starter", tag, "bash"]
+            # Interactive readers run detached on the bridge network so AI coding
+            # agents can authenticate; see the network policy in wslc.sh.
+            if args.engine == "wslc":
+                return [wslc(), "start-reader", volume, tag]
+            return ["docker", "run", "-d", "--pull", "never", "--network", "bridge",
+                    "--name", volume, "-v", f"{volume}:/workspace",
+                    "-v", f"{volume}-home:/home/ubuntu", "-w", "/workspace/riscfree-starter",
+                    tag, "sleep", "infinity"]
 
 
 def local_name(value):
@@ -457,7 +463,7 @@ def main():
             mode.add_argument("--repeat-build", action="store_true",
                               help="time a second image build with layer reuse before acceptance")
         if name == "reader":
-            mode.add_argument("name", type=local_name, help="persistent experiment volume name")
+            mode.add_argument("name", type=local_name, help="persistent reader container and volume name")
     args = parser.parse_args(sys.argv[1:] or ["verify"])
     if getattr(args, "engine", None) == "wslc":
         windows_cli = Path("/mnt/c/Program Files/WSL/wslc.exe")

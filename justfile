@@ -326,7 +326,7 @@ check-starter-export:
     echo "check-starter-export: two exports are identical"
 
 # Run hosted checks locally with reusable caches, or build and test a local image.
-[doc("Run local verification, fresh-clone checks, image acceptance, or a reader shell")]
+[doc("Run local verification, fresh-clone checks, image acceptance, or a detached reader container")]
 [positional-arguments]
 local-ci *args:
     @python3 scripts/ci/local.py "$@"

@@ -90,10 +90,31 @@ just local-ci --source ../selected reader try-a
 just local-ci --source ../selected reader try-b
 ```
 
-Each experiment has its own volume. Reusing a name resumes its checkout
-and build caches. Images use riscfree-starter-local:<tag>, and reader
-volumes use riscfree-starter-local-ci-reader-<name>. Set --tag when
-opening a reader for a differently tagged image.
+Each experiment has its own container, workspace volume, and home volume.
+Reusing a name resumes its checkout, build caches, and agent sign-ins.
+Images use riscfree-starter-local:<tag>, and reader containers and volumes
+use riscfree-starter-local-ci-reader-<name>. Set --tag when opening a
+reader for a differently tagged image. Attach with the printed
+`wslc exec -it <name> bash` command or from VS Code.
+
+### Container network policy
+
+Interactive reader containers run detached (`-d`, `sleep infinity`) on the
+bridge network so AI coding agents inside can authenticate. WSL Containers
+cannot connect an existing `--network none` container to the bridge, so the
+reader container must be created bridged. Offline acceptance tests and
+temporary preparation containers, such as volume cloning, Git cleanup, and
+disposable test volumes, use `--network none`.
+
+Start reader containers only through `wslc.sh start-reader <name> <image>`.
+It resumes an existing reader only if that container is bridged and uses
+the requested image. The reader recipe uses it, and so does
+`scripts/start-reader-alpha.sh <identity file> <prefix> <trial>`, which
+starts a fresh trial from a locally tagged reader alpha after checking the
+image ID and the one-commit checkout. `scripts/test_container_launch.py`
+checks the policy with a fake container engine. The Docker engine's reader
+uses the same flags but does not resume; restart an existing Docker reader
+with `docker start <name>`.
 
 To run the same checks directly from a checkout on the laptop, use
 just local-ci all. The Docker backend remains available for direct
