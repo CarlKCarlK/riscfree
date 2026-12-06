@@ -440,10 +440,14 @@ export `7315dc38709af7c72fb916796c59210bc884d278`.
   Linux AMD64 and ARM64 image `ghcr.io/carlkcarlk/riscfree-starter:0.1.9`
   has index digest `sha256:3073fa9998c2a5424081075889fc631cc650977ea876aeb2faaa8ec5a7871dd6`. The GitHub and registry
   SLSA attestations verify against that digest and the exact tagged export.
-- [ ] Evaluate Rust 1.100.1, which fixes a trait-inference regression in
-  1.100.0. Compare the linked bytes and the proof and verification results
-  before changing the pin. Keep current experiments, including the prepared
-  RawVec comparison, pinned to 1.100.0.
+- [x] Compare Rust 1.100.1 with 1.100.0 and upgrade canonical `main`.
+  All six canonical ELFs retain the verified instruction bytes, helper
+  bytes, and linked routine addresses. The `delete_extra` helper gained a
+  new compiler-mangled name. The verifier and its corruption test use that
+  exact name. The four-222 starter constant pool retained its bytes and
+  address in the Rust-only comparison. Keep the published 0.1.9 release
+  and existing independent and controlled experiments pinned to 1.100.0.
+  Comparison logs are in `~/deldir/riscfree-rust-1.100.1/`.
 
 ### 0.1.8: arithmetic and layout proofs and specification review
 

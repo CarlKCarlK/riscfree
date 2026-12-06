@@ -49,7 +49,7 @@ elan toolchain install "$(cat lean-toolchain)"
 cargo install just --locked --version 1.58.0
 ```
 
-`rust-toolchain.toml` selects Rust 1.100.0 and both RV32 bare-metal targets.
+`rust-toolchain.toml` selects Rust 1.100.1 and both RV32 bare-metal targets.
 `lean-toolchain` selects Lean 4.28.0-rc1, and `lake-manifest.json` pins the
 Lean dependencies. You can reproduce the CI commands from the repository root.
 
