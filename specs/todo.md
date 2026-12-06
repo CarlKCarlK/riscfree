@@ -1348,6 +1348,24 @@ critical path for current experiments.
   Do not inspect or interfere with the reader's active proof. Preserve
   exact Sail decoding semantics and the trusted base.
 
+  Also investigate a general verified decoder, not only caching proofs
+  of individual instruction words: prove parameterized decoding theorems
+  that cover every encoding of each supported instruction type (RV32IM,
+  uncompressed) under the pinned machine configuration, so agreement with
+  Sail is established once and reused for arbitrary future programs.
+  - First determine how much exists already: `Riscfree/RV32/Decode.lean`,
+    `DecoderNormalForm.lean`, and `DecodeExamples.lean` may already state
+    parameterized results for some formats. Record which instruction types
+    and fields they cover, and what per-word work programs still need.
+  - Compare the general decoder with per-word and chunked decoding on
+    incremental cost per instruction, completeness over the supported
+    encodings, elaboration time, and kernel replay cost, including the
+    one-time cost of the general theorems.
+  - Do not expand the trusted base: the decoding theorems must be proved
+    against the pinned Sail model and replayed by the kernel, with no new
+    axioms, native evaluation, or unchecked tables.
+  - Defer implementation until the current acceptance work is complete.
+
 - [x] Implement and independently validate the specification review and
   approval workflow for 0.1.8.
   - Accept a `.lean` file path as an alternative to a Lean module name.
