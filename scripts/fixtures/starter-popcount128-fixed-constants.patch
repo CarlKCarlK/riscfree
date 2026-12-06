@@ -726,9 +726,9 @@
  -- Split an arbitrary 128-bit value into the words at the four input addresses.
  -- The stack `[0x5000 - stackBytes, 0x5000)` lies above the input words and
  -- below every reserved load range of the image.
-@@ -200,7 +253,10 @@
+@@ -205,7 +258,10 @@
      ⟨callEntry stackBytes smallStack word0 word1 word2 word3, multiply word0 word1 word2 word3,
-       ?_, ?_, ?_⟩⟩
+       ?_, ?_, ?_, allocations.1, allocations.2⟩⟩
    rotate_left
 -  · simp [linkedImage]
 +  · intro data member
