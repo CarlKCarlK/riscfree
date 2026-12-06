@@ -11,7 +11,7 @@ open Routines.BorrowedExecution hiding Word
 abbrev program := BoundedVecU32New.program
 
 def image (base : Word) : ExecutableImage :=
-  ⟨base, program, none, [⟨0x80000000, 0x3cfc⟩, ⟨0x80003cfc, 0x58c⟩]⟩
+  ⟨base, program, none, [⟨0x80000000, 0x381c⟩, ⟨0x8000381c, 0x5bf⟩]⟩
 
 abbrev text (base : Word) : LinkedImage := ⟨base, program.main⟩
 
@@ -45,7 +45,7 @@ theorem newHandlePost {Element : Type} (stride : Nat) (elementAt : ByteMemory �
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 6000000 in
 theorem correct {Element : Type} (stride : Nat) (elementAt : ByteMemory → Nat → Element → Prop)
-    (base : Word) (lower : 0x80000000 ≤ base.toNat) (upper : base.toNat + 16 ≤ 0x80003cfc) :
+    (base : Word) (lower : 0x80000000 ≤ base.toNat) (upper : base.toNat + 16 ≤ 0x8000381c) :
     CorrectCall (BoundedVec.newBehavior stride elementAt) (image base) 0 := by
   intro args cap resume sp m ⟨_, bind, entry⟩
   obtain ⟨⟨out, data, capacity, capEq, valid, ptrAccess, capacityAccess, lenAccess⟩, endFits⟩ := bind
@@ -65,11 +65,11 @@ theorem correct {Element : Type} (stride : Nat) (elementAt : ByteMemory → Nat 
     ((BoundedVec.newBehavior stride elementAt).regions args))
   have ctx : WordContext (text base) p resume m := by
     refine context entry (text base) (program.mainMember _) BoundedVecU32New.linkedWordsDecode
-      (uncompressed base) ⟨0x80000000, 0x3cfc⟩ (by simp [image]) ?_
+      (uncompressed base) ⟨0x80000000, 0x381c⟩ (by simp [image]) ?_
     intro byte low high
     change base.toNat ≤ byte at low
     change byte < base.toNat + 16 at high
-    change 0 < 1 ∧ 0x80000000 ≤ byte ∧ byte + 1 ≤ 0x80003cfc
+    change 0 < 1 ∧ 0x80000000 ≤ byte ∧ byte + 1 ≤ 0x8000381c
     omega
   let region : CallerRegion := ⟨headerRange args, false, true⟩
   have mem : region ∈ (BoundedVec.newBehavior stride elementAt).regions args := List.mem_cons_self

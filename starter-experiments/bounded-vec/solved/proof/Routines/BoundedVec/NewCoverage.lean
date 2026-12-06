@@ -31,7 +31,7 @@ private theorem access (base capacity : Word) (address : Nat) (fits : address + 
 set_option maxRecDepth 4096 in
 theorem covers {Element : Type} (stride : Nat) (elementAt : ByteMemory → Nat → Element → Prop)
     (base : Word) (aligned : base.toNat % 4 = 0)
-    (lower : 0x80000000 ≤ base.toNat) (upper : base.toNat + 16 ≤ 0x80003cfc) :
+    (lower : 0x80000000 ≤ base.toNat) (upper : base.toNat + 16 ≤ 0x8000381c) :
     CoversDomain (BoundedVec.newBehavior stride elementAt) (image base) 0 := by
   intro cap domain
   change stride * cap.toNat < 2 ^ 31 at domain

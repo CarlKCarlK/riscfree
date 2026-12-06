@@ -63,7 +63,7 @@ private theorem moveSecond (entry : Entry args resume sp m) (ok : FrameOK linked
   let s5 := s4.put 10 (s4.get 20 + (8 : BitVec 12).signExtend 32)
   let s6 := s5.put 12 (s5.get 12 <<< ((3 : BitVec 6) % 32))
   let s7 := s6.put 11 (s6.get 20 + (0 : BitVec 12).signExtend 32)
-  let s8 := s7.put 1 (entryBase + 108)
+  let s8 := s7.put 1 (entryBase + 108 + 0x2000)
   have p4 := spInFrame entry (s := s4) spValue
   have p5 : SpIn (Rng sp) s5 := p4.put 10 _
   have p6 : SpIn (Rng sp) s6 := p5.put 12 _
@@ -74,7 +74,7 @@ private theorem moveSecond (entry : Entry args resume sp m) (ok : FrameOK linked
   have t7 := Run.addi ctx (s := s6) ⟨26, by decide⟩ rfl rfl (by decide) (by decide) p6 p7
   have t8 := Run.auipc ctx (s := s7) ⟨27, by decide⟩ rfl rfl (by decide) p7 p8
   let target := shimBase - entryBase
-  have ra8 : s8.value 1 = entryBase + 108 := by rw [Regs.put_value, if_pos rfl]
+  have ra8 : s8.value 1 = entryBase + 108 + 0x2000 := by rw [Regs.put_value, if_pos rfl]
   have t9 := Run.call ctx (s := s8) (target := target) ⟨28, by decide⟩ rfl rfl
     (by rw [ra8]; decide) (by rw [ra8]; decide) p8
   let endState := (s8.put 1 (entryBase + 116)).go target
@@ -117,10 +117,10 @@ theorem prepareMove (entry : Entry args resume sp m) (ok : FrameOK linkedImage m
     | simp [values, moveOffset, setv, spValue, header, index, len]
 
 set_option maxRecDepth 65536 in
-theorem memmoveImages : (Memmove.program shimOffset (-0x56c)).images shimBase =
+theorem memmoveImages : (Memmove.program shimOffset 8).images shimBase =
     [Memmove.shimText shimBase shimOffset, Memmove.text bodyBase] := rfl
 
-theorem memmoveMembers : ∀ t ∈ (Memmove.program shimOffset (-0x56c)).images shimBase, t ∈ images := by
+theorem memmoveMembers : ∀ t ∈ (Memmove.program shimOffset 8).images shimBase, t ∈ images := by
   rw [memmoveImages]
   intro t member
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
@@ -129,19 +129,18 @@ theorem memmoveMembers : ∀ t ∈ (Memmove.program shimOffset (-0x56c)).images 
   · exact bodyMember
 
 set_option maxRecDepth 65536 in
-theorem memmoveDisjoint : (Memmove.program shimOffset (-0x56c)).Disjoint shimBase := by
+theorem memmoveDisjoint : (Memmove.program shimOffset 8).Disjoint shimBase := by
   unfold Program.Disjoint
   rw [memmoveImages]
   refine .cons (fun t member => ?_) (.cons (fun _ impossible => nomatch impossible) .nil)
   rw [List.mem_singleton.mp member]
-  right
-  change bodyBase.toNat + 4 * Memmove.body.length ≤ shimBase.toNat
-  rw [bodyLength]
+  left
+  change shimBase.toNat + 8 ≤ bodyBase.toNat
   decide
 
 set_option maxRecDepth 65536 in
 theorem memmoveResumeOutside :
-    ¬ (Memmove.program shimOffset (-0x56c)).text shimBase (entryBase + 116).toNat := by
+    ¬ (Memmove.program shimOffset 8).text shimBase (entryBase + 116).toNat := by
   rintro ⟨t, member, inside⟩
   rw [memmoveImages] at member
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
@@ -165,7 +164,7 @@ theorem memmoveStack (entry : Entry args resume sp m) :
 theorem childEntry (entry : Entry args resume sp m) (ok : FrameOK linkedImage m resume frame)
     (present : IntegerRegistersPresent frame)
     (s : Regs) (pc : s.pc = 0) (link : s.value 1 = entryBase + 116) (stack : s.value 2 = frameSp sp) :
-    CallEntry (Memmove.program shimOffset (-0x56c)) shimBase (s.value 1) (s.value 2) 32
+    CallEntry (Memmove.program shimOffset 8) shimBase (s.value 1) (s.value 2) 32
       (sync shimBase frame s) :=
   childCallEntry entry ok present s pc (stack.symm ▸ memmoveStack entry)
     (stack.symm ▸ frameSpAligned entry)

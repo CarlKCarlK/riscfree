@@ -99,7 +99,7 @@ theorem trapTail (entry : Entry args resume sp m) (ok : FrameOK linkedImage m re
   have h1 : s1.value 2 = frameSp sp := putSp h0 10 _
   have t1 := Run.lui ctx (s := s0) ⟨35, by decide⟩ rfl rfl (value := 0x80004000) (by decide)
     (spInFrame entry h0) (spInFrame entry h1)
-  let s2 : Regs := s1.put 10 (s1.get 10 + (0x24f : BitVec 12).signExtend 32)
+  let s2 : Regs := s1.put 10 (s1.get 10 + (0xc5b : BitVec 12).signExtend 32)
   have h2 : s2.value 2 = frameSp sp := putSp h1 10 _
   have t2 := Run.addi ctx (s := s1) ⟨36, by decide⟩ rfl rfl (by decide) (by decide)
     (spInFrame entry h1) (spInFrame entry h2)
@@ -107,7 +107,7 @@ theorem trapTail (entry : Entry args resume sp m) (ok : FrameOK linkedImage m re
   have h3 : s3.value 2 = frameSp sp := putSp h2 12 _
   have t3 := Run.lui ctx (s := s2) ⟨37, by decide⟩ rfl rfl (value := 0x80004000) (by decide)
     (spInFrame entry h2) (spInFrame entry h3)
-  let s4 : Regs := s3.put 12 (s3.get 12 + (0x278 : BitVec 12).signExtend 32)
+  let s4 : Regs := s3.put 12 (s3.get 12 + (0xc84 : BitVec 12).signExtend 32)
   have h4 : s4.value 2 = frameSp sp := putSp h3 12 _
   have t4 := Run.addi ctx (s := s3) ⟨38, by decide⟩ rfl rfl (by decide) (by decide)
     (spInFrame entry h3) (spInFrame entry h4)
@@ -115,12 +115,12 @@ theorem trapTail (entry : Entry args resume sp m) (ok : FrameOK linkedImage m re
   have h5 : s5.value 2 = frameSp sp := putSp h4 11 _
   have t5 := Run.addi ctx (s := s4) ⟨39, by decide⟩ rfl rfl (by decide) (by decide)
     (spInFrame entry h4) (spInFrame entry h5)
-  let s6 : Regs := s5.put 1 0x80002cdc
+  let s6 : Regs := s5.put 1 0x8000270c
   have h6 : s6.value 2 = frameSp sp := putSp h5 1 _
-  have t6 := Run.auipc ctx (s := s5) ⟨40, by decide⟩ rfl rfl (value := 0x80002cdc) (by decide)
+  have t6 := Run.auipc ctx (s := s5) ⟨40, by decide⟩ rfl rfl (value := 0x8000270c) (by decide)
     (spInFrame entry h5) (spInFrame entry h6)
-  have ra6 : s6.value 1 = 0x80002cdc := by rw [Regs.put_value, if_pos rfl]
-  let target : Word := 0x80002cc8 - 0x80003c3c
+  have ra6 : s6.value 1 = 0x8000270c := by rw [Regs.put_value, if_pos rfl]
+  let target : Word := 0x8000297c - 0x8000166c
   have t7 := Run.call ctx (s := s6) (target := target) ⟨41, by decide⟩ rfl rfl
     (by rw [ra6]; decide) (by rw [ra6]; decide) (spInFrame entry h6)
   let s7 : Regs := (s6.put 1 ((mainTake 42).base + s6.pc + 4)).go target

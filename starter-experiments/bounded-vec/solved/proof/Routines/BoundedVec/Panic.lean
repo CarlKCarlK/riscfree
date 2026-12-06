@@ -14,7 +14,7 @@ namespace Routines.BoundedVec
 
 open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
 
-def panicBase : Word := 0x80002cc8
+def panicBase : Word := 0x8000297c
 def handlerBase : Word := 0x8000016c
 
 def panicImage : LinkedImage := ⟨panicBase, panicFmt⟩
@@ -147,7 +147,7 @@ theorem panicRun (entry : MachineEntry image resume spE stackBytes regions m)
   let s11 : Regs := s10.go 44
   let f7 := setHalf f6 (b + 20) ((0 + (1 : BitVec 12).signExtend 32).setWidth 16)
   let s12 : Regs := s11.put 10 (q + (12 : BitVec 12).signExtend 32)
-  let s13 : Regs := s12.put 1 0x7ffffcf8
+  let s13 : Regs := s12.put 1 0x7ffff9ac
   let target : Word := handlerBase - panicBase
   let s14 : Regs := (s13.put 1 (panicImage.base + s13.pc + 4)).go target
   have spq : ∀ {s : Regs}, s.value 2 = q → SpIn R s := fun same => inRange (Or.inr same)
@@ -211,7 +211,7 @@ theorem panicRun (entry : MachineEntry image resume spE stackBytes regions m)
   have t12 :=
     Run.addi ctx7 (s := s11) ⟨11, by decide⟩ rfl rfl (by decide) (by decide) (spq rfl) (spq rfl)
   have t13 :=
-    Run.auipc ctx7 (s := s12) (value := 0x7ffffcf8) ⟨12, by decide⟩ rfl rfl (by decide) (spq rfl) (spq rfl)
+    Run.auipc ctx7 (s := s12) (value := 0x7ffff9ac) ⟨12, by decide⟩ rfl rfl (by decide) (spq rfl) (spq rfl)
   -- The memory left by these stores.
   have kept : ∀ byte, byte < (value 2).toNat - 32 ∨ (value 2).toNat ≤ byte →
       f7.mem[byte]? = frame.mem[byte]? := by
@@ -237,7 +237,7 @@ theorem panicRun (entry : MachineEntry image resume spE stackBytes regions m)
         exact ⟨misa, readReg_succ.mpr ((readReg_succ (state := frame)).mp read :
           f7.regs.get? Register.misa = some misa), ext⟩)
       fullLoaded panicFmtDecodes panicUncompressed samePma
-  have ra : s13.value 1 = 0x7ffffcf8#32 := rfl
+  have ra : s13.value 1 = 0x7ffff9ac#32 := rfl
   have t14 :=
     Run.call fullCtx (s := s13) (target := target) ⟨13, by decide⟩ rfl rfl
       (by rw [ra]; decide) (by rw [ra]; decide) (spq rfl)

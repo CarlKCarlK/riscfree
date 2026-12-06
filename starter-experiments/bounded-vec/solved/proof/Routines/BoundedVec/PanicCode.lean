@@ -10,7 +10,7 @@ open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32
 /-! Linked helpers shared by both insertion images: the memmove shim, the
 panic path, and the canonical trap. -/
 
-/-- `core::panicking::panic_fmt` at `0x80002cc8`. -/
+/-- `core::panicking::panic_fmt` at `0x8000297c`. -/
 def panicFmt : List (BitVec 32 × instruction) :=
   [ (0xfe010113, .ITYPE (0xfe0, reg 2, reg 2, .ADDI))  --   0: addi sp, sp, -0x20
   , (0x00112e23, .STORE (28, reg 1, reg 2, 4))  --   4: sw ra, 0x1c(sp)
@@ -25,7 +25,7 @@ def panicFmt : List (BitVec 32 × instruction) :=
   , (0x00b11a23, .STORE (20, reg 11, reg 2, 2))  --  40: sh a1, 0x14(sp)
   , (0x00c10513, .ITYPE (12, reg 2, reg 10, .ADDI))  --  44: addi a0, sp, 0xc
   , (0xffffd097, .UTYPE (0xffffd, reg 1, .AUIPC))  --  48: auipc ra, 0xffffd
-  , (0x474080e7, .JALR (0x474, reg 1, reg 1))  --  52: jalr 0x474(ra) <_RNvCs5WqGp7zLRnA_7___rustc17rust_begin_unwind>
+  , (0x7c0080e7, .JALR (0x7c0, reg 1, reg 1))  --  52: jalr 0x7c0(ra) <_RNvCs6dWlJzLIJ2Z_7___rustc17rust_begin_unwind>
   ]
 
 set_option maxRecDepth 32768 in
@@ -45,16 +45,16 @@ theorem handlerDecodes : TrapTableDecodes handler := by
   simp only [handler, List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl <;> exact Or.inl rfl
 
-/-- The jump immediate of the linked `memmove` shim at `0x80003cf4`: the body
-is at `0x80003788`. -/
-abbrev shimOffset : BitVec 12 := 0xa94
+/-- The jump immediate of the linked `memmove` shim at `0x8000343c`: the body
+is at `0x80003444`. -/
+abbrev shimOffset : BitVec 12 := 8
 
 def memmoveShim : List (BitVec 32 × instruction) := Memmove.shimAt shimOffset
 
 /-- The drafted words of the linked shim. -/
 def memmoveShimTable : List (BitVec 32 × instruction) :=
   [ (0x00000317, .UTYPE (0, reg 6, .AUIPC))  --   0: auipc t1, 0x0
-  , (0xa9430067, .JALR (0xa94, reg 6, reg 0))  --   4: jr -0x56c(t1) <_RNvNtCs1UerrGeIbBO_17compiler_builtins3mem7memmove>
+  , (0x00830067, .JALR (8, reg 6, reg 0))  --   4: jr 0x8(t1) <_RNvNtCsjMZua8bTh99_17compiler_builtins3mem7memmove>
   ]
 
 theorem memmoveShimWords : memmoveShim = memmoveShimTable := rfl

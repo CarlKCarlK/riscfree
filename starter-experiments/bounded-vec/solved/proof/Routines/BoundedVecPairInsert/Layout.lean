@@ -16,9 +16,9 @@ namespace Routines.BoundedVecPairInsert
 
 open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Routines.BoundedVec
 
-abbrev entryBase : Word := 0x80003b60
-abbrev shimBase : Word := 0x80003cf4
-abbrev bodyBase : Word := 0x80003788
+abbrev entryBase : Word := 0x80001590
+abbrev shimBase : Word := 0x8000343c
+abbrev bodyBase : Word := 0x80003444
 
 def mainImage : LinkedImage := ⟨entryBase, instructions⟩
 
@@ -38,8 +38,8 @@ theorem instructionsLength : instructions.length = 51 := rfl
 
 /-- Every image lies in the first reserved load range. -/
 theorem reservedOf (text : LinkedImage) (low : 0x80000000 ≤ text.base.toNat)
-    (high : text.base.toNat + 4 * text.code.length ≤ 0x80003cfc) : ReservedText linkedImage text :=
-  ⟨⟨0x80000000, 0x3cfc⟩, by simp [linkedImage], fun _ first last =>
+    (high : text.base.toNat + 4 * text.code.length ≤ 0x8000381c) : ReservedText linkedImage text :=
+  ⟨⟨0x80000000, 0x381c⟩, by simp [linkedImage], fun _ first last =>
     ⟨by decide, by dsimp only; omega, by dsimp only; omega⟩⟩
 
 theorem mainReserved : ReservedText linkedImage mainImage :=

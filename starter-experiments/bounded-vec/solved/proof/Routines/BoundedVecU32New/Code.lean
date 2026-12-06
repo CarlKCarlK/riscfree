@@ -24,6 +24,6 @@ theorem programDecodes : ProgramDecodes program :=
   ⟨linkedWordsDecode, by simp [program]⟩
 
 def linkedImage : ExecutableImage :=
-  ⟨0x80003ce4, program, none, [⟨0x80000000, 0x3cfc⟩, ⟨0x80003cfc, 0x58c⟩]⟩
+  ⟨0x80001714, program, none, [⟨0x80000000, 0x381c⟩, ⟨0x8000381c, 0x5bf⟩]⟩
 
 end Routines.BoundedVecU32New

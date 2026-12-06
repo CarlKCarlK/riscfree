@@ -15,17 +15,17 @@ def instructions : List (BitVec 32 × instruction) :=
   , (0x01412423, .STORE (8, reg 20, reg 2, 4))  --  24: sw s4, 0x8(sp)
   , (0x01512223, .STORE (4, reg 21, reg 2, 4))  --  28: sw s5, 0x4(sp)
   , (0x0085aa83, .LOAD (8, reg 11, reg 21, false, 4))  --  32: lw s5, 0x8(a1)
-  , (0x08cae663, .BTYPE (140, reg 12, reg 21, .BLTU))  --  36: bltu s5, a2, 0x80003c10 <bounded_vec_pair_insert+0xb0>
+  , (0x08cae663, .BTYPE (140, reg 12, reg 21, .BLTU))  --  36: bltu s5, a2, 0x80001640 <bounded_vec_pair_insert+0xb0>
   , (0x00070493, .ITYPE (0, reg 14, reg 9, .ADDI))  --  40: mv s1, a4
   , (0x00068913, .ITYPE (0, reg 13, reg 18, .ADDI))  --  44: mv s2, a3
   , (0x00058993, .ITYPE (0, reg 11, reg 19, .ADDI))  --  48: mv s3, a1
   , (0x00050413, .ITYPE (0, reg 10, reg 8, .ADDI))  --  52: mv s0, a0
   , (0x0045a503, .LOAD (4, reg 11, reg 10, false, 4))  --  56: lw a0, 0x4(a1)
-  , (0x00aa9a63, .BTYPE (20, reg 10, reg 21, .BNE))  --  60: bne s5, a0, 0x80003bb0 <bounded_vec_pair_insert+0x50>
+  , (0x00aa9a63, .BTYPE (20, reg 10, reg 21, .BNE))  --  60: bne s5, a0, 0x800015e0 <bounded_vec_pair_insert+0x50>
   , (0x01242223, .STORE (4, reg 18, reg 8, 4))  --  64: sw s2, 0x4(s0)
   , (0x00942423, .STORE (8, reg 9, reg 8, 4))  --  68: sw s1, 0x8(s0)
   , (0x00100513, .ITYPE (1, reg 0, reg 10, .ADDI))  --  72: li a0, 0x1
-  , (0x03c0006f, .JAL (60, reg 0))  --  76: j 0x80003be8 <bounded_vec_pair_insert+0x88>
+  , (0x03c0006f, .JAL (60, reg 0))  --  76: j 0x80001618 <bounded_vec_pair_insert+0x88>
   , (0x0009aa03, .LOAD (0, reg 19, reg 20, false, 4))  --  80: lw s4, 0x0(s3)
   , (0x00361513, .SHIFTIOP (3, reg 12, reg 10, .SLLI))  --  84: slli a0, a2, 0x3
   , (0x00aa0a33, .RTYPE (reg 10, reg 20, reg 20, .ADD))  --  88: add s4, s4, a0
@@ -33,8 +33,8 @@ def instructions : List (BitVec 32 × instruction) :=
   , (0x008a0513, .ITYPE (8, reg 20, reg 10, .ADDI))  --  96: addi a0, s4, 0x8
   , (0x00361613, .SHIFTIOP (3, reg 12, reg 12, .SLLI))  -- 100: slli a2, a2, 0x3
   , (0x000a0593, .ITYPE (0, reg 20, reg 11, .ADDI))  -- 104: mv a1, s4
-  , (0x00000097, .UTYPE (0, reg 1, .AUIPC))  -- 108: auipc ra, 0x0
-  , (0x128080e7, .JALR (0x128, reg 1, reg 1))  -- 112: jalr 0x128(ra) <memmove>
+  , (0x00002097, .UTYPE (2, reg 1, .AUIPC))  -- 108: auipc ra, 0x2
+  , (0xe40080e7, .JALR (0xe40, reg 1, reg 1))  -- 112: jalr -0x1c0(ra) <memmove>
   , (0x00000513, .ITYPE (0, reg 0, reg 10, .ADDI))  -- 116: li a0, 0x0
   , (0x001a8a93, .ITYPE (1, reg 21, reg 21, .ADDI))  -- 120: addi s5, s5, 0x1
   , (0x012a2023, .STORE (0, reg 18, reg 20, 4))  -- 124: sw s2, 0x0(s4)
@@ -51,12 +51,12 @@ def instructions : List (BitVec 32 × instruction) :=
   , (0x02010113, .ITYPE (32, reg 2, reg 2, .ADDI))  -- 168: addi sp, sp, 0x20
   , (0x00008067, .JALR (0, reg 1, reg 0))  -- 172: ret
   , (0x80004537, .UTYPE (0x80004, reg 10, .LUI))  -- 176: lui a0, 0x80004
-  , (0x24f50513, .ITYPE (0x24f, reg 10, reg 10, .ADDI))  -- 180: addi a0, a0, 0x24f
+  , (0xc5b50513, .ITYPE (0xc5b, reg 10, reg 10, .ADDI))  -- 180: addi a0, a0, -0x3a5
   , (0x80004637, .UTYPE (0x80004, reg 12, .LUI))  -- 184: lui a2, 0x80004
-  , (0x27860613, .ITYPE (0x278, reg 12, reg 12, .ADDI))  -- 188: addi a2, a2, 0x278
+  , (0xc8460613, .ITYPE (0xc84, reg 12, reg 12, .ADDI))  -- 188: addi a2, a2, -0x37c
   , (0x05100593, .ITYPE (81, reg 0, reg 11, .ADDI))  -- 192: li a1, 0x51
-  , (0xfffff097, .UTYPE (0xfffff, reg 1, .AUIPC))  -- 196: auipc ra, 0xfffff
-  , (0x0a4080e7, .JALR (164, reg 1, reg 1))  -- 200: jalr 0xa4(ra) <_RNvNtCsfdHVUBLYipf_4core9panicking9panic_fmt>
+  , (0x00001097, .UTYPE (1, reg 1, .AUIPC))  -- 196: auipc ra, 0x1
+  , (0x328080e7, .JALR (0x328, reg 1, reg 1))  -- 200: jalr 0x328(ra) <_RNvNtCst0fhAv4SvL_4core9panicking9panic_fmt>
   ]
 
 set_option maxRecDepth 32768 in
@@ -69,13 +69,13 @@ theorem linkedWordsDecode : TableDecodes instructions := by
 memmove shim and body, and the panic path to the canonical trap. -/
 def program : Program :=
   ⟨instructions,
-   [⟨0x194, memmoveShim⟩,
-    ⟨-0x3d8, Memmove.body⟩,
-    ⟨-0xe98, panicFmt⟩,
-    ⟨-0x39f4, handler⟩]⟩
+   [⟨0x1eac, memmoveShim⟩,
+    ⟨0x1eb4, Memmove.body⟩,
+    ⟨0x13ec, panicFmt⟩,
+    ⟨-0x1424, handler⟩]⟩
 
 def linkedImage : ExecutableImage :=
-  ⟨0x80003b60, program, none, [⟨0x80000000, 0x3cfc⟩, ⟨0x80003cfc, 0x58c⟩]⟩
+  ⟨0x80001590, program, none, [⟨0x80000000, 0x381c⟩, ⟨0x8000381c, 0x5bf⟩]⟩
 
 theorem programDecodes : TrapProgramDecodes program := by
   have ordinary (code : Code) (decodes : TableDecodes code) : TrapTableDecodes code :=

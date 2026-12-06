@@ -10,9 +10,9 @@ open Riscfree
 
 private def insertionHelpers : List String :=
   ["memmove",
-   "_RNvNtCs1UerrGeIbBO_17compiler_builtins3mem7memmove",
-   "_RNvNtCsfdHVUBLYipf_4core9panicking9panic_fmt",
-   "_RNvCs5WqGp7zLRnA_7___rustc17rust_begin_unwind"]
+   "_RNvNtCsjMZua8bTh99_17compiler_builtins3mem7memmove",
+   "_RNvNtCst0fhAv4SvL_4core9panicking9panic_fmt",
+   "_RNvCs6dWlJzLIJ2Z_7___rustc17rust_begin_unwind"]
 
 def registry : List FixedRoutine :=
   [ { symbol := "bounded_vec_pair_insert"
