@@ -126,6 +126,18 @@ assertion and passes the focused test. The solved BoundedVec fixture and
 full acceptance are pending. The independent reader's workspace and the
 published 0.1.9 release remain separate from this alpha.
 
+The updated experimental 0.1.10 alpha is
+`riscfree-starter-local:alpha-cargo-068f096` from source `068f096` and
+standalone export `99c8f94`. The export includes the specification review
+guide and the packaging test for an unchanged shared harness. Fresh-volume
+Rust, native, and QEMU smoke checks passed, along with the five offline
+proof-free bundle IDs. Start a reader with
+`bash ~/deldir/riscfree-starter-cargo-linking/alpha-reader-068f096.sh <trial-name>`.
+The prior laptop run passed source proofs and the concrete fixtures. Its
+solved BoundedVec package reached linked-byte verification and rejected the
+relocated entry. The updated candidate is running guarded laptop verification
+and hosted source, standalone, and image checks. Full acceptance is open.
+
 - [ ] Transfer the harness build and artifact-discovery changes into a
   subsequent starter candidate based on 0.1.9. Make a normal Cargo path
   dependency the common path for every starter example, including the
