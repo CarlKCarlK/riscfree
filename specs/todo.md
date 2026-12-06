@@ -73,10 +73,13 @@ active release paths.
 - [ ] Resolve [allocation ownership](allocation-ownership-spec.md) in the
   shared call contract. This is on the Paper 1 critical path. The
   independent BoundedVec reader stopped before formalization because
-  ownership could be expressed only by granting write access. The proposal
-  is awaiting owner review. After approval, deliver the infrastructure
-  update to the running reader without discarding its work or exposing
-  solutions, and keep full acceptance off its critical path.
+  ownership could be expressed only by granting write access. The owner
+  approved the design. It is implemented in `bb47970`, and the allowlisted
+  reader update was delivered on December 6. Remaining: the owner's
+  re-approval of `popcount128` (digest `de50a07…` becomes `44f3444…`, with
+  meaning proved unchanged by `InstructionTests/LegacyContract.lean`), the
+  recursive-4128 and archived BoundedVec fixtures, and full laptop and
+  hosted acceptance.
 
 ## Release and development workflow
 

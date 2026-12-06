@@ -2,7 +2,16 @@
 
 <!-- TODO0 consider deleting this spec once the work below is implemented and released. -->
 
-Status: proposal for owner review, December 6, 2026. Not implemented.
+Status: approved by the owner on December 6, 2026, with all three
+decisions accepted. Implemented in `bb47970` on `starter-cargo-linking`.
+The reader-update generator is in `6008d29`. Focused desktop checks passed:
+the contract and witness modules, `CallContractTests`,
+`ConcreteWitnessLayout`, the legacy equivalence theorems with the
+`popcount128` instance, and starter `just verify` except the expected
+re-approval. The allowlisted reader update (`reader-update.patch`, SHA-256
+`076750739dd9…c953`) was dry-run twice on throwaway readers from the 0579c38
+alpha. Re-approvals await the owner. Full laptop and hosted acceptance run
+in parallel.
 
 ## Problem
 
