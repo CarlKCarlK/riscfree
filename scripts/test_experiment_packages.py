@@ -188,6 +188,7 @@ class ExportTests(unittest.TestCase):
         solved = export(self.directory / "bounded-solved", "--experiment", "bounded-vec", "--variant", "solved")
         export_starter.package_git(checkout, "init", "-q", "-b", "main")
         export_starter.package_git(checkout, "add", "-A")
+        index = export_starter.package_git(checkout, "write-tree")
         rust = checkout / "src/lib.rs"
         rust.write_bytes(baseline["src/lib.rs"] + b"\n// Local reader change.\n")
         rejected = subprocess.run(["just", "example", "boundedvec"], cwd=checkout, capture_output=True)
@@ -202,14 +203,17 @@ class ExportTests(unittest.TestCase):
         changes += export_starter.package_git(checkout, "ls-files", "--others", "--exclude-standard").splitlines()
         self.assertIn("src/lib.rs", changes)
         self.assertIn("tests/integration.rs", changes)
-        self.assertIn("infrastructure/emulator/src/main.rs", changes)
+        self.assertIn("infrastructure/scripts/run_panic_cases.py", changes)
+        self.assertEqual(export_starter.package_git(checkout, "write-tree"), index)
         for path in changes:
-            self.assertTrue(path.startswith(("src/", "tests/", "infrastructure/emulator/"))
+            self.assertTrue(path.startswith(("src/", "tests/"))
                             or path == "infrastructure/scripts/run_panic_cases.py", path)
             self.assertEqual((checkout / path).read_bytes(), solved[path], path)
         for path, content in baseline.items():
-            if path.startswith("proof/"):
+            if path.startswith(("proof/", "infrastructure/emulator/")):
                 self.assertEqual((checkout / path).read_bytes(), content, path)
+            if path.startswith("infrastructure/emulator/"):
+                self.assertEqual(solved[path], content, path)
 
     def test_unknown_experiment_is_refused(self) -> None:
         result = subprocess.run([sys.executable, str(ROOT / "scripts/export_starter.py"), "--experiment",
