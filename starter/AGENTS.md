@@ -53,10 +53,10 @@ Keep them apart, in what you run and in what you report:
 | Nonvacuity | `proof/Routines/<Name>/Nonvacuity.lean` |
 | The registry entry | `proof/Routines.lean` |
 
-A new Rust function also needs test cases in `tests/integration.rs`: declare
-it in the `extern "C"` block, add a function with its cases (following
-`popcount128_cases`), and call that function from `run`. `cargo test` and the
-QEMU harness both run them.
+Add the routine's cases to `tests/integration.rs` and call them from
+`run`. Native tests and the QEMU harness call the same Rust library.
+Use a stable export name for each verified entry. Review the draft with
+the [specification review checklist](docs/proof-guide.md#specification-review).
 
 Import `Riscfree.RV32.Instructions` and reuse the step lemmas listed in
 [Supported instructions](docs/supported-instructions.md). You may add general
@@ -75,7 +75,7 @@ certificate. `just prove` and `just verify` fail for a proven-incorrect routine.
 Never edit these to make a check pass. If one seems wrong, stop and ask.
 
 - Everything under `infrastructure/`: the compilation helper, the QEMU
-  harness and its `Cargo.lock`, the checks in `infrastructure/scripts/`, the
+  harness and shared workspace manifest, the checks in `infrastructure/scripts/`, the
   shared recipes in `infrastructure/verify.just`, and
   `infrastructure/RISCFREE_EXPORT.toml`.
 - The toolchain and dependency pins: `rust-toolchain.toml`, `lean-toolchain`,
