@@ -31,10 +31,11 @@ they are more specific.
 
 ## Starter releases: prioritize local experiments and parallel CI
 
-- Run expensive builds, full verification, image builds, and regression
-  matrices on the laptop. Use the desktop for editing and lightweight
-  inspection. Reuse `just laptop-ci` from a worktree with the existing CI
-  launcher, such as `../worktrees/riscfree-experiment-packages`. The
+- Run expensive builds, full verification, production image builds, and
+  regression matrices on the laptop. Use the desktop for editing, lightweight
+  smoke tests, and a cache-reusing local alpha. Reuse `just laptop-ci` from a
+  worktree with the existing CI launcher, such as
+  `../worktrees/riscfree-experiment-packages`. The
   [local starter CI runbook](docs/starter-local-ci.md) lists the `verify`,
   `image`, `fresh`, and `all --full` modes.
 - Before starting expensive work, check the laptop handoff and use the
@@ -46,9 +47,12 @@ they are more specific.
   attached so the launcher cancels the run on connection loss. Reuse the
   laptop's caches in `~/.cache/riscfree-starter-local-ci/` and keep logs in
   `~/deldir/riscfree-starter-local-ci/`.
-- Deliver a reproducible local alpha suitable for reader experiments as
-  early as possible. Reuse compatible Lean artifacts without weakening
-  verification. Distinguish alpha, locally accepted production candidate,
+- After basic smoke tests pass, pin the candidate revision and build a
+  locally tagged desktop alpha using compatible cached artifacts. Start the
+  guarded laptop CI and regression matrix on the same revision in parallel.
+  As soon as the alpha is usable, give the owner its tag, fresh-reader
+  commands, and any checks still pending. Continue monitoring and report
+  failures. Distinguish the alpha, locally accepted production candidate,
   and public release.
 - Once a production candidate is committed, start local CI and hosted
   GitHub Actions CI concurrently. Start eligible hosted checks on the

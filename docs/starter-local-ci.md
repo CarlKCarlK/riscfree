@@ -265,6 +265,11 @@ transfer benchmarks.
 ## Local alpha development
 
 A production image build need not block an independent reader experiment.
+Pin the source revision after basic smoke tests and reuse the previous
+image for a locally tagged desktop alpha when the caches are compatible.
+Start the guarded laptop regression run on that same revision in parallel.
+Give the owner the alpha image tag and fresh-reader commands when the
+smoke tests pass, and keep monitoring the laptop run through completion.
 The 0.1.6 desktop alpha reused the accepted AMD64 0.1.5 image to seed a
 fresh checkout of the exact committed 0.1.6 export. Use this procedure
 when the previous image's Lean and Rust pins, Lake lockfile, and container
