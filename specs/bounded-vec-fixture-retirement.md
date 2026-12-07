@@ -25,8 +25,23 @@ experiment. This is Priority 6 in [the checklist](todo.md).
 | Linked compiler-builtin callee (`memmove`) with `CallerContext` nested calls | Yes, once a maintained solved variant of the new example exists (its insert calls `memmove`) | Use the new solved variant; the compiler-helper investigation may later replace the in-proof `memmove` reasoning with a cited certificate |
 | Indirect (pointer-written) result ABI | Yes: `bounded_vec_new` writes its result through `x10` | None |
 | One specification for two element types (u32 and Pair) | No | Dropped by the owner's decision (December 6): no regression only for Pair or two element types |
-| 42 checker self-test rejections (18 for `popcount128`) | Partly: the new example adds its own helper and table rejections | Compare the rejection categories of both and add any missing category to the self-tests of a maintained example |
+| 42 checker self-test rejections (18 for `popcount128`) | Compared (hosted run 47719406923): the only setup self-test categories absent from `popcount` are trap and outcome checks (a different canonical trap, a final call to a different system instruction, a final call to a returning helper, a final call without an outcome certificate) | Covered by the trap regression; nothing separate |
 | A large proof that exercises shared infrastructure at scale (found the coverage-constructor breakage in the ownership migration) | Partly: the new solved proof is about 4,500 lines | Accept |
+
+## Finding: the trap machinery is local to the fixture
+
+`OutcomeBehavior`, `VerifiedOutcomeCall` (`proof/Riscfree/RV32/OutcomeCall.lean`,
+120 lines), the outcome-aware `StatementDigest.lean` and `RoutineChecks.lean`,
+and `run_panic_cases.py` exist only in the fixture's solved variant, not in
+shared infrastructure. Deleting the fixture deletes trap-aware statements
+from the project entirely. Keeping the coverage means either promoting that
+machinery into shared infrastructure (a change to the approval and
+certificate checker that needs owner review, plus a small panicking routine
+whose `OutcomeBehavior` statement the owner approves), or keeping the
+fixture's u32 half as a frozen trap regression (existing approvals; no new
+statement). The owner chooses; until then the fixture stays in CI, so no
+coverage is lost. The shared starter already runs
+`QEMU expected-trap tests` whenever `run_panic_cases.py` exists.
 
 ## Steps
 
