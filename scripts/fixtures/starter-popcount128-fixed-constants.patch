@@ -572,7 +572,7 @@
  popcount in `a0`, the register frame preserved, and no stack access at all. -/
 --- a/proof/Routines/Popcount128/Code.lean
 +++ b/proof/Routines/Popcount128/Code.lean
-@@ -19,35 +19,36 @@
+@@ -20,35 +20,36 @@
  -- Each word is a little-endian instruction from the linked symbol, with the
  -- Sail AST its decoder returns. `zext.b a0, a1` is `andi a0, a1, 255`.
  def instructions : List (BitVec 32 × instruction) :=
@@ -636,9 +636,9 @@
    ]
  
  -- Sail decodes `mul` only when `misa.M` is set.
-@@ -57,14 +58,15 @@
+@@ -58,14 +59,15 @@
    intro state privilege landingPad misa misaRead multiply
-   decode_table instructions [privilege, landingPad, misaRead, multiply]
+   decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
  
 --- The program: this routine calls no helper.
 +def constants : ConstantData :=
