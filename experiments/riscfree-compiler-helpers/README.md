@@ -962,3 +962,62 @@ existing definitions or theorems altered, zero downstream client changes).
   - `just closure-exclusion` OK (3 expected rejections; approved
     `popcount128` digest `5e4ba16a…09c6` unchanged);
   - `just helper-resolver` OK (6 expected rejections).
+
+### Stage 2 (Step 5, Part 2): end-to-end `VerifiedCall` and `CoversDomain`
+
+Authorized by AG 1 (`maintainer-notes.md`, 2026-12-06 22:00 PST). Preserves
+`29fb6a3`, `c39ce70`, and `c51fcdf` in Git history as measured baselines.
+
+- **AG 3 C2–C4 import (`4cd7094`, purely additive `+480/-0`):**
+  - Imported `proof/Riscfree/RV32/Concrete.lean`, `ConcreteWitness.lean`,
+    and `proof/InstructionTests/ConcreteWitnessLayout.lean` from
+    `full-domain-coverage` (`e5b44fb`), preserving `compiler-helpers`'s
+    earlier 4-line `bgeu`/`bltu` `concrete_run` addition (`9546ef0`) needed
+    by `Helpers.Memmove.Boundary`.
+  - Kept `experiments/riscfree-full-domain-coverage/` out of this branch.
+- **End-to-end `VerifiedCall` + `CoversDomain` (`proof/HelperExperiments/MoveWords/Verified.lean`, 360 lines):**
+  - Defines private, unregistered `linkedImage` matching
+    `~/.cache/riscfree-compiler-helpers/caller/caller.elf` (`entry := 0x80000000`,
+    `reserved := [⟨0x80000000, 0x66c⟩]`, 3 linked images) and `behavior`
+    (Layer 1 `Riscfree.Mem.move`, `stackBudget := 48`, single owned
+    read-write buffer supporting arbitrary forward/backward overlap,
+    `dst = src`, and `count = 0`, up to `maxBufLen := 0x10000000`).
+  - `correct : CorrectCall behavior linkedImage 48` (147 lines): bridges
+    `MachineEntry` to `MoveWords.call` and weakens `MoveWords.policy` to
+    `callPolicy`.
+  - `coverage : CoversDomain behavior linkedImage 48` (110 lines): uses
+    AG 3's C2–C4 (`image_segments_valid`, `image_layout`,
+    `Initial.validOfSegments` + `Segment.bytesValid`,
+    `Initial.Layout.ofParts`, `Initial.readRegister` +
+    `Initial.valueListed`, `Initial.blockByte`).
+  - `verified : VerifiedCall behavior linkedImage 48` + concrete
+    `overlapBackwardWitness` (28 lines).
+  - **Zero architectural, semantic, or specification issues** arose when
+    combining AG 2's Layer B + `Helpers.Memmove.Compose` with AG 3's C2–C4.
+- **Recurring reader burden vs. one-time library cost (all measured, cores 16–23):**
+
+  | Module / Layer | Lines | Clean Elab | Kernel Replay |
+  |---|---:|---:|---:|
+  | `MoveWords.Code` (recurring) | 44 | 8.04 s | 4.43 s |
+  | `MoveWords.Call` (recurring) | 488 | 11.95 s | 5.16 s |
+  | `MoveWords.Verified` (recurring: `Behavior` + `CorrectCall` + `CoversDomain` + `VerifiedCall`) | 360 | 9.83 s | 5.77 s |
+  | **Total recurring end-to-end (`MoveWords`)** | **892** | **29.82 s** | **15.36 s** |
+  | One-time Layer A (AG 3 C2–C4 in `RV32/` + test, `4cd7094`) | +480 | *(full build)* | `Concrete` 4.98 s, `ConcreteWitness` 4.73 s, `Layout` 9.06 s |
+  | One-time Layer B (AG 2 caller lemmas in `RV32/`, `c51fcdf`) | +301 | *(Stage 1)* | 4.28–4.64 s/mod |
+  | One-time Layer 3 (`Helpers.Memmove.Compose`, `c39ce70`) | 291 | 11.03 s | 4.77 s |
+
+  *(0 lines of `memmove` body/loop/table proof in the routine, vs. ~2,300
+  lines in CChat's second trial; each recurring module pays ~5 s import
+  load.)*
+- **Checks (`check-step.sh`, `just closure-exclusion`, `just helper-resolver`, logs in `stage2-step5-part2/`):**
+  - proof sources OK (215 Lean files, no forbidden shortcuts);
+  - helper tables OK (1 table matches SHA-256);
+  - full `lake build` OK (8,283 jobs, zero warnings);
+  - `ModelImports.lean` OK (`-DwarningAsError=true`);
+  - axiom audit OK (12,598 declarations in 215 modules, the same 72 axioms);
+  - independent kernel replay OK for all 7 replayed modules (`Concrete`,
+    `ConcreteWitness`, `ConcreteWitnessLayout`, `Helpers.Memmove.Boundary`,
+    `MoveWords.Code`, `MoveWords.Call`, `MoveWords.Verified`);
+  - `just closure-exclusion` OK (3 expected rejections; approved
+    `popcount128` digest `5e4ba16a…09c6` unchanged);
+  - `just helper-resolver` OK (6 expected rejections).
