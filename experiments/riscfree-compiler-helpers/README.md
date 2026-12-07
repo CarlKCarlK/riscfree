@@ -901,3 +901,64 @@ promotions remain held for coordination with AG 3's C2–C4 results. Commit
   - independent kernel replay OK for all 4 modules;
   - `just closure-exclusion` OK (3 expected rejections; approved spec digest unchanged);
   - `just helper-resolver` OK (6 expected rejections).
+
+### Stage 1: shared `RV32/` Layer B promotion and caller re-measurement
+
+Owner-approved Stage 1 (`maintainer-notes.md`, 2026-12-06 21:38 PST).
+Preserves `29fb6a3` and `c39ce70` in Git history as measured baselines;
+all additions to `proof/Riscfree/RV32/` are strictly additive (zero
+existing definitions or theorems altered, zero downstream client changes).
+
+- **One-time library additions (`proof/Riscfree/RV32/`, +301 lines across 5 files):**
+  - `Snapshot.lean` (+96): `syncNextPC`, `machineEqOfRegs`, `withRa`
+    (`withRaMem`, `withRaGetOther`, `withRaGetX1`), and `syncWithRa`
+    (when `1 ∈ tracked S`, `sync base (withRa frame ra) state = sync base frame state`).
+  - `Fetch.lean` (+13): `MachineMode.ofWithRa`.
+  - `LinkedTrace.lean` (+48): `LinkedTrace.weakenImage`,
+    `WordAt.afterMemoryFrame`, `syncRegistersPresent`.
+  - `ABI.lean` (+69): `MachineState.ofRegisterFrame`,
+    `CodeImage.afterCall`, `StackRange.childAtBelow`.
+  - `WordCalls.lean` (+75): `WordContext.retTracked` (allows `ret` when
+    `1 ∈ tracked S`, eliminating dual `CallerView`/`RetView` snapshots) and
+    `WordContext.afterCall`.
+  - `CallerGlue.subprogramCallEntry` was not promoted (already absorbed
+    into `Helpers.Memmove.Compose`).
+- **Recurring caller refactored (`proof/HelperExperiments/`):**
+  - Deleted `proof/HelperExperiments/CallerGlue.lean` (-303 lines).
+  - Refactored `proof/HelperExperiments/MoveWords/Call.lean` (`589 → 488`
+    lines, `-101` lines): uses a single `CallerView` through
+    `WordContext.retTracked`, eliminates `RetView`/`retSpWithin`/`callerToRet`
+    and `withRaGetOther` boilerplate via `syncWithRa`.
+- **Recurring reader burden vs. one-time library cost (all measured):**
+
+  | Metric | Baseline (`29fb6a3`) | + `Compose` (`c39ce70`) | + Layer B (Stage 1) | Delta vs. `29fb6a3` |
+  |---|---:|---:|---:|---:|
+  | Routine-specific (`Code.lean` + `Call.lean`) | 517 | 506 | **460** | -57 |
+  | Generic caller glue in experiment | 358 | 358 *(48 unused)* | **0** | **-358 (-100%)** |
+  | Certificate adaptation (`Call.lean`) | 205 | 72 | **72** | **-133 (-64.9%)** |
+  | **Total recurring (`HelperExperiments/`)** | **1,080** | **936** | **532** | **-548 (-50.7%)** |
+  | Recurring elab (`Code` + `Call`, clean) | 20.03 s | 22.34 s | **18.94 s** | -1.09 s |
+  | Recurring replay (`Code` + `Call`, kernel) | 10.07 s | 10.35 s | **9.22 s** | -0.85 s |
+  | One-time library (`RV32/` Layer B + `Compose`) | 0 | 291 | **592** (301 + 291) | +592 |
+
+  - The earlier ~200–250 line hypothesis was optimistic: the measured
+    recurring total is **532 lines** (`44` `Code.lean` + `488` `Call.lean`,
+    down 50.7% from 1,080, with 0 lines of `memmove` body/loop/table
+    proof). The remaining 460 routine-specific lines are standard RV32
+    `WordContext` setup (`104`), 4 prologue/call instructions (`158`), and
+    3 epilogue instructions + `CallResult` assembly (`136`).
+- **Checks (`check-step.sh`, `just closure-exclusion`, `just helper-resolver`, logs in `stage1-layer-b/`):**
+  - proof sources OK (214 Lean files, no forbidden shortcuts);
+  - helper tables OK (1 table matches SHA-256);
+  - full `lake build` OK (8,282 jobs, zero warnings — all existing clients
+    including `Popcount128`, `InstructionTests`, `RawVec`, `RangeInsert`
+    rebuilt cleanly with no changes);
+  - `ModelImports.lean` OK (`-DwarningAsError=true`);
+  - axiom audit OK (12,354 declarations in 214 modules, the same 72 axioms);
+  - independent kernel replay OK for all 5 modified `RV32/` modules
+    (`Snapshot` 4.40 s, `Fetch` 4.64 s, `LinkedTrace` 4.32 s, `ABI` 4.62 s,
+    `WordCalls` 4.28 s), `Helpers.Memmove.Compose` (4.77 s),
+    `MoveWords.Code` (4.23 s), and `MoveWords.Call` (4.99 s);
+  - `just closure-exclusion` OK (3 expected rejections; approved
+    `popcount128` digest `5e4ba16a…09c6` unchanged);
+  - `just helper-resolver` OK (6 expected rejections).

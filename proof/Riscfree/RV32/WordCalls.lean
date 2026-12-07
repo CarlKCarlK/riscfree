@@ -208,5 +208,80 @@ theorem ret {range : StackRange} {state next : S}
   exact context.pureOne index atPC (context.platform.ret fetched decoded untracked jumps) within withinLast
     (by rw [operation]; rfl)
 
+/-- Return (`ret`) when `x1` (`ra`) is tracked in `S` (or otherwise supplied
+directly via `raRead`), avoiding the need for a separate `1 ∉ tracked S` view
+after restoring `ra` in a non-leaf caller's epilogue. -/
+theorem retTracked {range : StackRange} {state next : S}
+    (index : Fin image.code.length)
+    (operation : image.code[index.val].2 = .JALR (0, .Regidx 1, .Regidx 0))
+    (atPC : RegisterView.pc state = BitVec.ofNat 32 (index.val * 4))
+    (raRead : read_xreg 1 (sync image.base frame state) =
+      .ok stop (sync image.base frame state))
+    (jumps : Jumps state next (stop - image.base))
+    (within : range.spWithin (sync image.base frame state))
+    (withinLast : range.spWithin (sync image.base frame next)) :
+    LinkedTrace [image] range policy stop 1 (sync image.base frame state) (sync image.base frame next) := by
+  obtain ⟨fetched, decoded⟩ := context.fetched state index atPC
+  rw [operation] at decoded
+  obtain ⟨_, misaRead⟩ := context.platform.misaAt state
+  obtain ⟨_, configRead⟩ := context.platform.mseccfgAt state
+  have stepped : step (sync image.base frame state) = some (sync image.base frame next) := by
+    refine Step.jalr (imm := 0#12) (sourceValue := stop) fetched decoded raRead misaRead
+      (context.platform.privilegeAt state) configRead ?_ ?_ jumps
+    · simp [context.mode.returnNext, BitVec.ofBool]
+    · rw [BitVec.add_comm image.base, BitVec.sub_add_cancel]
+      have mask : stop &&& 0xfffffffe#32 = stop := context.mode.returnLow
+      rw [show (0#12).signExtend 32 = 0#32 from rfl, BitVec.add_zero, BitVec.and_comm, mask]
+  exact context.pureOne index atPC stepped within withinLast (by rw [operation]; rfl)
+
+/-- Rebuild a caller's `WordContext` after a nested call whose `RegisterFrame`
+and `MemoryFrame` hold from `entered` (matching `frame` on memory and CSRs) to
+`last`, with `x1` patched via `withRa` so `MachineMode` holds on the base
+machine. When `1 ∈ tracked S`, `syncWithRa` hides the `withRa` patch. -/
+theorem afterCall {childPolicy : AccessPolicy} {entered last : Machine}
+    (enteredCsrs : ∀ key, (∀ index : Fin 32, reg_of_fin index ≠ key) →
+      key ≠ Register.PC → key ≠ Register.nextPC →
+      entered.regs.get? key = frame.regs.get? key)
+    (enteredMem : entered.mem = frame.mem)
+    (regs : RegisterFrame entered last)
+    (mem : MemoryFrame childPolicy entered last)
+    (allowed : childPolicy.refines policy)
+    (immutableAll : ∀ address width, policy.write address width →
+      ∀ byte, image.base.toNat ≤ byte → byte < image.base.toNat + 4 * image.code.length →
+        byte < address ∨ address + width ≤ byte) :
+    WordContext image policy stop (withRa last stop) where
+  mode := MachineMode.ofWithRa
+    ((context.mode.toMachineState.transfer enteredCsrs).ofRegisterFrame regs)
+    context.mode.returnLow context.mode.returnNext
+  multiply := by
+    obtain ⟨misa, read, ext⟩ := context.multiply
+    have stored := readReg_succ.mp read
+    have atEnt := (enteredCsrs Register.misa (by decide) (by decide) (by decide)).trans stored
+    have kept : (withRa last stop).regs.get? Register.misa = some misa :=
+      (withRaGetOther last stop (by decide)).trans ((regs Register.misa (by decide)).trans atEnt)
+    exact ⟨misa, readReg_succ.mpr kept, ext⟩
+  loaded := by
+    have atEnt : image.loaded entered :=
+      context.loaded.transfer (enteredCsrs Register.pma_regions (by decide) (by decide) (by decide)) enteredMem
+    have after := atEnt.afterCall regs mem fun address width write =>
+      immutableAll address width (allowed.2 address width write)
+    exact after.transfer (withRaGetOther last stop (by decide)) rfl
+  decodeWords := context.decodeWords
+  uncompressed := context.uncompressed
+  stopOutside := context.stopOutside
+  readable := fun address read => by
+    obtain ⟨regions, region, pma, matched, perm, aligned⟩ := context.readable address read
+    have atEnt := (enteredCsrs Register.pma_regions (by decide) (by decide) (by decide)).trans pma
+    have kept := (withRaGetOther last stop (by decide)).trans
+      ((regs Register.pma_regions (by decide)).trans atEnt)
+    exact ⟨regions, region, kept, matched, perm, aligned⟩
+  writable := fun address write => by
+    obtain ⟨regions, region, pma, matched, perm, aligned⟩ := context.writable address write
+    have atEnt := (enteredCsrs Register.pma_regions (by decide) (by decide) (by decide)).trans pma
+    have kept := (withRaGetOther last stop (by decide)).trans
+      ((regs Register.pma_regions (by decide)).trans atEnt)
+    exact ⟨regions, region, kept, matched, perm, aligned⟩
+  immutable := context.immutable
+
 end WordContext
 end Riscfree.RV32

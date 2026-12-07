@@ -1,24 +1,18 @@
-import HelperExperiments.CallerGlue
 import HelperExperiments.MoveWords.Code
 import Helpers.Memmove.Compose
+import Riscfree.RV32.Entry
 
 /-!
-# Synthetic caller `move_words` citing the `memmove` certificate (Step 5 Part 1)
+# Synthetic caller `move_words` citing the `memmove` certificate (Stage 1: Layer B)
 
-Experiment only: measures what one call site costs using only non-trap
-`proof/Riscfree` building blocks, with no new shared infrastructure inside
-`proof/Riscfree`.
-
-Sections are labeled with the three-way classification requested by Chat 1:
-- `[Routine-specific]`: code and proof specific to `move_words`.
-- `[Certificate adaptation]`: lines spent matching `Helpers.Memmove.call`'s
-  interface and combining its postcondition with the caller's stack frame.
-(Generic caller-side glue lives in `HelperExperiments.CallerGlue`.)
+Experiment only: measures recurring routine-author proof burden when citing
+`Helpers.Memmove.callAtSite` on top of the promoted Layer B caller lemmas in
+`proof/Riscfree/RV32/`.
 -/
 
 namespace HelperExperiments.MoveWords
 
-open LeanRV32D LeanRV32D.Functions RV32IM Riscfree Riscfree.RV32 Riscfree.Helpers HelperExperiments.CallerGlue
+open LeanRV32D LeanRV32D.Functions RV32IM Riscfree Riscfree.RV32 Riscfree.Helpers
 
 abbrev Word := BitVec 32
 
@@ -42,8 +36,8 @@ theorem callerUncompressed :
     ∀ entry ∈ caller, isRVC (entry.1.extractLsb' 0 16) = false := by
   decide +kernel
 
-/-- Snapshot tracking `ra` (`x1`) and `sp` (`x2`) across the caller's prologue,
-call setup, and epilogue `lw`/`addi`. -/
+/-- Snapshot tracking `ra` (`x1`) and `sp` (`x2`) across the caller's entire
+prologue, call setup, and epilogue (including `ret` via `WordContext.retTracked`). -/
 structure CallerView where
   pc : Word
   ra : Word
@@ -56,80 +50,10 @@ instance : RegisterView CallerView where
   distinct := by decide
   nonzero := by decide
 
-/-- Snapshot tracking only `sp` (`x2`) so `WordContext.ret` sees `1 ∉ tracked`. -/
-structure RetView where
-  pc : Word
-  sp : Word
-
-instance : RegisterView RetView where
-  tracked := [2]
-  pc := fun s => s.pc
-  value := fun s _ => s.sp
-  distinct := by decide
-  nonzero := by decide
-
 private theorem callerSpWithin {base : Word} {frame : Machine} {range : StackRange}
     (s : CallerView) (low : range.low ≤ s.sp.toNat) (high : s.sp.toNat ≤ range.high) :
     range.spWithin (sync base frame s) :=
   ⟨s.sp, readXReg_succ (reg := 2) |>.mp (syncRead s (index := 2) (by decide)), low, high⟩
-
-private theorem retSpWithin {base : Word} {frame : Machine} {range : StackRange}
-    (s : RetView) (low : range.low ≤ s.sp.toNat) (high : s.sp.toNat ≤ range.high) :
-    range.spWithin (sync base frame s) :=
-  ⟨s.sp, readXReg_succ (reg := 2) |>.mp (syncRead s (index := 2) (by decide)), low, high⟩
-
-/-- Drop `ra` from `CallerView` once `ra` matches the base machine's `x1`. -/
-private theorem callerToRet (base : Word) (frame : Machine) (pc ra sp : Word)
-    (raAt : frame.regs.get? Register.x1 = some ra) :
-    sync base frame ({ pc := pc, ra := ra, sp := sp } : CallerView) =
-      sync base frame ({ pc := pc, sp := sp } : RetView) := by
-  apply machineEqOfRegs
-  · intro key
-    by_cases hpc : key = Register.PC
-    · subst hpc
-      exact (readReg_succ.mp (syncReadPC (base := base) (frame := frame) ({ pc := pc, ra := ra, sp := sp } : CallerView))).trans
-        (readReg_succ.mp (syncReadPC (base := base) (frame := frame) ({ pc := pc, sp := sp } : RetView))).symm
-    by_cases hnpc : key = Register.nextPC
-    · subst hnpc
-      exact (syncNextPC base frame ({ pc := pc, ra := ra, sp := sp } : CallerView)).trans
-        (syncNextPC base frame ({ pc := pc, sp := sp } : RetView)).symm
-    by_cases hx1 : key = Register.x1
-    · subst hx1
-      have left := readXReg_succ (reg := 1) |>.mp
-        (syncRead (base := base) (frame := frame) ({ pc := pc, ra := ra, sp := sp } : CallerView)
-          (index := 1) (by decide))
-      have right : (sync base frame ({ pc := pc, sp := sp } : RetView)).regs.get? Register.x1 =
-          frame.regs.get? Register.x1 :=
-        syncFrame ({ pc := pc, sp := sp } : RetView) Register.x1 (by decide) (by decide)
-          (by intro idx mem; simp [tracked] at mem; subst mem; decide)
-      exact left.trans (raAt.symm.trans right.symm)
-    by_cases hx2 : key = Register.x2
-    · subst hx2
-      have left := readXReg_succ (reg := 2) |>.mp
-        (syncRead (base := base) (frame := frame) ({ pc := pc, ra := ra, sp := sp } : CallerView)
-          (index := 2) (by decide))
-      have right := readXReg_succ (reg := 2) |>.mp
-        (syncRead (base := base) (frame := frame) ({ pc := pc, sp := sp } : RetView)
-          (index := 2) (by decide))
-      exact left.trans right.symm
-    have left := syncFrame (base := base) (frame := frame)
-      ({ pc := pc, ra := ra, sp := sp } : CallerView) key hpc hnpc (by
-        intro idx mem
-        simp [tracked] at mem
-        rcases mem with rfl | rfl
-        · exact fun eq => hx1 eq.symm
-        · exact fun eq => hx2 eq.symm)
-    have right := syncFrame (base := base) (frame := frame)
-      ({ pc := pc, sp := sp } : RetView) key hpc hnpc (by
-        intro idx mem
-        simp [tracked] at mem
-        subst mem
-        exact fun eq => hx2 eq.symm)
-    exact left.trans right.symm
-  · rfl
-  · rfl
-  · rfl
-  · rfl
 
 /-- Build `WordContext` for `move_words` from its `CallEntry` and range
 permissions. -/
@@ -214,7 +138,7 @@ private theorem memmovePlacement (base : Word) :
 private theorem calleePolicyRefines {sp dst src count : Word}
     (fits : 48 ≤ sp.toNat) (aligned : sp.toNat % 16 = 0) :
     (Memmove.policy (sp - 16#32) dst src count).refines (policy sp dst src count) := by
-  have nested := (childAtBelow (callerBytes := 16) (calleeBytes := 32) fits aligned (by decide)).1
+  have nested := (StackRange.childAtBelow (callerBytes := 16) (calleeBytes := 32) fits aligned (by decide)).1
   refine ⟨?_, ?_⟩ <;> intro address width ⟨widths, mod0, inside⟩
   · refine ⟨widths, mod0, ?_⟩
     rcases inside with inFrame | inSrc
@@ -390,7 +314,7 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
   have enteredPC : entered.regs.get? Register.PC = some shimBase :=
     readReg_succ.mp (syncReadPC (base := base) (frame := spilled) sEnter)
   have enteredNextPC : entered.regs.get? Register.nextPC = some shimBase :=
-    syncNextPC base spilled sEnter
+    syncNextPC (base := base) (frame := spilled) sEnter
   have enteredRa : entered.regs.get? Register.x1 = some cont :=
     readXReg_succ (reg := 1) |>.mp (syncRead (base := base) (frame := spilled) sEnter (index := 1) (by decide))
   have enteredSp : entered.regs.get? Register.x2 = some sp' :=
@@ -401,7 +325,7 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
   have site : CallSite (program.images base) (stack sp) (policy sp dst src count) resume cont
       (Memmove.shimText shimBase hi lo) (sync base spilled s3) entered :=
     { knownImage := List.Mem.tail _ (List.Mem.head _)
-      transfer := weakenImage step3 callerMem callerAvoid
+      transfer := step3.weakenImage callerMem callerAvoid
       entryPC := enteredPC
       entryNextPC := enteredNextPC
       link := enteredRa
@@ -429,7 +353,7 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
   -- [Routine-specific] Epilogue: lw ra, 12(sp); addi sp, sp, 16; ret
   let retFrame : Machine := withRa returned resume
   have ctxAfter : WordContext (callerImage base) (policy sp dst src count) resume retFrame :=
-    wordContextAfterCall ctxSpilled
+    ctxSpilled.afterCall
       (fun key notX notPC notNPC => syncFrame sEnter key notPC notNPC (fun idx _ => notX idx))
       (syncMem sEnter) childResult.registers childResult.memory
       (calleePolicyRefines stackFits spAligned) (callerImmutableAll entry codeApart)
@@ -439,40 +363,20 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
   let e0 : CallerView := ⟨16, retRaW, sp'⟩
   let e1 : CallerView := ⟨20, resume, sp'⟩
   let e2 : CallerView := ⟨24, resume, sp⟩
-  let r2 : RetView := ⟨24, sp⟩
-  let r3 : RetView := ⟨resume - base, sp⟩
+  let e3 : CallerView := ⟨resume - base, resume, sp⟩
   have e0Eq : sync base retFrame e0 = returned := by
-    apply machineEqOfRegs
-    · intro key
-      by_cases hpc : key = Register.PC
-      · subst hpc
-        have : (sync base retFrame e0).regs.get? Register.PC = some cont :=
-          readReg_succ.mp (syncReadPC (base := base) (frame := retFrame) e0)
-        exact this.trans childResult.returnPC.symm
-      by_cases hnpc : key = Register.nextPC
-      · subst hnpc
-        exact (syncNextPC base retFrame e0).trans childResult.returnNextPC.symm
-      by_cases hx1 : key = Register.x1
-      · subst hx1
-        have left := readXReg_succ (reg := 1) |>.mp (syncRead (base := base) (frame := retFrame) e0 (index := 1) (by decide))
-        exact left.trans retRaReadW.symm
-      by_cases hx2 : key = Register.x2
-      · subst hx2
-        have left := readXReg_succ (reg := 2) |>.mp (syncRead (base := base) (frame := retFrame) e0 (index := 2) (by decide))
-        exact left.trans returnedSp.symm
-      have left := syncFrame (base := base) (frame := retFrame) e0 key hpc hnpc (by
-        intro idx mem; simp [tracked] at mem
-        rcases mem with rfl | rfl
-        · exact fun eq => hx1 eq.symm
-        · exact fun eq => hx2 eq.symm)
-      exact left.trans (withRaGetOther returned resume hx1)
-    · rfl
-    · rfl
-    · rfl
-    · rfl
+    rw [syncWithRa (base := base) (frame := returned) resume e0 (by decide)]
+    apply syncSelf
+    · intro reg member
+      simp only [tracked, List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl
+      · exact readXReg_succ (reg := 1) |>.mpr retRaReadW
+      · exact readXReg_succ (reg := 2) |>.mpr returnedSp
+    · exact childResult.returnPC
+    · exact childResult.returnNextPC
   have savedWord : WordAt retFrame.mem spillAddr resume := by
     rw [withRaMem]
-    apply wordAtAfterMemoryFrame childResult.memory
+    apply WordAt.afterMemoryFrame childResult.memory
     · rw [syncMem]
       exact wordAtStore machine.mem spillAddr resume
     · intro writeAddr width ⟨_, _, inside⟩ byte
@@ -509,23 +413,22 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
         · exact spRestore.symm⟩
       (callerSpWithin e1 sp'Low sp'High) (callerSpWithin e2 spLow spHigh)
   have step6 : LinkedTrace [callerImage base] (stack sp) (policy sp dst src count) resume 1
-      (sync base retFrame r2) (sync base retFrame r3) := by
-    apply ctxAfter.ret (state := r2) (next := r3) ⟨6, by change 6 < caller.length; decide⟩ rfl rfl (by decide)
-      ⟨rfl, fun _ _ => rfl⟩
-      (retSpWithin r2 spLow spHigh) (retSpWithin r3 spLow spHigh)
-  have e2EqR2 : sync base retFrame e2 = sync base retFrame r2 :=
-    callerToRet base retFrame 24 resume sp (withRaGetX1 returned resume)
+      (sync base retFrame e2) (sync base retFrame e3) := by
+    apply ctxAfter.retTracked (state := e2) (next := e3) ⟨6, by change 6 < caller.length; decide⟩ rfl rfl
+      (syncRead e2 (index := 1) (by decide)) ⟨rfl, fun _ _ => rfl⟩
+      (callerSpWithin e2 spLow spHigh) (callerSpWithin e3 spLow spHigh)
   have epilogueSingle : LinkedTrace [callerImage base] (stack sp) (policy sp dst src count) resume 3
-      returned (sync base retFrame r3) := by
-    rw [← e0Eq]
-    exact step4.append (step5.append (e2EqR2 ▸ step6))
+      returned (sync base returned e3) := by
+    have h := step4.append (step5.append step6)
+    rw [e0Eq, syncWithRa (base := base) (frame := returned) resume e3 (by decide)] at h
+    exact h
   have prologueTrace : LinkedTrace (program.images base) (stack sp) (policy sp dst src count) resume 3
       machine (sync base spilled s3) :=
-    weakenImage (initEq ▸ step0.append (step1.append step2)) callerMem callerAvoid
+    (initEq ▸ step0.append (step1.append step2)).weakenImage callerMem callerAvoid
   have epilogueTrace : LinkedTrace (program.images base) (stack sp) (policy sp dst src count) resume 3
-      returned (sync base retFrame r3) :=
-    weakenImage epilogueSingle callerMem callerAvoid
-  let final : Machine := sync base retFrame r3
+      returned (sync base returned e3) :=
+    epilogueSingle.weakenImage callerMem callerAvoid
+  let final : Machine := sync base returned e3
   have fullTrace : LinkedTrace (program.images base) (stack sp) (policy sp dst src count) resume
       (3 + (1 + childSteps + 3)) machine final :=
     prologueTrace.append (composeWith epilogueTrace)
@@ -534,14 +437,17 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
     intro key saved
     by_cases hx2 : key = Register.x2
     · subst hx2
-      have left := readXReg_succ (reg := 2) |>.mp (syncRead (base := base) (frame := retFrame) r3 (index := 2) (by decide))
+      have left := readXReg_succ (reg := 2) |>.mp (syncRead (base := base) (frame := returned) e3 (index := 2) (by decide))
       exact left.trans entry.sp.symm
     have nePC : key ≠ Register.PC := fun h => saved (h ▸ by decide)
     have neNPC : key ≠ Register.nextPC := fun h => saved (h ▸ by decide)
     have neX1 : key ≠ Register.x1 := fun h => saved (h ▸ by decide)
-    have hFinal : final.regs.get? key = retFrame.regs.get? key :=
-      syncFrame r3 key nePC neNPC (fun idx mem => by simp [tracked] at mem; subst mem; exact fun eq => hx2 eq.symm)
-    have hRet : retFrame.regs.get? key = returned.regs.get? key := withRaGetOther returned resume neX1
+    have hFinal : final.regs.get? key = returned.regs.get? key :=
+      syncFrame e3 key nePC neNPC (fun idx mem => by
+        simp [tracked] at mem
+        rcases mem with rfl | rfl
+        · exact fun eq => neX1 eq.symm
+        · exact fun eq => hx2 eq.symm)
     have hChild : returned.regs.get? key = entered.regs.get? key := childResult.registers key saved
     have hEnt : entered.regs.get? key = machine.regs.get? key :=
       syncFrame sEnter key nePC neNPC (fun idx mem => by
@@ -549,40 +455,33 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
         rcases mem with rfl | rfl
         · exact fun eq => neX1 eq.symm
         · exact fun eq => hx2 eq.symm)
-    exact hFinal.trans (hRet.trans (hChild.trans hEnt))
+    exact hFinal.trans (hChild.trans hEnt)
   have finalA0 : final.regs.get? Register.x10 = some dst := by
-    have hFinal : final.regs.get? Register.x10 = retFrame.regs.get? Register.x10 :=
-      syncFrame r3 Register.x10 (by decide) (by decide) (fun idx mem => by simp [tracked] at mem; subst mem; decide)
-    exact hFinal.trans ((withRaGetOther returned resume (by decide)).trans returnedA0)
-  have finalPresent : IntegerRegistersPresent final := by
-    apply syncRegistersPresent base retFrame r3
-    intro idx nz
-    by_cases h1 : idx = 1
-    · subst h1; exact ⟨resume, withRaGetX1 returned resume⟩
-    · have neX1 : reg_of_fin idx ≠ Register.x1 := by
-        intro eq
-        exact h1 (by have := regOfFinInjective nz (by decide : (1 : Fin 32) ≠ 0); by_contra ne; exact this ne eq)
-      rw [withRaGetOther returned resume neX1]
-      exact returnedPresent idx nz
+    have hFinal : final.regs.get? Register.x10 = returned.regs.get? Register.x10 :=
+      syncFrame e3 Register.x10 (by decide) (by decide) (fun idx mem => by
+        simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)
+    exact hFinal.trans returnedA0
+  have finalPresent : IntegerRegistersPresent final :=
+    syncRegistersPresent base returned e3 returnedPresent
   refine ⟨3 + (1 + childSteps + 3), final, ?_, finalA0, ?_, finalPresent⟩
   · refine
       { positive := by omega
         trace := fullTrace
         returnPC := by
-          have := readReg_succ.mp (syncReadPC (base := base) (frame := retFrame) r3)
-          change (sync base retFrame r3).regs.get? Register.PC = some resume
+          have := readReg_succ.mp (syncReadPC (base := base) (frame := returned) e3)
+          change (sync base returned e3).regs.get? Register.PC = some resume
           rw [this]
           change some (base + (resume - base)) = some resume
           rw [BitVec.add_comm, BitVec.sub_add_cancel]
         returnNextPC := by
-          have := syncNextPC base retFrame r3
-          change (sync base retFrame r3).regs.get? Register.nextPC = some resume
+          have := syncNextPC (base := base) (frame := returned) e3
+          change (sync base returned e3).regs.get? Register.nextPC = some resume
           rw [this]
           change some (base + (resume - base)) = some resume
           rw [BitVec.add_comm, BitVec.sub_add_cancel]
         registers := finalRegs }
   · intro address outsideStack
-    have hMem : final.mem = returned.mem := by simp [final, syncMem, retFrame, withRaMem]
+    have hMem : final.mem = returned.mem := syncMem e3
     rw [hMem]
     exact returnedMem address outsideStack
 
