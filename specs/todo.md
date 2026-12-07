@@ -224,11 +224,23 @@ published 0.1.9 release pinned.
     from **1,080 → 532 lines (-50.7%)** (`Code` 44 + `Call` 488, `CallerGlue`
     deleted; elab 18.94 s, replay 9.22 s) against a +592-line one-time
     library cost (+301 `RV32/` + 291 `Compose`).
-  - Next (Stage 2 authorized per owner sign-off): AG 2 pulls AG 3's C2–C4
-    (`e5b44fb`) locally onto `compiler-helpers` and runs Step 5 Part 2
-    (`VerifiedCall` + `CoversDomain` for `move_words`), measuring recurring
-    vs. one-time cost. Step 6 (`RoutineChecks` wiring) and additional
-    compiler helpers remain held.
+  - Stage 2 / Step 5 Part 2 (`4cd7094`, `9b4bf61`, report
+    `~/deldir/riscfree-compiler-helpers/step5-part2-report.md`) is done and
+    accepted locally: imported AG 3's C2–C4 (`e5b44fb`, preserving `bgeu`/`bltu`
+    from `9546ef0`) cleanly with zero architectural or semantic conflicts and
+    proved full `VerifiedCall` + `CoversDomain` (`MoveWords/Verified.lean`,
+    360 lines: 75 header/spec, 147 `CorrectCall`, 110 `CoversDomain` via
+    C2–C4, 28 `VerifiedCall`/witness; 9.83 s elab / 5.77 s replay). Total
+    measured recurring end-to-end burden for the 3-image `move_words` caller:
+    **892 lines** (`Code` 44 + `Call` 488 + `Verified` 360), **29.82 s** clean
+    elab, **15.36 s** independent kernel replay (0 lines of `memmove` proof
+    vs. ~2,300 in CChat r2), against one-time library additions of +436 lines
+    Layer A (`RV32/Concrete*.lean`) + 301 lines Layer B (`RV32/`) + 291 lines
+    `Helpers.Memmove.Compose`. All checks passed (8,283-job build, 72 axioms,
+    7 independent kernel replays, `popcount128` digest unchanged, 3
+    closure-exclusion rejections, 6 helper-resolver rejections). AG 2 idle at
+    `9b4bf61`; Step 6 (`RoutineChecks` wiring), additional compiler helpers,
+    and pushing remain held for owner review and CChat completion.
 
 ## Priority 5: full-domain coverage and symbolic boilerplate
 
