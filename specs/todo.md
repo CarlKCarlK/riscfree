@@ -47,7 +47,7 @@ owner's approval.
 | Chat 3 symbolic automation (`symbolic_alu`, `symbolic_regs`) | Integrated | `2fe3658`, `f647597` |
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
-| Candidate `080cb6a` (`98191b4` plus the recursive-64 counterexample fix `4b88712` and the fixed-constants patch rebase) | Laptop `all --full` and hosted source gates passed; standalone gates running | laptop `all --full` passed (11,385.78 s, `image-acceptance` 932.14 s, fresh 152 s / warm 51 s); hosted push `47733331994`, full `47733454430`, fresh starter `47733457442` passed; identical standalone export `77f0752` (`candidate-0.1.10-080cb6a`); standalone Verify `47753995638` and Container image `47753995012` running |
+| Candidate `080cb6a` (`98191b4` plus the recursive-64 counterexample fix `4b88712` and the fixed-constants patch rebase) | Laptop `all --full`, hosted source gates, and standalone `Verify` passed; `Container image` running | laptop `all --full` passed (11,385.78 s, `image-acceptance` 932.14 s, fresh 152 s / warm 51 s); hosted push `47733331994`, full `47733454430`, fresh starter `47733457442` passed; identical standalone export `77f0752` (`candidate-0.1.10-080cb6a`); standalone Verify `47753995638` passed; Container image `47753995012` (amd64/arm64, no-publish) running |
 | Third BoundedVec trial | Running (CChat, started December 6) | `riscfree-starter-local:boundedvec-r3-98191b4` |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
@@ -108,9 +108,9 @@ published 0.1.9 release pinned.
   fresh clone to `just verify` 152 s, warm 51 s; peak CPU 60.05 C; log
   `~/deldir/riscfree-starter-cargo-linking/laptop-080cb6a.log`), hosted
   push (`47733331994`), full (`47733454430`), and fresh starter
-  (`47733457442`) **passed**, and two identical standalone exports verified
-  (`77f0752` on `candidate-0.1.10-080cb6a`). Still running: standalone
-  Verify (`47753995638`, QEMU passed, Lean running) and both image
+  (`47733457442`) **passed**, two identical standalone exports verified
+  (`77f0752` on `candidate-0.1.10-080cb6a`), and standalone Verify
+  (`47753995638`: QEMU + Lean) **passed**. Still running: both image
   architectures (`47753995012`, toolchains passed, amd64/arm64 running,
   no-publish). Confirm the [required migration regressions](history.md#required-migration-regressions)
   for Cargo linking: artifact selection, the checked constant pool
@@ -157,6 +157,16 @@ published 0.1.9 release pinned.
   assignment: [stale-artifacts-assignment.md](stale-artifacts-assignment.md)
   Worktree `../worktrees/riscfree-stale-artifacts` (branch
   `stale-artifacts` at `98191b4`).
+  - **Implemented (local commits `b0f7196..fefbf7f`, awaiting owner review):**
+    AG 4 completed the audit, shared `verify.just` `--rehash` build gates
+    (`proof-targets`, `axiom-audit: build-proofs`, `axiom-paths-for`,
+    `slowest-replays` membership check), fixture/export/benchmark `--rehash`
+    fixes, and 8-case `experiments/riscfree-stale-artifacts/regression.sh`.
+    Report: `~/deldir/riscfree-stale-artifacts/stale-artifacts-report.md`.
+    All validations passed on cores 8–15 (`just prove` 209.54 s, `kernel-check 4`
+    420.64 s, `full-acceptance-decode` 96.28 s, fresh starter `just verify`
+    160.16 s, `regression.sh` 159.12 s). Local only; hold integration/push
+    until owner review and CChat completion.
 - [ ] Document for agents that `lake build ... 2>&1 | tail` can report exit
   code zero after a failed build: use `set -o pipefail`, keep complete
   logs, and report success or failure explicitly.
