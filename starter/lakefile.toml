@@ -12,9 +12,12 @@ name = "pico-fv"
 git = "https://github.com/NethermindEth/pico-fv"
 rev = "a7f9a0976e245aeef89c3f02c51ae85023207b53"
 
-# `proof/Riscfree/` is the shared RV32 infrastructure. Put each new routine's
-# proofs under `proof/Routines/`, which this library builds automatically.
+# `proof/Riscfree/` is the shared RV32 infrastructure. `proof/Memory/` holds
+# lemmas about its byte-memory models, and `proof/Helpers/` certificates for
+# pinned compiler helpers; no approved statement may depend on either. Put
+# each new routine's proofs under `proof/Routines/`, which this library
+# builds automatically.
 [[lean_lib]]
 name = "Riscfree"
 srcDir = "proof"
-globs = ["Riscfree.+", "Routines", "Routines.+"]
+globs = ["Riscfree.+", "Memory.+", "Helpers.+", "Routines", "Routines.+"]
