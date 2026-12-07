@@ -250,7 +250,7 @@ jobs:
       - uses: ./.github/actions/restore-verification-build
       - name: Check this version's experiment packages against their verdicts
         run: |
-          just package-release-experiments "$RUNNER_TEMP/experiments"
+          just package-ci-experiments "$RUNNER_TEMP/experiments"
           bash scripts/check-experiment-packages.sh "$RUNNER_TEMP/experiments" --native
           rm -rf "$RUNNER_TEMP/experiments"
 

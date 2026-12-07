@@ -133,9 +133,9 @@ reset-experiment mode="archive":
 mark-baseline:
     @bash infrastructure/scripts/experiment.sh mark-baseline
 
-# List this starter version's experiments, or create a separate checkout of one:
-# `just experiment <name>` (proof-free) or `just experiment <name> solved`.
-[doc("List experiments, or create a proof-free or solved experiment checkout")]
+# List this starter version's experiments, or create a separate proof-free
+# checkout of one: `just experiment <name>`.
+[doc("List experiments, or create a proof-free experiment checkout")]
 [positional-arguments]
 experiment *args:
     @python3 infrastructure/scripts/select_experiment.py "$@"

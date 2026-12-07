@@ -46,23 +46,23 @@ solution files declare (counting the replaced registry as solution).
 
 The default export writes `infrastructure/experiments.json`, the catalog of
 experiments published for its starter version (`publish` true and
-`starter_version` equal to `starter/VERSION`). For each variant it records the
-bundle name and the commit ID that `just package-experiment` produces, so the
-starter's `just experiment` can check a downloaded bundle. The catalog omits
-`verdict`, and titles and descriptions must stay neutral, because readers see
-the list before an independent attempt. Experiment variants do not include the
-catalog.
+`starter_version` equal to `starter/VERSION`). It lists only the `proof-free`
+variant (never `solved`), recording its bundle name and the commit ID that
+`just package-experiment` produces, so the starter's `just experiment` can
+check a downloaded bundle. The catalog omits `verdict`, and titles and
+descriptions must stay neutral, because readers see the list before an
+independent attempt. Experiment variants do not include the catalog.
 
-Keep complete worked examples out of shared documentation, or list them in an
-experiment's `solution`. For example, a four-222 experiment's solution must
-include `docs/worked-counterexample.md`.
+Keep complete worked examples out of shared documentation, so the starter
+provides tools rather than answers to the article's exercises.
 
 ## Commands
 
 ```bash
 just export-experiment popcount proof-free <dir>    # write the tree only
 just package-experiment popcount proof-free <dir>   # one-commit repository and bundle
-just package-release-experiments <empty-dir>        # all cataloged bundles and SHA256SUMS
+just package-release-experiments <empty-dir>        # published proof-free bundles and SHA256SUMS
+just package-ci-experiments <empty-dir>             # all current-version proof-free + solved bundles (CI only)
 just test-experiment-packages                       # generator regression tests
 ```
 
@@ -91,9 +91,9 @@ Riscfree's branches are public, so never commit a held-out experiment
 (`publish` false) here before its trials finish. Prepare it from a private
 copy of this layout instead.
 
-Only proof-free packages may go into the container image, because an agent
-in a proof-free workspace can read the image's files. Solved packages are
-published only as release assets.
+Only proof-free packages are cataloged, placed in the container image, or
+published as release assets. Solved packages are built only for internal
+regression checks (`just package-ci-experiments`).
 
 Riscfree is public and contains the solutions. A proof-free workspace is
 independent only when the agent also has no network access, as in the

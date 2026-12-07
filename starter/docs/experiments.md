@@ -1,17 +1,11 @@
 # Experiments
 
 Besides the verified `popcount128` in this checkout, each starter release
-publishes experiments: other Rust routines with approved specifications.
-Each experiment comes in two variants:
+publishes proof-free experiments: other Rust routines with approved
+specifications, tests, and infrastructure, without proofs.
 
-- **proof-free**: the Rust code, the approved specifications, the tests,
-  and the infrastructure, without proofs. Start an independent attempt here.
-- **solved**: the same workspace with the completed proof or counterexample
-  certificate, to reproduce a published result.
-
-Each variant is a separate Git repository with a single commit, tagged
-`experiment-baseline`. The two share no history, so nothing in a proof-free
-checkout leads to the solution.
+Each experiment is a separate Git repository with a single commit, tagged
+`experiment-baseline`, with no history leading to a solution.
 
 ## List and create
 
@@ -20,7 +14,6 @@ In the starter's terminal:
 ```bash
 just experiment                  # list this release's experiments
 just experiment popcount         # create ../popcount (proof-free)
-just experiment popcount solved  # create ../popcount-solved (people only)
 ```
 
 `just experiment` uses a proof-free bundle in the container image if there
@@ -30,9 +23,7 @@ It checks that the bundle has exactly one commit, the one recorded in
 choose **File → Open Folder**, open the new folder (for example
 `/workspace/popcount`), and run `just setup` in its terminal. The first Lean
 recipe copies the compiled Lean libraries into the new checkout, as for the
-default starter. Like `just reset-experiment`, fetching a solved variant
-runs only in an interactive terminal, so that a coding agent does not fetch a
-solution by accident. `just reset-experiment` returns to the experiment's own
+default starter. `just reset-experiment` returns to the experiment's own
 commit; there is no need for `just mark-baseline`.
 
 Without network access, download the bundle (for example
@@ -61,10 +52,9 @@ develops and reviews new specifications before proving BoundedVec.
 ## Independent attempts
 
 A coding agent can read every folder in its container. When the default
-starter (with its proof) or a solved variant sits beside a proof-free
-checkout, the agent can find the solution there. For an independent attempt,
-give the experiment its own workspace and home volumes. With WSL Containers,
-in PowerShell:
+starter (with its proof) sits beside a proof-free checkout, the agent can
+find the solution there. For an independent attempt, give the experiment its
+own workspace and home volumes. With WSL Containers, in PowerShell:
 
 ```powershell
 wslc run --rm --network none -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.11 riscfree-experiment popcount --destination /workspace/riscfree-starter

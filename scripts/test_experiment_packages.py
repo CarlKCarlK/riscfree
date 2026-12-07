@@ -184,10 +184,25 @@ class ExportTests(unittest.TestCase):
     def test_default_export_excludes_experiments(self) -> None:
         files = export(self.directory / "default")
         self.assertFalse(any(path.startswith("starter-experiments") for path in files))
+        self.assertNotIn("docs/worked-counterexample.md", files)
+        self.assertFalse(any(path.startswith("proof/Routines/") and "BoundedVec" in path for path in files))
         self.assertTrue(POPCOUNT_SOLUTION <= set(files))
         marker = files[export_starter.MARKER].decode()
         self.assertNotIn("experiment =", marker)
         self.assertNotIn("variant =", marker)
+
+    def test_check_contents_rejects_worked_counterexample_and_boundedvec_lean(self) -> None:
+        base = base_files()
+        with self.assertRaisesRegex(ExportError, "worked-counterexample.md"):
+            export_starter.check_contents(base | {"docs/worked-counterexample.md": entry("solution\n")})
+        with self.assertRaisesRegex(ExportError, "BoundedVec"):
+            export_starter.check_contents(base | {"proof/Routines/BoundedVecU32Insert/Spec.lean": entry("def s := 0\n")})
+
+    def test_check_catalog_rejects_solved_and_bounded_vec(self) -> None:
+        with self.assertRaisesRegex(ExportError, "forbidden variant 'solved'"):
+            export_starter.check_catalog({"experiments": [{"name": "popcount", "variants": {"solved": {}}}]})
+        with self.assertRaisesRegex(ExportError, "forbidden experiment 'bounded-vec'"):
+            export_starter.check_catalog({"experiments": [{"name": "bounded-vec", "variants": {"proof-free": {}}}]})
 
     def test_popcount_proof_free_and_solved(self) -> None:
         default = export(self.directory / "default")
@@ -257,7 +272,7 @@ class ExportTests(unittest.TestCase):
 
 
 class CatalogTests(unittest.TestCase):
-    def test_catalog_commits_match_packages_and_omit_verdicts(self) -> None:
+    def test_catalog_commits_match_packages_and_omit_verdicts_and_solved(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             files = export(Path(scratch) / "default")
             catalog = json.loads(files[export_starter.CATALOG])
@@ -266,20 +281,23 @@ class CatalogTests(unittest.TestCase):
                              f"https://github.com/CarlKCarlK/riscfree-starter/releases/download/v{VERSION}/")
             entries = {entry["name"]: entry for entry in catalog["experiments"]}
             self.assertIn("popcount", entries)
+            self.assertNotIn("bounded-vec", entries)
             self.assertNotIn("verdict", json.dumps(catalog))
-            for variant in ("proof-free", "solved"):
-                commit, bundle = package_experiment.package("popcount", variant, Path(scratch) / "packages")
-                self.assertEqual(entries["popcount"]["variants"][variant],
-                                 {"bundle": bundle.name, "commit": commit})
+            for name, entry_data in entries.items():
+                self.assertEqual(list(entry_data["variants"]), ["proof-free"], name)
+            commit, bundle = package_experiment.package("popcount", "proof-free", Path(scratch) / "packages")
+            self.assertEqual(entries["popcount"]["variants"]["proof-free"],
+                             {"bundle": bundle.name, "commit": commit})
 
-    def test_release_packages_every_cataloged_variant(self) -> None:
+    def test_release_packages_only_cataloged_proof_free_variants(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             output = Path(scratch) / "release"
             package_experiment.release(output)
             sums = (output / "SHA256SUMS").read_text().splitlines()
             names = sorted(line.split("  ")[1] for line in sums)
             self.assertIn(f"popcount-proof-free-{VERSION}.bundle", names)
-            self.assertIn(f"popcount-solved-{VERSION}.bundle", names)
+            self.assertFalse(any("-solved-" in name for name in names), names)
+            self.assertFalse(any(name.startswith("bounded-vec-") for name in names), names)
             for line in sums:
                 digest, name = line.split("  ")
                 self.assertEqual(hashlib.sha256((output / name).read_bytes()).hexdigest(), digest)
@@ -330,10 +348,10 @@ class SelectTests(unittest.TestCase):
         self.assertIn("not the catalog's", result.stderr)
         self.assertEqual([path.name for path in self.workspace.iterdir()], ["riscfree-starter"])
 
-    def test_solved_requires_an_interactive_terminal(self) -> None:
+    def test_solved_is_refused(self) -> None:
         result = self.select("popcount", "solved", "--bundle", str(self.bundle))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("coding agents must not fetch solved experiments", result.stderr)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("solved variants are not available", result.stderr)
         self.assertEqual([path.name for path in self.workspace.iterdir()], ["riscfree-starter"])
 
     def test_existing_destination_and_unknown_names_are_refused(self) -> None:

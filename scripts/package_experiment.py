@@ -2,6 +2,7 @@
 
 Usage: python3 scripts/package_experiment.py <name> proof-free|solved <output directory>
        python3 scripts/package_experiment.py --release <output directory>
+       python3 scripts/package_experiment.py --ci <output directory>
 
 The first form writes `<output>/<name>-<variant>-<version>/`, a Git repository
 with one commit holding the export from `scripts/export_starter.py
@@ -9,10 +10,14 @@ with one commit holding the export from `scripts/export_starter.py
 reader clones. The commit is tagged `experiment-baseline`, so the starter's
 `just reset-experiment` returns to it without `just mark-baseline`.
 
-`--release` packages both variants of every experiment in the default
-export's catalog (`infrastructure/experiments.json`), checks that each commit
-ID equals the catalog's, and writes `SHA256SUMS` for the bundles. These are
-the files a starter release publishes as GitHub release assets.
+`--release` packages every cataloged variant (`proof-free` only) of every
+published experiment in the default export's catalog (`infrastructure/experiments.json`),
+checks that each commit ID equals the catalog's, and writes `SHA256SUMS` for
+the bundles. These are the files a starter release publishes as GitHub release assets.
+
+`--ci` packages both `proof-free` and `solved` variants of every experiment
+matching `starter/VERSION` (including internal/unpublished regression suites)
+and writes `SHA256SUMS`. Never publish `--ci` output.
 
 The commit uses a fixed author, committer, date, and message and ignores the
 user's and the system's Git configuration (see `commit_package` in
@@ -37,7 +42,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from export_starter import (  # noqa: E402
-    CATALOG, PACKAGE_TAG, ExportError, commit_package, package_git, package_message, package_name)
+    CATALOG, PACKAGE_TAG, VARIANTS, ExportError, commit_package, experiment_names,
+    experiment_sources, package_git, package_message, package_name)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -51,6 +57,9 @@ def main() -> int:
     try:
         if len(arguments) == 2 and arguments[0] == "--release":
             release(Path(arguments[1]).resolve())
+            return 0
+        if len(arguments) == 2 and arguments[0] == "--ci":
+            release_ci(Path(arguments[1]).resolve())
             return 0
         if len(arguments) != 3 or arguments[1] not in ("proof-free", "solved"):
             print(__doc__, file=sys.stderr)
@@ -87,6 +96,25 @@ def release(output: Path) -> None:
             sums.append(f"{sha256(bundle)}  {bundle.name}\n")
     (output / "SHA256SUMS").write_text("".join(sums))
     print(f"package-experiment: {len(sums)} bundles for starter {catalog['starter_version']} in {output}")
+
+
+def release_ci(output: Path) -> None:
+    """Package both proof-free and solved variants for every current-version experiment (CI only)."""
+    if output.exists() and any(output.iterdir()):
+        raise PackageError(f"{output} is not empty")
+    output.mkdir(parents=True, exist_ok=True)
+    version = (ROOT / "starter/VERSION").read_text(encoding="utf-8").strip()
+    sums = []
+    for name in experiment_names(allow_dirty=False):
+        manifest_data, _, _, _ = experiment_sources(name, allow_dirty=False)
+        if manifest_data.get("starter_version") != version:
+            continue
+        for variant in VARIANTS:
+            commit, bundle = package(name, variant, output)
+            print(f"package-experiment: {bundle.name} commit {commit} (CI)")
+            sums.append(f"{sha256(bundle)}  {bundle.name}\n")
+    (output / "SHA256SUMS").write_text("".join(sums))
+    print(f"package-experiment: {len(sums)} CI bundles for starter {version} in {output}")
 
 
 def package(name: str, variant: str, output: Path) -> tuple[str, Path]:

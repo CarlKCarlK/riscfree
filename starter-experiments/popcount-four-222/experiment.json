@@ -7,7 +7,6 @@
   "remove": ["proof/Routines/Popcount128/Nonvacuity.lean"],
   "solution": [
     "proof/Routines/Popcount128.lean",
-    "proof/Routines/Popcount128/Code.lean",
-    "docs/worked-counterexample.md"
+    "proof/Routines/Popcount128/Code.lean"
   ]
 }

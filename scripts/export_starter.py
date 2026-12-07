@@ -81,6 +81,9 @@ EXPERIMENT_KEYS = {"title", "description", "starter_version", "verdict", "publis
 SOURCE_EXAMPLES = "infrastructure/examples"
 EXAMPLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 VARIANTS = ("proof-free", "solved")
+CATALOG_VARIANTS = ("proof-free",)
+FORBIDDEN_EXPORT_PATHS = ("docs/worked-counterexample.md",)
+FORBIDDEN_CATALOG_EXPERIMENTS = ("bounded-vec",)
 APPROVALS = "proof/Routines/approved-statements.txt"
 # Review snapshots record the full text of every shared source at approval,
 # which in a solved variant includes solution modules under proof/Riscfree.
@@ -163,6 +166,7 @@ def main() -> int:
             files, _, dirty = variant_files(files, experiment, variant, allow_dirty, commit, dirty, project_versions)
         else:
             catalog_data = catalog(files, allow_dirty, commit, dirty, project_versions)
+            check_catalog(catalog_data)
             files.update(source_examples(files, allow_dirty, project_versions[0]))
             check_contents(files)
             check_image_references(files, project_versions[0])
@@ -316,6 +320,10 @@ def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] 
                for path in files if path.startswith("proof/") and path.endswith(".lean")}
     problems = []
     for path, (contents, _) in files.items():
+        if path in FORBIDDEN_EXPORT_PATHS:
+            problems.append(f"{path}: forbidden worked-solution path in starter export")
+        if not exempt and path.startswith("proof/Routines/") and "BoundedVec" in path:
+            problems.append(f"{path}: BoundedVec Lean files must not leak into default starter export")
         if len(contents) > MAX_FILE_BYTES:
             problems.append(f"{path}: {len(contents)} bytes exceeds the {MAX_FILE_BYTES}-byte limit")
         digest = hashlib.sha256(contents).hexdigest()
@@ -463,7 +471,7 @@ def catalog(base: dict[str, tuple[bytes, bool]], allow_dirty: bool, commit: str,
         if manifest_data.get("starter_version") != version or manifest_data.get("publish") is not True:
             continue
         variants = {}
-        for variant in VARIANTS:
+        for variant in CATALOG_VARIANTS:
             files, manifest_data, _ = variant_files(base, name, variant, allow_dirty, commit, dirty, project_versions)
             variants[variant] = {
                 "bundle": package_name(name, variant, version) + ".bundle",
@@ -475,13 +483,27 @@ def catalog(base: dict[str, tuple[bytes, bool]], allow_dirty: bool, commit: str,
             "experiments": entries}
 
 
+def check_catalog(catalog_data: dict) -> None:
+    """Reject solved variants and unpublished-spec exercises from the reader catalog."""
+    problems = []
+    for entry in catalog_data.get("experiments", []):
+        name = entry.get("name", "")
+        if name in FORBIDDEN_CATALOG_EXPERIMENTS:
+            problems.append(f"catalog includes forbidden experiment {name!r} (specification leakage)")
+        for variant in entry.get("variants", {}):
+            if variant not in CATALOG_VARIANTS:
+                problems.append(f"catalog entry {name!r} includes forbidden variant {variant!r}")
+    if problems:
+        raise ExportError("rejected catalog:\n  " + "\n  ".join(problems))
+
+
 def source_examples(base: dict[str, tuple[bytes, bool]], allow_dirty: bool,
                     version: str) -> dict[str, tuple[bytes, bool]]:
-    """Build offline patches from the same Rust inputs as published experiments."""
+    """Build offline source-only patches from experiments matching this starter version."""
     patches = {}
     for name in experiment_names(allow_dirty):
         manifest, solved, _, _ = experiment_sources(name, allow_dirty)
-        if manifest.get("starter_version") != version or manifest.get("publish") is not True:
+        if manifest.get("starter_version") != version:
             continue
         if "source_example" not in manifest:
             continue

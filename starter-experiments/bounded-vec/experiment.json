@@ -3,11 +3,10 @@
   "description": "Verify linked RISC-V code for constructing and inserting into a bounded vector of u32 or Pair, including the approved intentional-trap behavior.",
   "starter_version": "0.1.11",
   "verdict": "correct",
-  "publish": true,
+  "publish": false,
   "remove": [
     "proof/Routines/Popcount128.lean",
-    "proof/Routines/Popcount128/",
-    "docs/worked-counterexample.md"
+    "proof/Routines/Popcount128/"
   ],
   "solution": [
     "proof/Riscfree/BoundedVec/Composition.lean",

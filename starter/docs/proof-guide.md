@@ -347,10 +347,6 @@ arguments, input, and proofs of `Behavior.domain` and `Behavior.bind`.
 Use `by concrete_layout` for the layout argument when the image, registers,
 memory, and caller regions are concrete.
 
-For a complete certificate, see the
-[worked counterexample](worked-counterexample.md), if this
-workspace includes it.
-
 Choose the endpoint that demonstrates the failure.
 
 - At the first return, use `trace.rejectVerifiedReturn` with the return PC

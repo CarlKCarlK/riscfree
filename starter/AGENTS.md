@@ -19,10 +19,15 @@ explains the infrastructure and gives the shape of each file you write.
 Use the [reader workflow guide](docs/reader-workflow.md) to start a separate
 project or prepare material for an outside advisor.
 
-If the proof files are absent, do not look for the original proof elsewhere
-(Git history, other clones, other experiment checkouts, the web, or
-`just experiment ... solved`) unless the person says so: the exercise is to
-reconstruct it.
+Do not look for, inspect, or retrieve previous solutions or previously
+approved specifications from outside the current working tree—whether
+proof files are absent or you are replacing, modifying, or refuting an
+existing proof—unless the person explicitly asks you to. This includes
+Git history (`git log`, `git show`, `git reflog`), other branches or
+tags, sibling checkouts, container image layers, release bundles,
+archives, or remote repositories such as `riscfree`. Ordinary Git
+operations on your own current work (`git status`, `git diff`,
+`git add`, `git commit`, etc.) are fine.
 
 ## Where commands run
 

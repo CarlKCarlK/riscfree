@@ -2,29 +2,26 @@
 """List the starter's experiments, or create a workspace for one.
 
 Usage: python3 infrastructure/scripts/select_experiment.py
-       python3 infrastructure/scripts/select_experiment.py <name> [proof-free|solved]
+       python3 infrastructure/scripts/select_experiment.py <name> [proof-free]
            [--bundle <file>] [--destination <directory>]
 
 With no name, list the experiments published for this starter version, from
 `infrastructure/experiments.json` (or, outside a checkout, from the copy in
 the container image).
 
-With a name, create a new Git checkout of the experiment: proof-free (the
-default) holds the Rust code and approved specifications without proofs;
-solved adds the completed proof or counterexample, and like `just
-reset-experiment` it runs only in an interactive terminal, for people. The checkout is cloned from
+With a name, create a new proof-free Git checkout of the experiment: the Rust
+code and approved specifications without proofs. The checkout is cloned from
 the experiment's bundle: the local copy that `--bundle` names, a proof-free
-bundle in the container image, or the starter release's asset. It must have exactly one commit, the one the catalog
-names, tagged `experiment-baseline`, so that `just reset-experiment` can
-return to it. Its remote is removed. Anything else is refused, and nothing is
-left behind.
+bundle in the container image, or the starter release's asset. It must have
+exactly one commit, the one the catalog names, tagged `experiment-baseline`,
+so that `just reset-experiment` can return to it. Its remote is removed.
+Anything else is refused, and nothing is left behind.
 
 The checkout goes next to this one (or, run from the image, into the current
-directory), in `<name>` or `<name>-solved`, unless `--destination` names a
-new directory. An agent can read every directory in
-its container, so a proof-free workspace is independent only in its own
-volume, without the default starter or a solved checkout beside it. See
-`docs/experiments.md`.
+directory), in `<name>`, unless `--destination` names a new directory. An
+agent can read every directory in its container, so a proof-free workspace is
+independent only in its own volume, without the default starter beside it.
+See `docs/experiments.md`.
 """
 
 import json
@@ -37,7 +34,7 @@ from pathlib import Path
 
 CHECKOUT = Path(__file__).resolve().parent.parent.parent
 CATALOGS = (CHECKOUT / "infrastructure/experiments.json", Path("/opt/riscfree-starter/experiments.json"))
-VARIANTS = ("proof-free", "solved")
+VARIANTS = ("proof-free",)
 # Proof-free bundles that a container image may carry, for offline use.
 IMAGE_BUNDLES = Path("/opt/riscfree-starter/experiments")
 
@@ -77,8 +74,10 @@ def parse(arguments: list[str]) -> dict:
             raise SelectError(f"unknown option {argument}")
         else:
             positional.append(argument)
+    if len(positional) == 2 and positional[1] == "solved":
+        raise SelectError("solved variants are not available in the starter distribution")
     if len(positional) > 2 or (len(positional) == 2 and positional[1] not in VARIANTS):
-        raise SelectError("expected a name and optionally proof-free or solved")
+        raise SelectError("expected a name and optionally proof-free")
     if not positional and (options["bundle"] or options["destination"]):
         raise SelectError("--bundle and --destination need an experiment name")
     return {"name": positional[0] if positional else None,
@@ -99,8 +98,7 @@ def listing(catalog: dict) -> str:
         lines.append(f"      {entry['description']}")
     if not catalog["experiments"]:
         lines.append("  (none)")
-    lines += ["", "Create one with `just experiment <name>` (proof-free) or "
-              "`just experiment <name> solved`. See docs/experiments.md."]
+    lines += ["", "Create one with `just experiment <name>`. See docs/experiments.md."]
     return "\n".join(lines)
 
 
@@ -109,15 +107,13 @@ def create(catalog: dict, name: str, variant: str, bundle: Path | None, destinat
     if name not in entries:
         raise SelectError(f"no experiment {name!r} for starter {catalog['starter_version']}; "
                           f"available: {', '.join(sorted(entries)) or 'none'}")
+    if variant not in entries[name]["variants"]:
+        raise SelectError(f"variant {variant!r} is not published for experiment {name!r}")
     expected = entries[name]["variants"][variant]
-    # Like `reset-experiment`, this is for people: coding agents usually run
-    # commands without a terminal. It guards against accidents, not abuse.
-    if variant == "solved" and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise SelectError("run this yourself, in a terminal: coding agents must not fetch solved experiments")
     if destination is None:
         # Beside this checkout, or in the current directory when run from the image.
         parent = CHECKOUT.parent if (CHECKOUT / "infrastructure/RISCFREE_EXPORT.toml").is_file() else Path.cwd()
-        destination = parent / (name if variant == "proof-free" else f"{name}-solved")
+        destination = parent / name
     if destination.exists() or destination.is_symlink():
         raise SelectError(f"{destination} already exists")
     if not destination.parent.is_dir():

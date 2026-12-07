@@ -240,10 +240,15 @@ export-experiment name variant dir:
 package-experiment name variant dir:
     python3 scripts/package_experiment.py "{{name}}" "{{variant}}" "{{dir}}"
 
-# Package every experiment in the catalog for a starter release: bundles whose
-# commits match the catalog, and SHA256SUMS, in the empty directory `dir`.
+# Package every cataloged proof-free experiment for a starter release: bundles
+# whose commits match the catalog, and SHA256SUMS, in the empty directory `dir`.
 package-release-experiments dir:
     python3 scripts/package_experiment.py --release "{{dir}}"
+
+# Package both proof-free and solved variants for every current-version
+# experiment for internal/CI regression checks (never publish this output).
+package-ci-experiments dir:
+    python3 scripts/package_experiment.py --ci "{{dir}}"
 
 # Check every bundle in a release directory in disposable volumes on a local
 # image: proof-free variants verify only as unproved, solved ones reach their verdict.

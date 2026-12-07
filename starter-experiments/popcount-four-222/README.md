@@ -10,6 +10,4 @@ starter 0.1.5, recovered from a diff in
 and revalidated on this starter version. It registers
 `IncorrectCall Spec linkedImage` with `memcmp` as a helper symbol.
 
-The proof-free variant omits `docs/worked-counterexample.md`, which is a
-complete certificate for this exact fault. Keep the title and description
-neutral: they must not name the input.
+Keep the title and description neutral: they must not name the input.

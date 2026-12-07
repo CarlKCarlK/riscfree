@@ -103,9 +103,8 @@ obsolete approval, ask an outside advisor, or start a separate Git project.
 
 ## Other experiments
 
-Each release also publishes experiments: other routines with approved
-specifications, each with a proof-free and a solved variant in its own Git
-repository.
+Each release also publishes proof-free experiments: other routines with
+approved specifications, each in its own single-commit Git repository.
 
 ```bash
 just experiment                  # list them
@@ -175,7 +174,7 @@ agent learned earlier does not carry over.
 | `just statement NAME_OR_PATH` | Print the specification and shared contract for review |
 | `just approve-statement popcount128` | Reviewers only: approve behavior and input coverage |
 | `just reset-proof popcount128` | Remove a routine's proof, to rebuild it |
-| `just experiment [name [solved]]` | List experiments, or create a separate experiment checkout |
+| `just experiment [name]` | List experiments, or create a proof-free experiment checkout |
 | `just reset-experiment [discard]` | You only: archive (or discard) this experiment and restore the baseline |
 | `just mark-baseline` | You only: verify this clean commit and make it the baseline |
 | `just kernel-check` | Replay every proof through Lean's kernel |
