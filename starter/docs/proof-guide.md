@@ -225,8 +225,83 @@ boundary case can occur.
 
 `Witness.machine code data arguments linkedImage.entry` builds a machine
 with the linked code, the supplied data and argument registers, and return
-address `Witness.returnTo`. The witness lemmas establish the relevant ABI
-and memory facts.
+address `Witness.returnTo`. Synchronizing a `Concrete.Snapshot` over a witness
+frame (as `proof/Routines/Popcount128/Nonvacuity.lean` does) lets
+`Concrete.System.callEntry` discharge `IntegerRegistersPresent` at once instead
+of proving each register individually.
+
+### Coverage helpers for `Concrete.Initial`
+
+For routines with symbolic-length caller buffers, owned allocations, or helper
+images, build entry states with `Concrete.Initial` (`Riscfree.RV32.Concrete`
+and `Riscfree.RV32.ConcreteWitness`):
+
+- **Entry registers (`Initial.readRegister` and `initial_register`).**
+  In `initial.machine`, `x0` reads `0` (`Initial.readZero`), `ra` (`x1`) reads
+  `initial.resume` (`Initial.valueRa`, `@[simp]`), `sp` (`x2`) reads
+  `initial.stackTop` (`Initial.valueSp`, `@[simp]`), a listed register
+  `(index, value) ∈ initial.registers` (with `index ≥ 3` and `initial.valid = true`)
+  reads `value` (`Initial.valueListed`), and any other register with `index ≥ 3`
+  reads `0` (`Initial.valueUnlisted`). For a `Spec.bind` goal
+  `initial.machine.regs.get? Register.xN = some v` (`N ≥ 1`), use
+  `by initial_register` inline:
+
+  ```lean
+  def initial (n : Nat) : Initial where
+    image := linkedImage
+    registers := [(10, bufAddr), (11, BitVec.ofNat 32 n)]
+
+  example (n : Nat) : (initial n).machine.regs.get? Register.x10 = some bufAddr := by
+    initial_register
+  ```
+
+- **Symbolic byte-map consistency (`Initial.validOfSegments` and `ImageSegmentsValid`).**
+  When `initial.memory` is concrete and small (or empty), `concrete_layout` or
+  `decide +kernel` is shortest. When `initial.memory` has symbolic-length
+  buffers or large multi-image text, decide the image segments once (covering
+  all `Program.images` as `Segment.words` and any constant pool, including
+  non-word-multiple byte blocks, as `Segment.bytes`) and separate caller
+  segments (`Segment.words` / `Segment.bytes`) from `linkedImage.reserved`
+  with `omega`:
+
+  ```lean
+  theorem imageSegmentsCheck : ImageSegmentsValid linkedImage linkedImage.reserved := by
+    image_segments_valid
+
+  theorem valid (elems : List (BitVec 32)) (small : elems.length ≤ 2 ^ 29 - 1) :
+      (initial elems).valid = true := by
+    refine (initial elems).validOfSegments
+      [Segment.words 0x80004000 (headerWords elems), Segment.words 4 elems]
+      linkedImage.reserved (by simp [initial, Segment.words]) rfl imageSegmentsCheck
+      ?_ ?_ ?_ ?_
+    · -- dataValid: `Segment.wordsValid` / `Segment.bytesValid`
+      ...
+    · -- dataFits, dataApart, outside: `simp` and `omega`
+      ...
+  ```
+
+  Unlike `decide` on `Initial.valid`, `Initial.validOfSegments` requires
+  pairwise-disjoint segments and does not accept overlapping blocks that carry
+  equal bytes.
+
+- **Two-part layout (`ImageLayout` and `RegionLayout`).**
+  When caller regions have symbolic sizes, avoid peeling `Bool` checks from
+  `Initial.Layout`. Decide the input-independent image, return-address, and
+  stack checks once with `image_layout`, prove `RegionLayout` directly in
+  `Prop` form (`fits`, `stackApart`, `writesApart`, `allocations`,
+  `allocationsSeparate`) with `omega`, and combine them with
+  `Initial.Layout.ofParts` (`Initial.layout_iff` proves equivalence in both
+  directions, and existing `concrete_layout` callers keep working):
+
+  ```lean
+  theorem imageChecks : ImageLayout linkedImage 0x80020000 0x80010000 Spec.stackBudget := by
+    image_layout
+
+  theorem layout (input : Input) (domain : Spec.domain input) :
+      (initial input).Layout Spec.stackBudget (Spec.regions (arguments input)) := by
+    refine .ofParts (valid input domain) imageChecks ⟨?_, ?_, ?_, ?_, ?_⟩
+    ...
+  ```
 
 For longer routines and helper calls, see [Structuring larger proofs](proof-architecture.md).
 It explains generated instruction facts, block summaries, and layered
@@ -464,6 +539,22 @@ run kernel replay before relying on it.
   Check the operand and platform premises before adding a new lemma.
 - Long tables need `set_option maxRecDepth` and `maxHeartbeats` on the
   decoding theorem; the decoding of 64 words takes about three minutes.
+- **One tactic proof per independent fact.** Do not combine several independent
+  concrete cases (such as reading four separate input words from memory) inside
+  one `rcases … <;>` tactic block; Lean's kernel can suffer severe
+  definitional-equality blowups during elaboration and independent replay. Put
+  each case in its own small theorem with an explicit type signature (as `word0`
+  through `word3` in `proof/Routines/Popcount128/Nonvacuity.lean` do) and let
+  the dispatching theorem call them.
+- **Warnings are errors.** Unused `simp` arguments, `tac1 <;> tac2` when only
+  one goal remains, and tactics run on zero remaining goals fail the build
+  under `-DwarningAsError=true`; trim `simp` lists and use `;` or `try` only
+  where multiple goals genuinely remain.
+- **`decide +kernel` and free variables.** `decide +kernel` rejects any goal
+  whose type mentions a free variable (such as `(initial input).image`), even
+  if it reduces to a constant. Prove input-independent image facts once as
+  top-level theorems (with `image_layout` or `image_segments_valid`) or use
+  `show ... by decide +kernel` over the concrete `linkedImage`.
 - A routine that the test cases never call is removed by the linker, and
   `just prove` then reports that its symbol is missing.
 
