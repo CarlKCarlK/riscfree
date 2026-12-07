@@ -441,6 +441,10 @@ private def proveStep (frame state : Expr) (source : TraceSource) : TacticM Unit
         (concreteSystem.misaAt _) (by decide) (by apply jumps; concrete_literal)
     | exact Step.bne concreteFetched concreteDecoded (by concrete_read) (by concrete_read)
         (concreteSystem.misaAt _) (by decide) (by apply jumps; concrete_literal)
+    | exact Step.bgeu concreteFetched concreteDecoded (by concrete_read) (by concrete_read)
+        (concreteSystem.misaAt _) (by decide) (by apply jumps; concrete_literal)
+    | exact Step.bltu concreteFetched concreteDecoded (by concrete_read) (by concrete_read)
+        (concreteSystem.misaAt _) (by decide) (by apply jumps; concrete_literal)
     | exact Step.jal concreteFetched concreteDecoded (concreteSystem.misaAt _) (by decide) (by apply jumps; concrete_literal)
     | refine Step.jalLink concreteFetched concreteDecoded (concreteSystem.misaAt _) (by decide)
         (by decide) ?_ ?_
