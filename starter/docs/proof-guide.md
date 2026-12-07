@@ -184,6 +184,10 @@ see [Ask an outside agent for advice](reader-workflow.md#ask-an-outside-agent-fo
 
 ## `<Name>.lean`: the proof
 
+For routines that call a compiler helper such as `memmove`, see
+[docs/compiler-helpers.md](compiler-helpers.md) for `just helper-bindings`,
+`Helpers.Memmove.callAtSite`, and the non-leaf `WordContext` helpers.
+
 1. A **snapshot** structure holds the relative PC and the registers the
    routine writes; its `RegisterView` instance names them. `sync base frame
    state` writes a snapshot over a Sail frame. Registers the routine only

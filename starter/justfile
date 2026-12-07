@@ -59,6 +59,29 @@ draft-table symbol mode="table":
     mapfile -t paths <<< "$built"
     python3 infrastructure/scripts/lean_table.py "{{llvm_objdump}}" "${paths[0]}" {{quote(symbol)}} "${options[@]}"
 
+# Draft the helper symbol names, offsets, and trampoline immediates for a
+# routine that calls a certified compiler helper. Untrusted convenience:
+# `just prove` independently verifies every linked byte in `RoutineChecks.lean`.
+[doc("Resolve certified compiler helpers in the linked ELF for Code.lean and Routines.lean")]
+helper-bindings caller="" elf="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target={{quote(elf)}}
+    if [[ -z "$target" ]]; then
+        built=$({{harness}})
+        mapfile -t paths <<< "$built"
+        target="${paths[0]}"
+    fi
+    if [[ -n {{quote(caller)}} ]]; then
+        { cat infrastructure/scripts/HelperBindings.lean
+          printf '\n#eval HelperBindings.run "%s" (some "%s")\n' "$target" {{quote(caller)}}
+        } | lake env lean --stdin
+    else
+        { cat infrastructure/scripts/HelperBindings.lean
+          printf '\n#eval HelperBindings.run "%s" none\n' "$target"
+        } | lake env lean --stdin
+    fi
+
 # Print the behavior and the coverage obligation before review.
 # Prints every riscfree definition and structure that the approval digest
 # covers: the specification's module first, then the shared machine contract.

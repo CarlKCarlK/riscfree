@@ -297,6 +297,102 @@ theorem syncInside {T : Type} [RegisterView T] (outerBase innerBase : BitVec 32)
   congr 2
   exact writeTrackedCongr fun index member => (values index member).symm
 
+/-- `sync` sets `nextPC` to `base + pc`, matching `syncReadPC`. -/
+theorem syncNextPC (state : S) :
+    (sync base frame state).regs.get? Register.nextPC = some (base + RegisterView.pc state) := by
+  unfold sync
+  dsimp only
+  rw [readUnchanged _ _ (by decide), writeReg_get_same]
+
+/-- Equality of two `Machine` states that share every field other than `regs`. -/
+theorem machineEqOfRegs {a b : Machine}
+    (hRegs : ∀ key, a.regs.get? key = b.regs.get? key)
+    (hChoice : a.choiceState = b.choiceState) (hMem : a.mem = b.mem)
+    (hCycle : a.cycleCount = b.cycleCount) (hSail : a.sailOutput = b.sailOutput) : a = b := by
+  cases a; cases b
+  simp only at hChoice hMem hCycle hSail
+  subst hChoice hMem hCycle hSail
+  congr 1
+  exact Std.ExtDHashMap.ext_get? hRegs
+
+/-- Set `x1` (`ra`) in a base machine, used to rebuild a `WordContext` after a
+nested call clobbers `ra`. When `1 ∈ tracked S`, `syncWithRa` shows that
+`sync base (withRa frame ra) state = sync base frame state`. -/
+def withRa (machine : Machine) (ra : BitVec 32) : Machine :=
+  write_reg_state machine Register.x1 ra
+
+theorem withRaMem (machine : Machine) (ra : BitVec 32) :
+    (withRa machine ra).mem = machine.mem := rfl
+
+theorem withRaGetOther (machine : Machine) (ra : BitVec 32) {key : Register}
+    (other : key ≠ Register.x1) :
+    (withRa machine ra).regs.get? key = machine.regs.get? key := by
+  unfold withRa write_reg_state
+  simp [Std.ExtDHashMap.get?_insert, other.symm]
+
+theorem withRaGetX1 (machine : Machine) (ra : BitVec 32) :
+    (withRa machine ra).regs.get? Register.x1 = some ra := by
+  unfold withRa write_reg_state
+  simp
+
+private theorem writeTrackedChoice (registers : List (Fin 32)) (value : Fin 32 → BitVec 32) (m : Machine) :
+    (writeTracked registers value m).choiceState = m.choiceState := by
+  induction registers with
+  | nil => rfl
+  | cons _ _ ih => simpa [writeTracked, writeX, write_reg_state] using ih
+
+private theorem writeTrackedCycle (registers : List (Fin 32)) (value : Fin 32 → BitVec 32) (m : Machine) :
+    (writeTracked registers value m).cycleCount = m.cycleCount := by
+  induction registers with
+  | nil => rfl
+  | cons _ _ ih => simpa [writeTracked, writeX, write_reg_state] using ih
+
+private theorem writeTrackedSail (registers : List (Fin 32)) (value : Fin 32 → BitVec 32) (m : Machine) :
+    (writeTracked registers value m).sailOutput = m.sailOutput := by
+  induction registers with
+  | nil => rfl
+  | cons _ _ ih => simpa [writeTracked, writeX, write_reg_state] using ih
+
+/-- Synchronizing a view that tracks `x1` overwrites `withRa`, so the synced
+machine is identical to syncing over the unpatched `frame`. -/
+theorem syncWithRa (ra : BitVec 32) (state : S) (trackedRa : (1 : Fin 32) ∈ tracked S) :
+    sync base (withRa frame ra) state = sync base frame state := by
+  apply machineEqOfRegs
+  · intro key
+    by_cases hpc : key = Register.PC
+    · subst hpc
+      exact (readReg_succ.mp (syncReadPC (base := base) (frame := withRa frame ra) state)).trans
+        (readReg_succ.mp (syncReadPC (base := base) (frame := frame) state)).symm
+    by_cases hnpc : key = Register.nextPC
+    · subst hnpc
+      exact (syncNextPC (base := base) (frame := withRa frame ra) state).trans
+        (syncNextPC (base := base) (frame := frame) state).symm
+    by_cases hx1 : key = Register.x1
+    · subst hx1
+      have left := readXReg_succ (reg := 1) |>.mp
+        (syncRead (base := base) (frame := withRa frame ra) state trackedRa)
+      have right := readXReg_succ (reg := 1) |>.mp
+        (syncRead (base := base) (frame := frame) state trackedRa)
+      exact left.trans right.symm
+    by_cases hTracked : ∃ idx ∈ tracked S, reg_of_fin idx = key
+    · obtain ⟨idx, mem, rfl⟩ := hTracked
+      have nz : idx ≠ 0 := fun z => RegisterView.nonzero (Snapshot := S) (z ▸ mem)
+      obtain ⟨n, hLt⟩ := idx
+      match n, hLt, nz, mem with
+      | 0, _, nz, _ => exact absurd rfl nz
+      | _ + 1, _, _, mem =>
+        have left := readXReg_succ.mp (syncRead (base := base) (frame := withRa frame ra) state mem)
+        have right := readXReg_succ.mp (syncRead (base := base) (frame := frame) state mem)
+        exact left.trans right.symm
+    · push_neg at hTracked
+      have left := syncFrame (base := base) (frame := withRa frame ra) state key hpc hnpc hTracked
+      have right := syncFrame (base := base) (frame := frame) state key hpc hnpc hTracked
+      exact left.trans ((withRaGetOther frame ra hx1).trans right.symm)
+  · simp [sync, write_reg_state, writeTrackedChoice, withRa]
+  · simp [syncMem, withRaMem]
+  · simp [sync, write_reg_state, writeTrackedCycle, withRa]
+  · simp [sync, write_reg_state, writeTrackedSail, withRa]
+
 end Sync
 
 end Riscfree.RV32

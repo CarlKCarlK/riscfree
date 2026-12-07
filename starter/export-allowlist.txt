@@ -19,6 +19,10 @@ proof/Riscfree/**
 !proof/Riscfree/RV32/AccessTests.lean
 !proof/Riscfree/RV32/CallContractTests.lean
 !proof/Riscfree/RV32/DecodeExamples.lean
+# Lemmas about the byte-memory models and pinned compiler-helper certificates,
+# outside every approval closure.
+proof/Memory/**
+proof/Helpers/**
 docs/supported-instructions.md
 verify.just -> infrastructure/verify.just
 emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml

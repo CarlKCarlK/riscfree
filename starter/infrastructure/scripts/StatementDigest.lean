@@ -137,8 +137,36 @@ def moduleOf (env : Environment) (constant : Name) : CoreM Name := do
     | throwError "approval dependency {constant} is not an imported declaration"
   return env.header.modules[index.toNat]!.module
 
+/-- Module prefixes outside every approval closure: machine-code certificates
+for compiler helpers (`Helpers`), proof-only lemma libraries (`Memory`), and
+helper experiments (`HelperExperiments`). Statements may use the byte-memory
+models in `Riscfree.Memory.Model`, but never a certificate or a lemma about
+them. -/
+def excludedPrefixes : List Name := [`Helpers, `Memory, `HelperExperiments]
+
+/-- The excluded prefix that contains `moduleName`, if any. -/
+def excludedPrefix? (moduleName : Name) : Option Name :=
+  excludedPrefixes.find? (·.isPrefixOf moduleName)
+
+/-- Name-level self-test of the closure exclusion: each excluded family is
+rejected, and the shared infrastructure, the models and the specification's
+own module are not. Throws on any disagreement. -/
+def exclusionSelfTest : IO Unit := do
+  let rejected := [`Helpers.Memmove.Certificate, `Helpers.Memmove.Code, `Memory.Move,
+    `Memory.RV32Words, `HelperExperiments.ClosureProbe]
+  let accepted := [`Riscfree.Memory.Model, `Riscfree.RV32.CallContract, `Routines.Popcount128.Spec,
+    `HelpersExtra, `MemoryLayout]
+  for moduleName in rejected do
+    if (excludedPrefix? moduleName).isNone then
+      throw (IO.userError s!"self-test: {moduleName} entered an approval closure, but must be excluded")
+  for moduleName in accepted do
+    if let some family := excludedPrefix? moduleName then
+      throw (IO.userError s!"self-test: {moduleName} was excluded as {family}, but is allowed")
+  IO.println "self-test: helper certificates and lemma libraries are excluded from approval closures"
+
 -- A specification module and its shared dependencies cannot import other
--- routine modules, even when the imported implementation is unused.
+-- routine modules, even when the imported implementation is unused, or any
+-- module outside every approval closure.
 partial def checkImports (env : Environment) (specModule : Name) (pending : List Name)
     (seen : NameSet) : CoreM Unit := do
   match pending with
@@ -149,6 +177,8 @@ partial def checkImports (env : Environment) (specModule : Name) (pending : List
     else
       if current != specModule && (`Routines).isPrefixOf current then
         throwError "{specModule} imports routine implementation module {current}"
+      if let some family := excludedPrefix? current then
+        throwError "{specModule} imports {current}, which is outside every approval closure ({family})"
       let some index := env.getModuleIdx? current
         | throwError "approval module {current} is not imported"
       let imports := env.header.moduleData[index.toNat]!.imports.toList.map (·.module)
@@ -165,6 +195,9 @@ partial def declarations (env : Environment) (specModule : Name) (pending : List
       let moduleName ← moduleOf env constant
       if moduleName != specModule && (`Routines).isPrefixOf moduleName then
         throwError "{specModule} depends on {constant} from routine implementation module {moduleName}"
+      if let some family := excludedPrefix? moduleName then
+        throwError "{specModule} depends on {constant} from {moduleName}, which is outside every \
+          approval closure ({family})"
       let some info := env.find? constant
         | throwError "approval dependency {constant} is missing"
       match (declaration info).run ("", {}) with

@@ -120,4 +120,73 @@ theorem CallEntry.beforeResume {program : Program} {base resume stackPointer : B
   rw [Nat.mod_eq_of_lt (by omega)]
   omega
 
+/-- `RegisterFrame` preserves every CSR read by `MachineState`. -/
+theorem MachineState.ofRegisterFrame {first last : Machine}
+    (state : MachineState first) (frame : RegisterFrame first last) :
+    MachineState last := by
+  apply state.transfer
+  intro key notX notPC notNext
+  apply frame key
+  intro clobbered
+  change key ∈ ([.PC, .nextPC, .x1, .x5, .x6, .x7, .x10, .x11, .x12, .x13, .x14, .x15, .x16,
+    .x17, .x28, .x29, .x30, .x31] : List Register) at clobbered
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at clobbered
+  rcases clobbered with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl
+  · exact notPC rfl
+  · exact notNext rfl
+  · exact notX 1 rfl
+  · exact notX 5 rfl
+  · exact notX 6 rfl
+  · exact notX 7 rfl
+  · exact notX 10 rfl
+  · exact notX 11 rfl
+  · exact notX 12 rfl
+  · exact notX 13 rfl
+  · exact notX 14 rfl
+  · exact notX 15 rfl
+  · exact notX 16 rfl
+  · exact notX 17 rfl
+  · exact notX 28 rfl
+  · exact notX 29 rfl
+  · exact notX 30 rfl
+  · exact notX 31 rfl
+
+/-- A `CodeImage` survives any call whose `RegisterFrame` preserves
+`pma_regions` and whose `MemoryFrame` writes outside the image's bytes. -/
+theorem CodeImage.afterCall {instructions : Code} {base : BitVec 32} {policy : AccessPolicy}
+    {first last : Machine}
+    (image : CodeImage instructions base first)
+    (regs : RegisterFrame first last)
+    (mem : MemoryFrame policy first last)
+    (immutable : ∀ address width, policy.write address width →
+      ∀ byte, base.toNat ≤ byte → byte < base.toNat + 4 * instructions.length →
+        byte < address ∨ address + width ≤ byte) :
+    CodeImage instructions base last := by
+  have sameMem : CodeImage instructions base { first with mem := last.mem } :=
+    image.withMemory last.mem fun byte low high =>
+      mem byte fun address width allowed le lt => by
+        have := immutable address width allowed byte low high
+        omega
+  exact sameMem.transfer (regs Register.pma_regions (by decide)) rfl
+
+/-- A child stack `[sp - callerBytes - calleeBytes, sp - callerBytes)` is a
+valid `childAt` subrange of `[sp - (callerBytes + calleeBytes), sp)`. -/
+theorem StackRange.childAtBelow {sp : BitVec 32} {callerBytes calleeBytes : Nat}
+    (fits : callerBytes + calleeBytes ≤ sp.toNat)
+    (spAligned : sp.toNat % 16 = 0)
+    (callerAligned : callerBytes % 16 = 0) :
+    (StackRange.below (sp - BitVec.ofNat 32 callerBytes) calleeBytes).childAt
+      (StackRange.below sp (callerBytes + calleeBytes))
+      (sp - BitVec.ofNat 32 callerBytes) := by
+  have small : callerBytes < 2 ^ 32 := by have := sp.isLt; omega
+  have subNat : (sp - BitVec.ofNat 32 callerBytes).toNat = sp.toNat - callerBytes := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp only [BitVec.toNat_ofNat]; omega))]
+    simp only [BitVec.toNat_ofNat]
+    omega
+  refine ⟨⟨?_, ?_⟩, rfl, ?_⟩
+  · simp only [StackRange.below, subNat]; omega
+  · simp only [StackRange.below, subNat]; omega
+  · rw [subNat]; omega
+
 end Riscfree.RV32

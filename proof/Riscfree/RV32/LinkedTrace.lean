@@ -299,6 +299,54 @@ theorem weaken {other : List LinkedImage} {outer : StackRange} {larger : AccessP
     exact .next image (mapped image member) index pc (separate image member index)
       (StackRange.spWithinParent nested sp) mode fetched decoded retired (access.weaken allowed) previous
 
+/-- Lift a single-image `LinkedTrace` into a multi-image program trace. -/
+theorem weakenImage {image : LinkedImage} {images : List LinkedImage}
+    {range : StackRange} {policy : AccessPolicy} {stop : BitVec 32}
+    {steps : Nat} {first last : Machine}
+    (trace : LinkedTrace [image] range policy stop steps first last)
+    (member : image ∈ images)
+    (separate : ∀ index, image.address index ≠ stop) :
+    LinkedTrace images range policy stop steps first last :=
+  trace.weaken (by simpa) ⟨Nat.le_refl _, Nat.le_refl _⟩ policy.refines_refl
+    (by simpa using separate)
+
 end LinkedTrace
+
+/-- A 4-byte word survives a `MemoryFrame` whose write policy excludes all four
+bytes. -/
+theorem WordAt.afterMemoryFrame {policy : AccessPolicy} {first last : Machine}
+    {address : Nat} {value : BitVec 32}
+    (mem : MemoryFrame policy first last)
+    (before : WordAt first.mem address value)
+    (outside : ∀ writeAddress width, policy.write writeAddress width →
+      ∀ byte : Fin 4, address + byte.val < writeAddress ∨ writeAddress + width ≤ address + byte.val) :
+    WordAt last.mem address value := by
+  intro byte
+  rw [mem (address + byte.val) fun a w h le lt => by
+    have := outside a w h byte
+    omega]
+  exact before byte
+
+/-- `sync` preserves `IntegerRegistersPresent`. -/
+theorem syncRegistersPresent {S : Type} [RegisterView S] (base : BitVec 32) (frame : Machine)
+    (state : S) (present : IntegerRegistersPresent frame) :
+    IntegerRegistersPresent (sync base frame state) := by
+  intro index nonzero
+  by_cases member : index ∈ tracked S
+  · have read := syncRead (base := base) (frame := frame) state member
+    obtain ⟨number, bound⟩ := index
+    match number, bound, nonzero, read with
+    | 0, _, nonzero, _ => exact absurd rfl nonzero
+    | _ + 1, _, _, read => exact ⟨_, readXReg_succ.mp read⟩
+  · have same : (sync base frame state).regs.get? (reg_of_fin index) =
+        frame.regs.get? (reg_of_fin index) :=
+      syncFrame state (reg_of_fin index) (regOfFinNePC index) reg_of_fin_neq_nextPC
+        (fun other otherMem same => by
+          have otherNz : other ≠ 0 := fun z => RegisterView.nonzero (Snapshot := S) (z ▸ otherMem)
+          by_cases eq : other = index
+          · exact member (eq ▸ otherMem)
+          · exact regOfFinInjective otherNz nonzero eq same)
+    rw [same]
+    exact present index nonzero
 
 end Riscfree.RV32

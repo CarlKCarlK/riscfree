@@ -369,4 +369,17 @@ theorem Platform.ofCodeImage {S : Type} [RegisterView S] {instructions : List (B
   ram := ram
   code := image.code mode.privilege (mode.status.imp fun _ read => read.1) mode.htif
 
+/-- Construct `MachineMode` for a machine whose `x1` has been set to
+`returnAddress` via `withRa`, given `MachineState` and return-address alignment. -/
+theorem MachineMode.ofWithRa {machine : Machine} {returnAddress : BitVec 32}
+    (state : MachineState machine)
+    (returnLow : returnAddress &&& 0xfffffffe = returnAddress)
+    (returnNext : returnAddress[1] = false) :
+    MachineMode (withRa machine returnAddress) returnAddress where
+  toMachineState := state.transfer fun _ notX _ _ =>
+    withRaGetOther machine returnAddress (fun same => notX 1 same.symm)
+  returnLow := returnLow
+  returnNext := returnNext
+  ra := readReg_succ.mpr (withRaGetX1 machine returnAddress)
+
 end Riscfree.RV32
