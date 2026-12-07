@@ -130,8 +130,13 @@ theorem callEntry :
 
 theorem admissible :
     Admissible Spec linkedImage Spec.stackBudget args bits Witness.returnTo stackTop start := by
+  -- The input words are read grants; no region is an owned allocation.
+  have unowned : ∀ region ∈ Spec.regions args, region.owned = false := by
+    simp [Spec, callerRegions]
+  have allocations := MachineEntry.allocations_of_unowned (image := linkedImage)
+    (machine := start) unowned
   refine ⟨trivial, bound, ⟨callEntry, ⟨Witness.misaValue, system.misaAt entryState, by decide⟩,
-    ?_, ?_, ?_⟩⟩
+    ?_, ?_, ?_, allocations.1, allocations.2⟩⟩
   · intro data member
     simp only [linkedImage, Option.mem_def] at member
     cases member
