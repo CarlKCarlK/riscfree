@@ -186,6 +186,27 @@ published 0.1.9 release pinned.
   [full-domain-coverage-assignment.md](full-domain-coverage-assignment.md);
   worktree `../worktrees/riscfree-full-domain-coverage` (branch
   `full-domain-coverage` at `98191b4`).
+  Findings reported in local commit `8683424`. The owner approved the
+  direction of C1–C4, subject to the maintainer's technical review
+  (`~/deldir/riscfree-full-domain-coverage/maintainer-review-8683424.md`).
+  - [ ] Chat 3: prototype C2 (`Initial.readRegister`), C3
+    (`Initial.validOfSegments`, which must also cover constant pools and
+    non-word byte blocks), and C4 (`ImageLayout` and `RegionLayout`, with
+    `Initial.Layout` kept through a compatibility theorem). Then measure
+    the new BoundedVec `new`/`insert` coverage proof before and after.
+    Keep the maintainer re-derivation's source outside the repository,
+    since it is the next reader's solution. Local only; no push during
+    the trial.
+  - [ ] After the third trial ends, adopt P0/C1 as the starter's
+    `popcount128` coverage example (186 lines, 12.6 s elaboration and 7.6 s
+    replay, down from 239 lines and 130 s / 80 s), and add the "one tactic
+    proof per independent fact" pitfall to the guide.
+  - Deferred until the owner reviews the C2–C4 results: C5, C6, and
+    S1–S5. The Article 1 goal is a practical system with documented
+    limitations, not comprehensive infrastructure. Recurring obstacles
+    that ordinary Rust programmers cannot readily avoid come first,
+    especially compiler-generated helpers, so Chat 2's work takes priority.
+    S1–S4 overlap with the helper work and will be reconsidered with it.
 - [ ] Measure fresh-reader construction effort for Chat 3's symbolic
   automation and the arithmetic and layout guide (the third trial supplies
   one measurement; do not claim reductions before then).
