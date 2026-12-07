@@ -839,3 +839,65 @@ pending Chat 1's decision alongside Chat 3's C2–C4 results.
   - independent kernel replay OK for all 3 new modules;
   - `just closure-exclusion` OK (3 expected rejections; approved spec digest unchanged);
   - `just helper-resolver` OK (6 expected rejections).
+
+### Step 5, Part 1b: `Helpers.Memmove.Compose` corollary measurement
+
+Authorized by AG 1 (`maintainer-review-29fb6a3.md`) while `proof/Riscfree/`
+promotions remain held for coordination with AG 3's C2–C4 results. Commit
+`29fb6a3` is preserved in history as the measured baseline.
+
+- **Changes (strictly inside `proof/Helpers/Memmove/` and
+  `proof/HelperExperiments/MoveWords/`):**
+  - Added `proof/Helpers/Memmove/Compose.lean` (291 lines): defines
+    `Memmove.InProgram` and `Memmove.callAtSite`, wrapping `Memmove.call`
+    and `CallSite.compose` to discharge subprogram `CallEntry`, image
+    subset/disjointness (using `shimAt.length = 2 ≠ body.length = 246`),
+    continuation-outside-callee, PMA transport, and post-call `Mem.move` /
+    caller-spill reconciliation once.
+  - Refactored `proof/HelperExperiments/MoveWords/Call.lean` to cite
+    `Memmove.callAtSite` (`733 → 589` lines, `-144` lines / `-19.6%`).
+  - Left `proof/Riscfree/`, `starter/`, `CallerGlue.lean` (303 lines;
+    `subprogramCallEntry` [48 lines] is now unused by `MoveWords.Call`),
+    and `MoveWords/Code.lean` (44 lines) untouched to isolate the effect of
+    the `Helpers.Memmove` corollary alone.
+- **Before vs. after line counts (`29fb6a3` baseline vs. `Compose`):**
+
+  | Category | Baseline (`29fb6a3`) | With `Compose` | Delta |
+  |---|---:|---:|---:|
+  | Routine-specific (`Code.lean` + `Call.lean`) | 517 | 506 | -11 |
+  | Generic caller glue (`CallerGlue.lean` + `callerToRet`) | 358 | 358 *(48 unused)* | 0 |
+  | Certificate adaptation (`Call.lean`) | 205 | 72 | **-133 (-64.9%)** |
+  | **Caller total (`Code.lean` + `Call.lean`)** | **777** | **633** | **-144 (-18.5%)** |
+  | One-time Layer 3 corollary (`Helpers.Memmove.Compose`) | 0 | 291 | +291 |
+
+  - Of the 72 lines remaining in the adaptation sections of `Call.lean`,
+    29 lines are `memmovePlacement` (14) + `calleePolicyRefines` (15), 23
+    lines are generic `CallSite` construction (`enteredPC/NextPC/Ra/Sp`,
+    `site`), and 20 lines are the `callAtSite` invocation itself (`enteredCsrs`,
+    `enteredMemOutside`, `x10`/`x11`/`x12` unchanged). The earlier ~15–25
+    line projection underestimated the `InProgram` + `CallSite` +
+    `calleePolicyRefines` setup (~52 lines), though pure `callAtSite`
+    invocation itself is 20 lines.
+- **Elaboration and independent kernel replay times** (clean per-module on
+  cores 16–23, `nice -n 19 ionice -c3`; logs in
+  `~/deldir/riscfree-compiler-helpers/step5-corollary/`):
+
+  | Module | Lines | Elaboration (before → after) | Kernel replay (before → after) |
+  |---|---:|---:|---:|
+  | `Helpers.Memmove.Compose` (one-time) | 291 | — → 11.03 s | — → 5.44 s |
+  | `HelperExperiments.CallerGlue` | 303 | 8.03 s → 8.33 s | 4.68 s → 5.00 s |
+  | `HelperExperiments.MoveWords.Code` | 44 | 7.51 s → 8.34 s | 4.30 s → 4.40 s |
+  | `HelperExperiments.MoveWords.Call` | 733 → 589 | 12.52 s → 14.00 s | 5.77 s → 5.95 s |
+
+  - Per-caller build and replay times stayed essentially flat (~22.3 s
+    elab / ~10.35 s replay for `Code` + `Call`, vs. 20.03 s / 10.07 s at
+    `29fb6a3`; dominated by ~5 s/module import loading).
+- **Checks (`check-step.sh`, `just closure-exclusion`, `just helper-resolver`, logs in `step5-corollary/`):**
+  - proof sources OK (215 Lean files, no forbidden shortcuts);
+  - helper tables OK (1 table matches SHA-256);
+  - full `lake build` OK (8,283 jobs, zero warnings);
+  - `ModelImports.lean` OK (`-DwarningAsError=true`);
+  - axiom audit OK (12,375 declarations in 215 modules, the same 72 axioms);
+  - independent kernel replay OK for all 4 modules;
+  - `just closure-exclusion` OK (3 expected rejections; approved spec digest unchanged);
+  - `just helper-resolver` OK (6 expected rejections).

@@ -1,6 +1,6 @@
 import HelperExperiments.CallerGlue
 import HelperExperiments.MoveWords.Code
-import Helpers.Memmove.Certificate
+import Helpers.Memmove.Compose
 
 /-!
 # Synthetic caller `move_words` citing the `memmove` certificate (Step 5 Part 1)
@@ -196,73 +196,20 @@ private theorem callerImmutableAll {base resume sp dst src count : Word} {machin
     simp only [Memmove.destination, ByteRange.contains] at inDst ⊢
     omega
 
-/-! ## [Certificate adaptation] Bridging `move_words` to `Helpers.Memmove.call` -/
+/-! ## [Certificate adaptation] Bridging `move_words` to `Helpers.Memmove.callAtSite` -/
 
-private theorem shimLinkReaches (base : Word) :
-    (base + 0x1c#32) + Memmove.shimTarget hi lo = base + 0x294#32 := by
-  change (base + 0x1c#32) + ((0#20 ++ 0#12) + (0x278#12).signExtend 32) = base + 0x294#32
-  have offset : (0x1c#32 : Word) + ((0#20 ++ 0#12) + (0x278#12).signExtend 32) = 0x294#32 := by
-    decide
-  rw [BitVec.add_assoc, offset]
-
-private theorem shimPlaced (base : Word) :
-    (base + 0x1c#32) + BitVec.ofInt 32 0x278 = base + 0x294#32 := by
-  have offset : (0x1c#32 : Word) + BitVec.ofInt 32 0x278 = 0x294#32 := by decide
-  rw [BitVec.add_assoc, offset]
-
-private theorem calleeImagesSubset (base : Word) :
-    ∀ image ∈ (Memmove.program hi lo 0x278).images (base + 0x1c#32),
-      image ∈ program.images base := by
-  intro image member
-  simp only [Memmove.program, program, Program.images, List.map, List.mem_cons,
-    List.not_mem_nil, or_false] at member ⊢
-  rcases member with rfl | rfl
-  · exact Or.inr (Or.inl rfl)
-  · right; right
-    change ({ base := (base + 0x1c#32) + BitVec.ofInt 32 0x278, code := Memmove.body } : LinkedImage) =
-      { base := base + BitVec.ofInt 32 0x294, code := Memmove.body }
-    rw [shimPlaced]
-    rfl
-
-private theorem calleeImagesEqTail (base : Word) :
-    (Memmove.program hi lo 0x278).images (base + 0x1c#32) = (program.images base).tail := by
-  have bodyEq : LinkedImage.mk ((base + 0x1c#32) + BitVec.ofInt 32 0x278) Memmove.body =
-      LinkedImage.mk (base + BitVec.ofInt 32 0x294) Memmove.body := by
-    rw [shimPlaced]
-    rfl
-  change [LinkedImage.mk (base + 0x1c#32) (Memmove.shimAt hi lo),
-      LinkedImage.mk ((base + 0x1c#32) + BitVec.ofInt 32 0x278) Memmove.body] =
-    [LinkedImage.mk (base + BitVec.ofInt 32 0x1c) (Memmove.shimAt hi lo),
-      LinkedImage.mk (base + BitVec.ofInt 32 0x294) Memmove.body]
-  rw [bodyEq]
-  rfl
-
-private theorem calleeDisjoint {base : Word} (disjoint : program.Disjoint base) :
-    (Memmove.program hi lo 0x278).Disjoint (base + 0x1c#32) := by
-  unfold Program.Disjoint
-  rw [calleeImagesEqTail]
-  exact (List.pairwise_cons.mp disjoint).2
-
-private theorem continuationOutsideCallee {base : Word} {machine : Machine}
-    (callerLoaded : (callerImage base).loaded machine)
-    (disjoint : program.Disjoint base) :
-    ¬ (Memmove.program hi lo 0x278).text (base + 0x1c#32) (base + 16#32).toNat := by
-  intro ⟨image, member, low, high⟩
-  have headDisjoint := (List.pairwise_cons.mp disjoint).1
-  rw [calleeImagesEqTail] at member
-  have apart := headDisjoint image member
-  have fits : base.toNat + 28 ≤ 2 ^ 32 := by
-    have h := callerLoaded.fits
-    have len : caller.length = 7 := rfl
-    simp only [callerImage, len] at h
-    omega
-  have contNat : (base + 16#32).toNat = base.toNat + 16 := by
-    rw [BitVec.toNat_add]
-    simp only [BitVec.toNat_ofNat]
-    omega
-  have len : caller.length = 7 := rfl
-  simp only [program, len] at apart
-  omega
+private theorem memmovePlacement (base : Word) :
+    Memmove.InProgram program base hi lo (base + 0x1c#32) (base + 0x294#32) 0x278 where
+  reaches := by
+    change (base + 0x1c#32) + ((0#20 ++ 0#12) + (0x278#12).signExtend 32) = base + 0x294#32
+    have offset : (0x1c#32 : Word) + ((0#20 ++ 0#12) + (0x278#12).signExtend 32) = 0x294#32 := by
+      decide
+    rw [BitVec.add_assoc, offset]
+  placed := by
+    have offset : (0x1c#32 : Word) + BitVec.ofInt 32 0x278 = 0x294#32 := by decide
+    rw [BitVec.add_assoc, offset]
+  shimInHelpers := List.Mem.head _
+  bodyInHelpers := List.Mem.tail _ (List.Mem.head _)
 
 private theorem calleePolicyRefines {sp dst src count : Word}
     (fits : 48 ≤ sp.toNat) (aligned : sp.toNat % 16 = 0) :
@@ -277,14 +224,6 @@ private theorem calleePolicyRefines {sp dst src count : Word}
     rcases inside with inFrame | inDst
     · exact Or.inl (StackRange.containsParent nested inFrame)
     · exact Or.inr inDst
-
-private theorem transportRangePermission {first second : Machine} {range : ByteRange} {write : Bool}
-    (perm : Memmove.RangePermission first range write)
-    (pmaSame : second.regs.get? Register.pma_regions = first.regs.get? Register.pma_regions) :
-    Memmove.RangePermission second range write := by
-  intro address width widths aligned inside
-  obtain ⟨regions, region, read, matched, allowed⟩ := perm address width widths aligned inside
-  exact ⟨regions, region, readReg_succ.mpr (pmaSame.trans (readReg_succ.mp read)), matched, allowed⟩
 
 /-! ## [Routine-specific] Prologue, call site, epilogue, and `CallResult` theorem -/
 
@@ -444,99 +383,49 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
           rw [BitVec.add_assoc, c]
         · simp [h])
       (callerSpWithin s3 sp'Low sp'High) (callerSpWithin sEnter sp'Low sp'High)
-  -- [Certificate adaptation] Prepare `CallSite` and `Memmove.call` premises on `entered`.
+  -- [Certificate adaptation] Invoke `Helpers.Memmove.callAtSite`.
   let entered : Machine := sync base spilled sEnter
-  have enteredPC : entered.regs.get? Register.PC = some shimBase := by
-    exact readReg_succ.mp (syncReadPC (base := base) (frame := spilled) sEnter)
+  have callerMem := Program.mainMember program base
+  have callerAvoid := entry.beforeResume callerMem
+  have enteredPC : entered.regs.get? Register.PC = some shimBase :=
+    readReg_succ.mp (syncReadPC (base := base) (frame := spilled) sEnter)
   have enteredNextPC : entered.regs.get? Register.nextPC = some shimBase :=
     syncNextPC base spilled sEnter
   have enteredRa : entered.regs.get? Register.x1 = some cont :=
     readXReg_succ (reg := 1) |>.mp (syncRead (base := base) (frame := spilled) sEnter (index := 1) (by decide))
   have enteredSp : entered.regs.get? Register.x2 = some sp' :=
     readXReg_succ (reg := 2) |>.mp (syncRead (base := base) (frame := spilled) sEnter (index := 2) (by decide))
-  have enteredPma : entered.regs.get? Register.pma_regions = machine.regs.get? Register.pma_regions :=
-    syncFrame sEnter Register.pma_regions (by decide) (by decide) (fun _ _ => reg_of_fin_neq_pma_regions)
-  have contAligned : cont.toNat % 4 = 0 := by
-    change (base + 16#32).toNat % 4 = 0
-    rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 2 ^ 32)]
-    simp only [BitVec.toNat_ofNat]
-    omega
-  have enteredMode : MachineMode entered cont :=
-    { toMachineState := entry.mode.toMachineState.withMemory spilled.mem |>.atSync base sEnter
-      returnLow := by
-        have even : cont[0] = false := by
-          have := BitVec.getElem_eq_testBit_toNat cont 0
-          rw [this, Nat.testBit_eq_decide_div_mod_eq]; simp; omega
-        exact (BitVec.and_comm _ _).trans (maskEven cont even)
-      returnNext := by
-        have := BitVec.getElem_eq_testBit_toNat cont 1
-        rw [this, Nat.testBit_eq_decide_div_mod_eq]; simp; omega
-      ra := readReg_succ.mpr enteredRa }
-  have calleeLoaded : ∀ image ∈ (Memmove.program hi lo 0x278).images shimBase, image.loaded entered := by
-    intro image member
-    have outerMem := calleeImagesSubset base image member
-    have orig := entry.loaded image outerMem
-    have afterStore : image.loaded spilled :=
-      orig.withMemory spilled.mem fun byte low high =>
-        storeWordOutside machine.mem spillAddr resume byte (by
-          by_contra! overlap
-          apply entry.textOutsideStack byte ⟨image, outerMem, low, high⟩
-          simp only [StackRange.below, StackRange.contains]
-          rw [spillNat] at overlap
-          omega)
-    exact afterStore.atSync base sEnter
-  have calleeEntry : CallEntry (Memmove.program hi lo 0x278) shimBase cont sp' 32 entered :=
-    subprogramCallEntry (outer := program) (callee := Memmove.program hi lo 0x278)
-      (callerBytes := 16) (calleeBytes := 32) entry enteredPC enteredNextPC enteredMode
+  have contNat : cont.toNat = base.toNat + 16 := by
+    change (base + 16#32).toNat = base.toNat + 16
+    rw [BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
+  have site : CallSite (program.images base) (stack sp) (policy sp dst src count) resume cont
+      (Memmove.shimText shimBase hi lo) (sync base spilled s3) entered :=
+    { knownImage := List.Mem.tail _ (List.Mem.head _)
+      transfer := weakenImage step3 callerMem callerAvoid
+      entryPC := enteredPC
+      entryNextPC := enteredNextPC
+      link := enteredRa
+      stackUnchanged := by
+        have left := readXReg_succ (reg := 2) |>.mp (syncRead (base := base) (frame := spilled) s3 (index := 2) (by decide))
+        exact enteredSp.trans left.symm }
+  obtain ⟨childSteps, returned, childResult, composeWith, returnedA0, returnedSp, returnedMem, returnedPresent⟩ :=
+    Memmove.callAtSite (callerBytes := 16) entry (memmovePlacement base) site (by decide)
+      (by have : program.main.length = 7 := rfl; omega) (by omega) enteredSp
+      (fun key notX notPC notNPC => syncFrame sEnter key notPC notNPC (fun idx _ => notX idx))
       (syncRegistersPresent base spilled sEnter entry.registers)
-      enteredSp enteredPma (calleeImagesSubset base) (calleeDisjoint entry.disjoint)
-      (continuationOutsideCallee callerLoaded entry.disjoint) calleeLoaded (by decide)
-  have enteredMultiply : ∃ misa, Sail.readReg Register.misa entered = .ok misa entered ∧ _get_Misa_M misa = 1#1 := by
-    obtain ⟨misa, read, ext⟩ := multiply
-    have same : entered.regs.get? Register.misa = machine.regs.get? Register.misa :=
-      syncFrame sEnter Register.misa (by decide) (by decide) (fun idx mem => by
-        simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)
-    exact ⟨misa, readReg_succ.mpr (same.trans (readReg_succ.mp read)), ext⟩
-  have enteredDst : entered.regs.get? Register.x10 = some dst := by
-    have same : entered.regs.get? Register.x10 = machine.regs.get? Register.x10 :=
-      syncFrame sEnter Register.x10 (by decide) (by decide) (fun idx mem => by
-        simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)
-    exact same.trans dstRead
-  have enteredSrc : entered.regs.get? Register.x11 = some src := by
-    have same : entered.regs.get? Register.x11 = machine.regs.get? Register.x11 :=
-      syncFrame sEnter Register.x11 (by decide) (by decide) (fun idx mem => by
-        simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)
-    exact same.trans srcRead
-  have enteredCount : entered.regs.get? Register.x12 = some count := by
-    have same : entered.regs.get? Register.x12 = machine.regs.get? Register.x12 :=
-      syncFrame sEnter Register.x12 (by decide) (by decide) (fun idx mem => by
-        simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)
-    exact same.trans countRead
-  have enteredSrcPresent : ∀ offset < count.toNat, ∃ byte, entered.mem[src.toNat + offset]? = some byte := by
-    intro offset inside
-    rw [syncMem]
-    change ∃ byte, (storeWord machine.mem spillAddr resume)[src.toNat + offset]? = some byte
-    rw [storeWordOutside machine.mem spillAddr resume (src.toNat + offset) (by
-      have apart := stackApartSource offset inside
-      simp only [stack, StackRange.below, StackRange.contains] at apart
-      rw [spillNat]; omega)]
-    exact sourcePresent offset inside
-  have nested := childAtBelow (callerBytes := 16) (calleeBytes := 32) stackFits spAligned (by decide)
-  have childFrameApartSource : ∀ offset < count.toNat, ¬ (Memmove.frame sp').contains (src.toNat + offset) 1 :=
-    fun offset inside inChild => stackApartSource offset inside (StackRange.containsParent nested.1 inChild)
-  have childFrameApartDst : ∀ offset < count.toNat, ¬ (Memmove.frame sp').contains (dst.toNat + offset) 1 :=
-    fun offset inside inChild => stackApartDestination offset inside (StackRange.containsParent nested.1 inChild)
-  have childCodeApart : ∀ byte, (Memmove.program hi lo 0x278).text shimBase byte →
-      ¬ (Memmove.destination dst count).contains byte 1 := by
-    intro byte ⟨img, mem, low, high⟩
-    exact codeApart byte ⟨img, calleeImagesSubset base img mem, low, high⟩
-  -- Invoke the version-1 `memmove` certificate!
-  obtain ⟨childSteps, returned, childResult, returnedA0, returnedMem, returnedPresent⟩ :=
-    Memmove.call (shimLinkReaches base) (shimPlaced base) calleeEntry enteredMultiply
-      enteredDst enteredSrc enteredCount aligned destinationFits sourceFits enteredSrcPresent
-      (transportRangePermission sourceReadable enteredPma)
-      (transportRangePermission destinationWritable enteredPma)
-      childFrameApartSource childFrameApartDst childCodeApart
+      (fun addr outside => by
+        rw [syncMem]
+        exact storeWordOutside machine.mem spillAddr resume addr (by
+          simp only [StackRange.below, StackRange.contains] at outside
+          rw [spillNat]; omega))
+      ((syncFrame sEnter Register.x10 (by decide) (by decide) (fun idx mem => by
+          simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)).trans dstRead)
+      ((syncFrame sEnter Register.x11 (by decide) (by decide) (fun idx mem => by
+          simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)).trans srcRead)
+      ((syncFrame sEnter Register.x12 (by decide) (by decide) (fun idx mem => by
+          simp [tracked] at mem; rcases mem with rfl | rfl <;> decide)).trans countRead)
+      multiply aligned destinationFits sourceFits sourcePresent sourceReadable destinationWritable
+      stackApartSource stackApartDestination codeApart (calleePolicyRefines stackFits spAligned)
   -- [Routine-specific] Epilogue: lw ra, 12(sp); addi sp, sp, 16; ret
   let retFrame : Machine := withRa returned resume
   have ctxAfter : WordContext (callerImage base) (policy sp dst src count) resume retFrame :=
@@ -552,8 +441,6 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
   let e2 : CallerView := ⟨24, resume, sp⟩
   let r2 : RetView := ⟨24, sp⟩
   let r3 : RetView := ⟨resume - base, sp⟩
-  have returnedSp : returned.regs.get? Register.x2 = some sp' :=
-    childResult.registers.stack.trans enteredSp
   have e0Eq : sync base retFrame e0 = returned := by
     apply machineEqOfRegs
     · intro key
@@ -632,31 +519,16 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
       returned (sync base retFrame r3) := by
     rw [← e0Eq]
     exact step4.append (step5.append (e2EqR2 ▸ step6))
-  have callerMem := Program.mainMember program base
-  have callerAvoid := entry.beforeResume callerMem
   have prologueTrace : LinkedTrace (program.images base) (stack sp) (policy sp dst src count) resume 3
       machine (sync base spilled s3) :=
     weakenImage (initEq ▸ step0.append (step1.append step2)) callerMem callerAvoid
   have epilogueTrace : LinkedTrace (program.images base) (stack sp) (policy sp dst src count) resume 3
       returned (sync base retFrame r3) :=
     weakenImage epilogueSingle callerMem callerAvoid
-  have site : CallSite (program.images base) (stack sp) (policy sp dst src count) resume cont
-      (Memmove.shimText shimBase hi lo) (sync base spilled s3) entered :=
-    { knownImage := calleeImagesSubset base _ (Program.mainMember (Memmove.program hi lo 0x278) shimBase)
-      transfer := weakenImage step3 callerMem callerAvoid
-      entryPC := enteredPC
-      entryNextPC := enteredNextPC
-      link := enteredRa
-      stackUnchanged := by
-        have left := readXReg_succ (reg := 2) |>.mp (syncRead (base := base) (frame := spilled) s3 (index := 2) (by decide))
-        exact enteredSp.trans left.symm }
-  have ⟨composedTrace, _⟩ := CallSite.compose site childResult epilogueTrace
-    (calleeImagesSubset base) enteredSp nested (calleePolicyRefines stackFits spAligned)
-    (fun img mem idx => entry.beforeResume (calleeImagesSubset base img mem) idx)
   let final : Machine := sync base retFrame r3
   have fullTrace : LinkedTrace (program.images base) (stack sp) (policy sp dst src count) resume
       (3 + (1 + childSteps + 3)) machine final :=
-    prologueTrace.append composedTrace
+    prologueTrace.append (composeWith epilogueTrace)
   -- Assemble `CallResult`, `a0 = dst`, `Mem.move` outside the 48-byte stack, and `IntegerRegistersPresent`.
   have finalRegs : RegisterFrame machine final := by
     intro key saved
@@ -709,25 +581,9 @@ theorem call {base resume sp dst src count : Word} {machine : Machine}
           change some (base + (resume - base)) = some resume
           rw [BitVec.add_comm, BitVec.sub_add_cancel]
         registers := finalRegs }
-  · -- [Certificate adaptation] Combine `Memmove.call`'s `Mem.move` postcondition with the caller's spill.
-    intro address outsideStack
-    have outsideChild : ¬ (Memmove.frame sp').contains address 1 :=
-      fun inChild => outsideStack (StackRange.containsParent nested.1 inChild)
+  · intro address outsideStack
     have hMem : final.mem = returned.mem := by simp [final, syncMem, retFrame, withRaMem]
-    rw [hMem, returnedMem address outsideChild, Mem.moveByte, Mem.moveByte]
-    split
-    · next inside =>
-      rw [syncMem]
-      change (storeWord machine.mem spillAddr resume)[src.toNat + (address - dst.toNat)]? = _
-      exact storeWordOutside machine.mem spillAddr resume (src.toNat + (address - dst.toNat)) (by
-        have apart := stackApartSource (address - dst.toNat) (by omega)
-        simp only [stack, StackRange.below, StackRange.contains] at apart
-        rw [spillNat]; omega)
-    · next outside =>
-      rw [syncMem]
-      change (storeWord machine.mem spillAddr resume)[address]? = _
-      exact storeWordOutside machine.mem spillAddr resume address (by
-        simp only [stack, StackRange.below, StackRange.contains] at outsideStack
-        rw [spillNat]; omega)
+    rw [hMem]
+    exact returnedMem address outsideStack
 
 end HelperExperiments.MoveWords
