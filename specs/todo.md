@@ -47,8 +47,8 @@ owner's approval.
 | Chat 3 symbolic automation (`symbolic_alu`, `symbolic_regs`) | Integrated | `2fe3658`, `f647597` |
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
-| Candidate `080cb6a` (`98191b4` plus the recursive-64 counterexample fix `4b88712` and the fixed-constants patch rebase) | **Accepted** | laptop `all --full` passed (11,385.78 s, `image-acceptance` 932.14 s, fresh 152 s / warm 51 s); hosted push `47733331994`, full `47733454430`, fresh starter `47733457442` passed; identical standalone export `77f0752` (`candidate-0.1.10-080cb6a`); standalone Verify `47753995638` and Container image `47753995012` (amd64 + arm64, no-publish) passed |
-| Third BoundedVec trial | Running (CChat, started December 6) | `riscfree-starter-local:boundedvec-r3-98191b4` |
+| Candidate `080cb6a` (`0.1.10`) | **Merged to `main` (`6d25f25`); `v0.1.10` publishing** | `bounded-vec-fixture-final` tagged at `080cb6a`; `v0.1.10` tagged on `riscfree-starter` (`77f0752`); tag `Verify` (`47854253526`) and `Container image` (`47854253483`) running |
+| Third BoundedVec trial | **Completed & archived** (CChat, `3dcc862`) | `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-3dcc862/` (4,904 new Lean lines, ~2 h 07 m active, `just verify` 189.8 s, 77 modules replayed) |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
 (normal hosted run only). Keep the accepted `66b5fdc` checkpoint and the
@@ -75,31 +75,28 @@ published 0.1.9 release pinned.
   The image is not archived; it rebuilds from the base image and this
   layer. CChat's second trial is archived and verified at
   `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r2-62be015/`.
-- [ ] Run the third independent BoundedVec trial on the combined alpha.
-  Running: CChat started it on December 6. Keep every new infrastructure
-  change, and every solution of the new example, out of the trial's image,
-  checkout, and anything it can reach, until it ends. The environment: image
-  `riscfree-starter-local:boundedvec-r3-98191b4` (the alpha minus the old
-  fixture's bundle), one-commit checkout `6a17abd`, identity
-  `~/deldir/riscfree-boundedvec-r3/identity`, baseline archive and the
-  recorded differences from the second trial at
-  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-baseline/`.
-  - Baseline: CChat's second trial at `62be015` (2 h 06 min, about 340 k
-    output and 51 M context tokens, 245 tool calls, 4,492 routine Lean
-    lines, of which about 2,300 concern `memmove`; details in
-    [history](history.md#independent-boundedvec-reader-experiment-december-5-2026)).
-  - Same Rust source and tests and equivalent owner-approved statements.
-    A fresh agent with no access to the CChat archive, its report or
-    transcripts, the archived four-routine fixture, approval snapshots,
-    or any other solution artifact.
-  - Measure elapsed time, output tokens, cumulative context tokens, tool
-    calls, routine-specific Lean lines, clean and cached verification
-    times, and independent kernel replay time. Record the image, source
-    revisions, prompt, failures, and interventions.
-  - Do not add the Priority 4 or 5 investigations' results to this trial:
-    it measures the decoding and symbolic-automation changes alone.
-  - Archive both trials (environments, Git bundles, logs, reports) under
-    `/mnt/d/`.
+- [x] Run the third independent BoundedVec trial on the combined alpha.
+  **Completed and archived** (`3dcc862`, branch `bounded-vec-reader-3`,
+  proof commit `d32f8b4`, report `EXPERIMENT_REPORT.md`, verified
+  `MANIFEST.sha256` at
+  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-3dcc862/`).
+  - Both `bounded_vec_new` (0 B stack) and `bounded_vec_insert` (64 B stack)
+    proved with `VerifiedCall` and full input coverage; `just verify` passed
+    in 189.8 s (24 expected rejections, 72 axioms), `just kernel-check 2`
+    replayed 77 modules (`Nonvacuity` 81.5 s, peak 19.0 GB); zero diff on
+    Rust source, tests, `Spec.lean`s, approvals, pinned files, and
+    infrastructure.
+  - Measured effort: 4,904 new Lean lines (1,985 `memmove`, 2,046 routine,
+    547 general `RV32/`, 326 coverage), ~2 h 07 m wall time excluding a
+    3 h 07 m usage-limit pause (5 h 13 m total), 256 API requests, 401.8 k
+    output tokens, 47.5 M cache-read tokens, 118 Lean build calls (slowest
+    failed build: 1,153 s coverage timeout).
+  - Baseline comparison: CChat's second trial at `62be015` (2 h 06 min,
+    ~340 k output / 51 M context tokens, 245 tool calls, 4,492 routine Lean
+    lines, ~2,300 `memmove`). `decode_table_fast` eliminated the decoding
+    bottleneck, leaving `memmove` (1,985 lines), cross-image calls,
+    `WordContext` gaps, and symbolic coverage (81.5 s / 19 GB) as the main
+    remaining reader costs.
 
 ## Priority 2: production acceptance and Paper 1
 
@@ -116,12 +113,22 @@ published 0.1.9 release pinned.
   for Cargo linking and `just full-acceptance-decode` passed. Final merge,
   fixture archival tag, and release publication remain deferred for owner
   authorization.
-- [ ] When `starter-cargo-linking` merges into `main` (owner approval),
-  confirm that `main`'s `just kernel-check` writes per-module timing files
-  (the fix carried by that branch) and close the old timing item.
-- [ ] Transfer the accepted production image to the desktop and verify its
-  ID. Prepare release notes and exact publication commands; publish only
-  with the owner's authorization.
+- [x] Merged `starter-cargo-linking` (`080cb6a`) into `main` (`6d25f25`)
+  with owner approval, tagged `bounded-vec-fixture-final` at `080cb6a`, and
+  confirmed `main`'s `verify.just` `kernel-check` writes per-module `.time`
+  files.
+- [ ] Complete `v0.1.10` publication and desktop image availability:
+  `v0.1.10` tag pushed on `CarlKCarlK/riscfree-starter` (`77f0752`); tag
+  `Verify` (`47854253526`, QEMU passed) and `Container image` (`47854253483`)
+  running. Next: verify published GHCR multi-arch index and SLSA provenance
+  attestation, transfer/pull accepted `0.1.10` image to desktop and verify
+  its ID, and record in `origin/starter-export:docs/starter-maintenance.md`.
+- [ ] Article 1 integration (`0.1.11` desktop alpha for r4 of
+  `BoundedVec<u32>::new` and `insert`): owner approved narrow integration of
+  AG 4 (`stale-artifacts`), AG 3 (C1/P0 + C2–C4 + concise docs), and AG 2
+  (Layer B + `Helpers.Memmove.Compose` + Step 6 Option 6A keeping
+  `RoutineChecks.lean` unchanged). Parallel prep tracks authorized; broader
+  library/consolidation/other methods deferred to Article 2.
 - [ ] Paper 1 (technical Medium article). Scope claims to the evidence:
   - machine-code size and instruction counts from matching linked builds;
   - stack use only as proved (the starter's approved 64-byte budget; the
