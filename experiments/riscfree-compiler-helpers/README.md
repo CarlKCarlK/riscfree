@@ -1021,3 +1021,50 @@ Authorized by AG 1 (`maintainer-notes.md`, 2026-12-06 22:00 PST). Preserves
   - `just closure-exclusion` OK (3 expected rejections; approved
     `popcount128` digest `5e4ba16a…09c6` unchanged);
   - `just helper-resolver` OK (6 expected rejections).
+
+### Step 6, Option 6A: starter integration for `v0.1.11`
+
+Authorized by AG 1 (`maintainer-notes.md`, 2026-12-07 07:30 PST) after
+CChat's third trial completed and `080cb6a` (`v0.1.10`) merged into `main`
+(`6d25f25`). Narrow Article 1 scope only (no additional helpers, no
+`RoutineChecks.lean` changes).
+
+- **Rebase onto `origin/main` (`cb360cb`, containing `v0.1.10` / `080cb6a`):**
+  - Rebased all 18 commits cleanly with zero conflicts (`c078e24` corresponds
+    to pre-rebase `9b4bf61`).
+- **Option 6A changes (`RoutineChecks.lean` untouched):**
+  - `starter/infrastructure/scripts/HelperBindings.lean`: untrusted drafting
+    convenience wrapping `Helpers.Resolve.resolve` to print a helper's
+    verified `hi`, `lo`, signed offsets, `Code.lean` helper list, and
+    `Routines.lean` helper symbol list for any linked ELF and optional
+    caller symbol. Adds zero trust (`just prove` still checks every linked
+    byte via `RoutineChecks.lean`'s `verifyFixedRoutine`).
+  - `starter/justfile`: added `just helper-bindings [caller] [elf]`.
+  - `starter/docs/compiler-helpers.md` (linked from `starter/README.md` and
+    `starter/docs/proof-guide.md`): concise, example-driven guide covering
+    the three layers, `just helper-bindings`, `Helpers.Memmove.callAtSite`,
+    and Layer B (`WordContext.retTracked`, `WordContext.afterCall`,
+    `syncWithRa`, `WordAt.afterMemoryFrame`, `LinkedTrace.weakenImage`),
+    using synthetic examples only (zero solution/BoundedVec references).
+- **Verification (`~/deldir/riscfree-compiler-helpers/step6a-integration/`, cores 16–23):**
+  - Root `check-step.sh`: proof sources OK (215 files), helper tables OK,
+    full `lake build` OK (8,283 jobs), `ModelImports.lean` OK, `AxiomAudit`
+    OK (12,598 declarations, 72 axioms), independent kernel replay OK
+    (`Helpers.Resolve` 5.61 s, `Helpers.Memmove.Compose` 5.49 s,
+    `Riscfree.RV32.WordCalls` 4.94 s, `MoveWords.Verified` 6.28 s).
+  - Root `just closure-exclusion` OK (3 expected rejections; approved
+    `popcount128` digest `5e4ba16a…09c6` unchanged) and `just helper-resolver`
+    OK (6 expected rejections).
+  - Scratch starter export (`~/.cache/riscfree-compiler-helpers/step6a-starter-export/`):
+    wrote 151 files cleanly (deny-list passed; `proof/Memory/`,
+    `proof/Helpers/`, `docs/compiler-helpers.md`, and
+    `infrastructure/scripts/HelperBindings.lean` present;
+    `proof/HelperExperiments/` excluded).
+  - Exported starter `just verify verbose`: **PASS** (`1365.95 s` cold
+    clean build of 75 starter Lean files on 8 cores at `nice -n 19`;
+    statement approval 6.88 s, linked-byte verification 0.78 s, 18 checker
+    self-test rejections, 3,527 declarations in 75 modules using 72 axioms,
+    QEMU `popcount128 PASS`).
+  - Exported starter `just helper-bindings move_words caller.elf`: **PASS**
+    (verified 984-byte body + 8-byte shim, printed exact `0x1c`/`0x294`
+    offsets, `hi := 0x0, lo := 0x278`, and mangled body symbol).

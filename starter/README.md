@@ -183,6 +183,7 @@ agent learned earlier does not carry over.
 ## Learn more
 
 - [docs/proof-guide.md](docs/proof-guide.md): how the proofs work.
+- [docs/compiler-helpers.md](docs/compiler-helpers.md): citing reusable compiler-helper certificates (such as `memmove`) in non-leaf routines.
 - [docs/assurance.md](docs/assurance.md): what is trusted, what the prebuilt
   container means for that, and how to rebuild and check everything yourself.
 - [docs/native-install.md](docs/native-install.md): installing without a
