@@ -666,29 +666,31 @@
  
  def memoryOf (w0 w1 w2 w3 : BitVec 32) (address : BitVec 32) : BitVec 32 :=
    if address = inputBase then w0
-@@ -183,6 +183,59 @@
-       (by simp [system, Std.ExtDHashMap.get?_insert]),
-     by decide⟩
+@@ -44,6 +44,62 @@
+ 
+ theorem valid : Witness.Valid [] := by intro entry member; cases member
  
 +set_option maxRecDepth 32768 in
 +theorem witnessConstants (w0 w1 w2 w3 : BitVec 32) :
 +    constants.Loaded (witness w0 w1 w2 w3) := by
++  have memory : (witness w0 w1 w2 w3).mem = (frame w0 w1 w2 w3).mem := syncMem _
 +  refine ⟨by decide, ?_, ?_⟩
 +  · have byteAt : ∀ index : Fin 16, ∀ value, constants.bytes[index.val]? = some value →
 +        (witness w0 w1 w2 w3).mem[constants.address + index.val]? = some (BitVec.ofNat 8 value.toNat) := by
 +      intro index
-+      have bytes0 := dataWord (base := linkedImage.entry) (arguments := arguments)
++      have bytes0 := Witness.dataWord (base := linkedImage.entry) (arguments := [])
 +        instructions (data w0 w1 w2 w3) 0x80001a4c 0
 +        (by decide) (by decide) (by simp [data])
-+      have bytes1 := dataWord (base := linkedImage.entry) (arguments := arguments)
++      have bytes1 := Witness.dataWord (base := linkedImage.entry) (arguments := [])
 +        instructions (data w0 w1 w2 w3) 0x80001a50 222
 +        (by decide) (by decide) (by simp [data])
-+      have bytes2 := dataWord (base := linkedImage.entry) (arguments := arguments)
++      have bytes2 := Witness.dataWord (base := linkedImage.entry) (arguments := [])
 +        instructions (data w0 w1 w2 w3) 0x80001a54 0
 +        (by decide) (by decide) (by simp [data])
-+      have bytes3 := dataWord (base := linkedImage.entry) (arguments := arguments)
++      have bytes3 := Witness.dataWord (base := linkedImage.entry) (arguments := [])
 +        instructions (data w0 w1 w2 w3) 0x80001a58 0
 +        (by decide) (by decide) (by simp [data])
++      rw [memory]
 +      fin_cases index <;> intro value selected <;>
 +        simp [constants] at selected <;> subst value
 +      · exact bytes0 0
@@ -712,7 +714,8 @@
 +    exact byteAt ⟨index, bound⟩ value selected
 +  · intro address width supported _ inside
 +    refine ⟨[wholeSpaceRegion], wholeSpaceRegion,
-+      systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl⟩
++      syncReadFrame snapshot _ (by decide) (by decide) (by decide)
++        (Witness.systemRead _ _ valid (by decide) (by simp [Witness.system])), ?_, rfl⟩
 +    have small : width ≤ 4 := by simp at supported; omega
 +    change 0 < width ∧ 0x80001a4c ≤ address ∧ address + width ≤ 0x80001a5c at inside
 +    let pointer := BitVec.ofNat 32 address
@@ -723,18 +726,26 @@
 +    rw [← wide]
 +    exact wholeSpaceMatches pointer width small (by rw [value]; omega)
 +
- -- Split an arbitrary 128-bit value into the words at the four input addresses.
- -- The stack `[0x5000 - stackBytes, 0x5000)` lies above the input words and
- -- below every reserved load range of the image.
-@@ -205,7 +258,10 @@
-     ⟨callEntry stackBytes smallStack word0 word1 word2 word3, multiply word0 word1 word2 word3,
-       ?_, ?_, ?_, allocations.1, allocations.2⟩⟩
-   rotate_left
--  · simp [linkedImage]
+ theorem entry (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000) (w0 w1 w2 w3 : BitVec 32)
+     (args : Arguments) (regions : args = ⟨inputBase, memoryOf w0 w1 w2 w3⟩) :
+     MachineEntry linkedImage Witness.returnTo stackTop stackBytes (callerRegions args)
+@@ -56,7 +112,7 @@
+   have allocations := MachineEntry.allocations_of_unowned (image := linkedImage)
+     (machine := witness w0 w1 w2 w3) unowned
+   have top : stackTop.toNat = 0x5000 := rfl
+-  refine ⟨?_, ⟨Witness.misaValue, system.misaAt _, by decide⟩, (fun _ member => by cases member),
++  refine ⟨?_, ⟨Witness.misaValue, system.misaAt _, by decide⟩, ?_,
+     ?_, ?_, allocations.1, allocations.2⟩
+   · apply system.callEntry snapshot linkedImage.program stackBytes
+     · intro image member
+@@ -80,6 +136,10 @@
+       omega
+     · decide
+     · exact (show getElem (0x2000#32) 1 (of_decide_eq_true rfl) = false by decide)
 +  · intro data member
 +    have same : constants = data := by simpa [linkedImage] using member
 +    subst data
-+    exact witnessConstants word0 word1 word2 word3
++    exact witnessConstants w0 w1 w2 w3
    · intro reserved member
      simp only [linkedImage, List.mem_cons, List.not_mem_nil, or_false] at member
      rcases member with rfl | rfl <;> simp only [ByteRange.disjoint, top] <;> omega

@@ -339,7 +339,7 @@ theorem sh {range : StackRange} {state next : S} {pointer value : BitVec 32}
   exact storeHalfOutside _ _ _ _ (by omega)
 
 /-- A return through a tracked `ra` (`jalr x0, 0(ra)`). -/
-theorem retTracked {range : StackRange} {state next : S} {target : BitVec 32}
+theorem retTrackedLocal {range : StackRange} {state next : S} {target : BitVec 32}
     (index : Fin image.code.length)
     (operation : image.code[index.val].2 = .JALR (0, .Regidx 1, .Regidx 0))
     (atPC : RegisterView.pc state = BitVec.ofNat 32 (index.val * 4))

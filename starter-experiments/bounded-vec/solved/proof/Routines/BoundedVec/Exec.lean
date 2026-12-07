@@ -356,7 +356,7 @@ theorem ret {s : Regs} {target : Word} (index : Fin image.code.length)
     (half : (image.base + target)[1] = false)
     (sp : SpIn range s) :
     T image range policy stop (sync image.base frame s) (sync image.base frame (s.go target)) :=
-  ctx.retTracked index op pc (by decide) link low half (s.goJumps _) (sp.within _ _)
+  ctx.retTrackedLocal index op pc (by decide) link low half (s.goJumps _) (sp.within _ _)
     ((sp.go _).within _ _)
 
 end Run
