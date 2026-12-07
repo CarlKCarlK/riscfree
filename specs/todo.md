@@ -18,6 +18,22 @@ Time to the first local reader experiment matters more than time to public
 publication. Do not weaken the approved specification or trust model to
 accelerate an experiment or a release.
 
+- [ ] High priority, infrastructure: investigate reusable verified compiler
+  helpers, starting with `memmove`. In CChat's completed BoundedVec
+  experiment (`62be015`), about 2,300 of 4,492 routine Lean lines concern
+  `memmove` and its trampoline (tables, step lemmas, loop invariants, three
+  paths, cross-image rebasing), and decoding its 246-entry table dominated
+  build and replay. Investigate how a routine could cite a verified helper
+  certificate (proved once, outside the routine) while the checker still
+  verifies the helper's actual linked bytes in this executable, the
+  premises that apply at each call (alignment, overlap, no-wrap bounds,
+  stack budget), and its memory effects (frame and written range).
+  Consider cross-image call composition with rebase and frame lemmas.
+  Keep this separate from the repeat BoundedVec experiment below, which
+  first measures the decoding and symbolic-automation changes alone.
+  Do not use CChat's solution as reader-visible material; build the
+  helper certificate independently in maintainer infrastructure.
+
 Keep each candidate isolated and optional research and optimization off
 active release paths.
 
@@ -421,6 +437,32 @@ formal statement before relying on a certificate.
   behavior and obtain human approval of the new formal statement.
 - [ ] Align the published walkthrough with the final Rust example in a
   subsequent starter release if necessary.
+- [x] CChat's second-trial verification completed at `62be015` (branch
+  `verify-bounded-vec`, base `5c0140a`), on image
+  `ghcr.io/carlkcarlk/riscfree-starter:0.1.10`. Both routines are proven
+  (`VerifiedCall`) against the owner-approved statements
+  (`bounded_vec_new` `8fbf3b31…`, `bounded_vec_insert` `81a56265…`):
+  `bounded_vec_new` with 0 stack bytes; `bounded_vec_insert` with 64 bytes
+  (32 routine, 32 `memmove`) through two helper images. `just verify` and
+  `just kernel-check 2` pass.
+  - Effort: 2 h 06 min of proof authoring (16 min for `new`), one Claude
+    Opus 5.5 agent, 240 responses, about 340 k output tokens, about 51 M
+    context tokens, 245 tool calls (36 `lake build` runs), one compaction.
+  - Size: 4,492 authored routine Lean lines (about 3,960 hand-written;
+    about 530 generated tables), of which about 2,300 concern `memmove`.
+  - Times: cached `just verify` 62 s; clean routine proofs 14 min 44 s
+    (853 s Lean build); `just kernel-check 2` 8 min 36 s. `Memmove.lean`
+    alone builds in about 605 s and replays in 311 s.
+  - Statement findings while proving: the `memmove` no-overflow premise
+    needed `S + N + 8 ≤ 2^32` (storage may end at the top of memory), and
+    `storageApart` needed a `capacity = 0` case.
+  - Archive (SHA-256 verified, with Claude and Codex transcripts and the
+    verification logs, `MANIFEST.sha256`):
+    `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r2-62be015/`.
+    The report lists reusable-infrastructure opportunities; the memmove
+    helper item above and the deferred analyses below draw on it.
+  - Keep this archive, its report, and its transcripts away from every
+    future independent reader, including the repeat experiment below.
 - [ ] Repeat the independent BoundedVec verification experiment on the
   combined alpha that contains Chat 2's decoding improvements and Chat 3's
   symbolic automation (integrated on `starter-cargo-linking` as `2fe3658`
