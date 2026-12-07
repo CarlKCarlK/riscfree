@@ -49,7 +49,7 @@ owner's approval.
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
 | Starter `0.1.10` (`080cb6a` / export `77f0752`) | **Published & verified** | Merged to `main` (`6d25f25`); `bounded-vec-fixture-final` tagged at `080cb6a`; `v0.1.10` tag `Verify` (`47854253526`) and `Container image` (`47854253483`) passed; GHCR `sha256:b153562f...` SLSA provenance verified; desktop image `riscfree-starter-local:candidate-0110-080cb6a` (`sha256:75fa83a1...`) transferred & verified |
 | Third BoundedVec trial | **Completed & archived** (CChat, `3dcc862`) | `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-3dcc862/` (4,904 new Lean lines, ~2 h 07 m active, `just verify` 189.8 s, 77 modules replayed) |
-| Fourth BoundedVec trial (r4) | **Running** (CChat, launched 2026-12-07 08:49 PST, `claude-opus-5-5`) | `riscfree-starter-local:boundedvec-r4-e66b844` (`sha256:491f401c...`), checkout `cb5ee80`, source `e66b844`, baseline archived at `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/` |
+| Fourth BoundedVec trial (r4) | **Completed & archived** (CChat, `cb5ee80`, 46.1 min, `claude-opus-5-5`) | `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-cb5ee80/` (2,669 new Lean lines vs. 4,904 in r3; 0 `memmove` / 0 `Riscfree/` lines; 46.1 min vs. ~2 h 07 m; 185.6 k vs. 401.8 k output tokens; `Nonvacuity` replay 4.89 s / 7.28 GB vs. 81.5 s / 19.0 GB; 85 modules replayed in 4 m 44.2 s). **Proof-library development frozen for Article 1.** |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
 (normal hosted run only). Keep the accepted `66b5fdc` checkpoint and the
@@ -126,20 +126,33 @@ published 0.1.9 release pinned.
   passed `gh attestation verify`. Accepted laptop image transferred to
   desktop with matching SHA-256 (`aeb94345...`) and verified as
   `riscfree-starter-local:candidate-0110-080cb6a` (`sha256:75fa83a1...`).
-- [ ] Run the fourth independent BoundedVec trial (r4) on the `v0.1.11`
-  local alpha. **Running** (launched 2026-12-07 08:49 PST / `16:49Z`,
-  `claude-opus-5-5`, unchanged r3 prompt; do not contact or influence CChat
-  while running). Identity: `riscfree-starter-local:boundedvec-r4-e66b844`
-  (`sha256:491f401c2612121896e17e7988a2d4e1fc79add528367d51116859c7f74e6694`),
-  source `e66b844`, export `d24e875`, checkout `cb5ee80`, launch record
-  `~/deldir/riscfree-boundedvec-r4/launch-record.md`, baseline archived at
-  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/`.
-  Preserves r3's exact Rust source, tests, owner-approved specs
-  (`8fbf3b31…`, `81a56265…`), model, prompt, and compute allocation,
-  changing only the starter (`0.1.11` = AG 4 stale-artifact safeguards +
-  AG 3 C1/P0/C2–C4/docs + AG 2 Layer B/`Helpers.Memmove.Compose`/Step 6
-  Option 6A). A successful, reasonably efficient r4 concludes proof-library
-  development for Article 1.
+- [x] Run the fourth independent BoundedVec trial (r4) on the `v0.1.11`
+  local alpha. **Completed and archived** (2026-12-07 08:49–09:35 PST,
+  46.1 min total / active, `claude-opus-5-5`, 0 human interventions,
+  container `791d56f1ea55` preserved unmodified; verified `MANIFEST.sha256`
+  and `COMPARISON-r3-vs-r4.md` at
+  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-cb5ee80/`).
+  - Both routines proved with `VerifiedCall` and full coverage; `just verify`
+    passed (~44.3 s warm; Lean build 5.13 s, 72 axioms), `just kernel-check 2`
+    replayed all 85 modules in 4 m 44.2 s (slowest new module 6.52 s;
+    `BoundedVecInsert.Nonvacuity` 4.89 s / 7.28 GB vs. 81.5 s / 19.0 GB in
+    r3); zero diff on protected paths and unchanged digests (`8fbf3b31…`,
+    `81a56265…`).
+  - Measured r3 → r4 gains: new Lean lines **4,904 → 2,669 (−45.6%)**
+    (0 `memmove` lines vs. 1,985; 0 `proof/Riscfree/` lines vs. 547;
+    coverage 326 → 259), active time **~2 h 07 m → 46.1 min (−63.7%)**,
+    API requests **256 → 142 (−44.5%)**, output tokens **401.8 k → 185.6 k
+    (−53.8%)**, cache-read tokens **47.5 M → 25.3 M (−46.9%)**, Lean build
+    commands **118 → 41 (−65.3%)**, Lean error tool results **59 → 20
+    (−66.1%)**.
+  - **Proof-library development is now frozen for Article 1.**
+- [ ] Accept and publish `v0.1.11` (`e66b844` / `main` tip): run laptop
+  `all --full` in parallel with hosted `Verification` (normal, `full=true`,
+  `fresh_starter=true`), verify two identical standalone exports on
+  `candidate-0.1.11-<sha>`, run standalone `Verify` and `Container image`
+  (`amd64` + `arm64`, no-publish), transfer accepted laptop image to desktop,
+  and with owner authorization push `v0.1.11`, verify GHCR index + SLSA
+  attestation, and update `origin/starter-export:docs/starter-maintenance.md`.
 - [ ] Paper 1 (technical Medium article). Scope claims to the evidence:
   - machine-code size and instruction counts from matching linked builds;
   - stack use only as proved (the starter's approved 64-byte budget; the
