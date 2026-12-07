@@ -172,6 +172,20 @@ published 0.1.9 release pinned.
   worktree `../worktrees/riscfree-compiler-helpers` (branch
   `compiler-helpers` at `98191b4`).
   Keep results out of reader-visible material until the third trial ends.
+  Status (local commits only):
+  - The owner chose the three-layer design, starting with an aligned
+    `memmove` certificate. Maintainer review:
+    `~/deldir/riscfree-compiler-helpers/maintainer-review-9343118.md`.
+  - Step 1 (models), step 2 (boundary counterexample), and step 3 are
+    done (`65f77d4`, `60c3a1a`, `5ec7620`, `080a289`). Step 3 is the
+    version-1 certificate, with six witnesses and input coverage.
+  - Coverage is limited to ranges at or above `0x10000`. Some aligned
+    inputs leave no free frame, so they have no admissible state at all.
+    Both points are to be documented as limitations.
+  - Next: step 4 (closure-exclusion self-test, helper registry and
+    resolver; these are trusted checker code, so report before they
+    land), then step 5 (a synthetic caller under a root-only
+    `HelperExperiments` glob).
 
 ## Priority 5: full-domain coverage and symbolic boilerplate
 
