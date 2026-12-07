@@ -1,0 +1,490 @@
+# Reusable verified compiler helpers (`memmove` first): findings and proposal
+
+<!-- TODO0 consider deleting this report once the proposal below is reviewed and integrated or abandoned. -->
+
+Branch `compiler-helpers`, baseline `98191b4` (the combined alpha). This is
+the findings report and design proposal that
+the assignment (`git show origin/main:specs/compiler-helpers-assignment.md`) asks for before
+substantial implementation. Nothing here reaches reader-visible material.
+No shared contract, approved statement or approval record changes. The
+branch is not pushed while the third independent BoundedVec trial runs.
+
+## Summary
+
+- **Most of the composition machinery already exists.** A routine can
+  already execute a separately proved callee in other code images:
+  `Program.helpers`, `CallResult`, `composeCall`/`CallSite.compose`,
+  `StackRange.childAt`, `AccessPolicy.refines` and
+  `CallResult.keepsImage`/`keepsLive`. The linked-byte checker already
+  compares every helper image's exact bytes at its symbol and offset, and
+  checks each image's own control transfers.
+- **A memmove certificate already exists as maintainer material.** The
+  archived fixture's `Riscfree.RV32.Memmove.linkedCall` (Chat A, starter
+  0.1.9) is proved once and cited by both BoundedVec insertions. It
+  quantifies over the load addresses of the trampoline and the body. It
+  covers only four-byte-aligned source, destination and count, and it
+  threads the caller's access policy and `WordContext` through its
+  premises instead of stating its own footprint. The second trial's
+  reader did not have it and spent about 2,300 of 4,492 lines re-proving
+  memmove.
+- **The bytes are stable and position-independent.** The 246-word
+  `compiler_builtins::mem::memmove` body is identical, word for word, in
+  the fixture's ELF, the second trial's ELF, and the pinned 1.100.1
+  sysroot rlib. It has no relocations. Only the two-word `memmove`
+  trampoline (`auipc t1, hi; jr lo(t1)`) depends on placement.
+- **Decoding is no longer the main cost.** With `decode_table_fast`, the
+  fixture's four 62-word decoding modules build in 9–14 s and replay in
+  about 5 s each, mostly start-up. The original handoff's replays took
+  70–85 s each, and the second trial built its table in about 605 s. The
+  whole aligned certificate builds in 201 s and replays in 93 s,
+  sequentially, at `98191b4`. What a certificate saves now is mainly
+  proof authoring: step lemmas, loop invariants, the three copy paths, and
+  rebasing.
+- **Boundary finding.** Read from the disassembly, not yet
+  machine-checked: when `dst + count = 2^32`, the end pointer wraps to 0
+  and every copy loop exits at once, so memmove returns without copying.
+  The certificate's premise must be `count = 0 ∨ dst + count < 2^32`. This
+  matches the fixture's `dstFits` and BoundedVec's `backingEndFits`, and it
+  explains the second trial's boundary finding.
+- **Proposal.** Three layers, as the owner suggested:
+  1. mathematical models of `memmove`, `memcpy`, `memset` and `memcmp`;
+  2. reusable lemmas about those models;
+  3. machine-code certificates for particular compiled implementations,
+     stated against the models.
+
+  The certificates use the existing call composition, a small helper call
+  statement, and an addition to the registry. That addition is checker
+  convenience, not new trust.
+
+## What exists
+
+### Call contract and nested calls (`proof/Riscfree/RV32/`)
+
+- `LinkedTrace images range policy stop` (`LinkedTrace.lean`) is exact Sail
+  execution over a *list* of `LinkedImage`s, each an instruction table at an
+  absolute base. Every step fetches and decodes its listed word, and every
+  load and store is checked against `policy`. `LinkedTrace.weaken` moves a
+  trace into a larger image list, a larger stack range and a weaker policy.
+- `CallResult` (`ABI.lean`) is one complete call. It retires at least one
+  step, returns to `resume` without reaching it earlier, and keeps the ABI
+  register frame. `composeCall` splices a callee's `CallResult` between two
+  caller segments, given `mapped` (the callee's images are among the
+  caller's), `nested` (the callee's stack range is inside the caller's),
+  `allowed` (the callee's policy refines the caller's), and `separate`
+  (the callee never executes at the caller's stop address).
+  `CallSite.compose` (`LinkedCalls.lean`) packages the `jal`/`jalr` transfer
+  and returns the restored stack pointer. `StackRange.childAt` and
+  `StackRange.reserve` (`CallFrames.lean`) carve the child frame below the
+  caller's stack pointer at the call. `CallResult.keepsImage` and
+  `keepsLive` recover code and live caller bytes after the call.
+- `Program` is `main` plus `helpers : List Image` at signed byte offsets
+  from the entry. `Program.images base` places them, so every statement
+  about a program already holds at every load address.
+- `CallContract.lean`: `Behavior`, `MachineEntry` (with owned allocations,
+  `ByteRange.Accessible`), `callPolicy`, `CorrectCall`, `CoversDomain` and
+  `VerifiedCall`. The contract is about the routine's entry. It has no
+  notion of a helper's own contract, which is correct: a helper is an
+  implementation detail of one routine's proof.
+- `CodeImage`/`LinkedImage.loaded` (`Fetch.lean`): words in memory,
+  aligned, executable halfwords, within the address space.
+
+### Linked-byte checks
+
+- `Riscfree.Linked.verifyRoutine` checks each image of a `Routine` (main
+  and helpers). It compares the exact bytes with the table
+  (`verifyElfSymbol`), the image's offset from the entry, and its control
+  transfers (`transfers`). Every call or tail call must reach the first
+  instruction of a helper image, a declared callee, or the routine's own
+  entry. A call into the middle of an image is rejected
+  (`scripts/check-starter-linked-call.sh` exercises five fixture ELFs).
+- `Riscfree.FixedElf.verifyFixedRoutine` adds the absolute entry, the
+  `.text` placement and the load mapping of every helper image. It also
+  checks the constant pool and the reserved load ranges.
+- `scripts/LinkedBytes.lean` does the same for riscfree's own routines, and
+  `checkCalls` resolves `auipc`/`jalr` pairs to symbols.
+- Starter `RoutineChecks.checkCertificate` requires a theorem of exactly
+  `VerifiedCall Spec image n`, with a literal `n`, and `ProgramDecodes` for
+  exactly the registered image. Helper decoding is part of
+  `ProgramDecodes`, so a library theorem such as `Memmove.bodyDecodes` can
+  be cited.
+
+So the checker side of "cite a helper certificate" needs no new trust. The
+helper's bytes are already compared because its table is one of the
+routine's `Program.helpers`. Its proof is a kernel-checked lemma that the
+routine's `VerifiedCall` proof uses.
+
+### Approval closure
+
+- `StatementDigest.compute` hashes the declaration closure of the
+  registered `Spec`: definitions with their bodies, and theorem types. A
+  helper certificate is a proof ingredient, never a dependency of `Spec`,
+  so it cannot change any approved digest unless a `Spec` mentions it.
+  Layer 1 (below) is the deliberate exception. A statement may mention a
+  model on purpose, and then the model is reviewed as part of that
+  statement.
+- The review *snapshot* (`review_statement.py`, `review_sources`) is a
+  different thing. It records every file under `proof/Riscfree/` for
+  diffing at the next review. Fixture approval snapshots therefore list all
+  fourteen `Memmove/*` files, although the digest does not depend on them.
+  Placing layer-3 certificates under `proof/Riscfree/` would add proof-only
+  files to every reviewer diff. See the placement decision below.
+
+### The archived fixture (`starter-experiments/bounded-vec/solved`)
+
+| Part | Lines | Notes |
+| --- | ---: | --- |
+| `Memmove/Tables.lean` | 319 | shim `shimAt offset` (12-bit `jr` immediate, `auipc t1, 0`) and the 246-word body in 16 parts |
+| `Memmove/Decode0–3`, `Code` | 151 | original `decode_table` |
+| `Memmove/Overlap.lean` | 103 | `Progress` invariant and forward/backward byte and word lemmas (model-level) |
+| `Memmove/WordLoop`, `ShortDispatch`, `BulkDispatch`, `Body` | 1,651 | the aligned paths |
+| `Memmove/Context`, `Frame`, `Call` | 425 | frame, spill, and `linkedCall` |
+| **One-time aligned certificate** | **2,649** | |
+| `Routines/BoundedVec/Move.lean` | 157 | shared call adapter for both insertions |
+| `Routines/BoundedVec/CopyGeometry.lean` | 79 | element geometry and the spill address |
+| `Routines/BoundedVecU32Insert/Move.lean` | 259 | the u32 call site |
+
+The statement of `Memmove.linkedCall`:
+
+- **Premises:** `ShimLink` (the trampoline reaches the body), a
+  `CallEntry` for the two-image memmove program with a 32-byte frame,
+  `WordContext`s for both images under the *caller's* policy, `a0`/`a1`/`a2`,
+  `AlignedCopy` (`src + count < 2^32`, `dst + count < 2^32`, all three
+  divisible by four, source bytes present, PMA access, and policy
+  permission for every word), the caller's policy permitting the 4-byte
+  `s0` spill, and the spill apart from the source and destination.
+- **Conclusion:** a `CallResult` over both images, with the 32-byte stack
+  range and the caller's policy. Also `CopyResult` (`a0 = dst`, each
+  destination byte equals the entry source byte, and every byte outside
+  the destination and the spill is unchanged) and register presence.
+
+Its strengths are that it is relocatable and cited unchanged by two
+routines. Its gaps:
+
+- it covers aligned copies only;
+- the trampoline's `auipc` immediate is fixed at 0, so a body more than
+  2 KiB away would not match;
+- it uses the caller's policy rather than its own footprint, so each call
+  site re-derives word permissions;
+- it imports the experiment-local `CallerContext`/`OutcomeTrace`;
+- the "copied" clause is pointwise, with no model of memory after the
+  copy, so callers re-prove the shift (`insertedRepresentation`, the second
+  trial's `Moves.lean`).
+
+### The second independent trial (read-only)
+
+`/mnt/d/riscfree-archive/experiments/boundedvec-reader-r2-62be015/archive/REPORT.md`:
+
+- 4,492 authored lines. The memmove modules are `Memmove.lean` (528),
+  `MemmoveSteps` (545), `MemmoveCall` (309) and `MemmoveBody` (415), plus
+  rebasing in `Machine.lean` and `Moves.lean` (124): about 2,300 lines.
+  `Memmove.lean` holds the 246-word table twice, once in a docstring left
+  by `draft-table`.
+- Build: `Memmove.lean` took about 605 s and its replay 311 s. A clean
+  `just verify` of the routine proofs took 853 s, and
+  `just kernel-check 2` 8 min 36 s. This was before `decode_table_fast`.
+- Statement findings: the no-overflow premise needed `S + N + 8 ≤ 2^32`,
+  and `storageApart` needed a `capacity = 0` case. Both were found while
+  proving. The boundary finding below explains the first.
+
+### Compiler-builtins inventory (pinned Rust 1.100.1, `riscv32im`)
+
+Read from the sysroot's `libcompiler_builtins-7da778035362636d.rlib` with
+`llvm-objdump -dr`.
+
+| Symbol | Words | Calls | Note |
+| --- | ---: | --- | --- |
+| `memmove` / `memcpy` | 2 each | tail call to the body | trampoline; one `R_RISCV_CALL_PLT` |
+| `compiler_builtins::mem::memmove` | 246 | none | no relocations; 32-byte frame; uses stack scratch on misaligned paths |
+| `compiler_builtins::mem::memcpy` | 121 | none | no relocations |
+| `memset` | 35 | none | |
+| `memcmp`, `bcmp` | 12 each | none | byte loop; returns the byte difference |
+| `strlen` | 10 | none | |
+| `__muldi3` | 25 | none | |
+| `__ashldi3`, `__lshrdi3`, `__ashrdi3` | 12 each | none | |
+| `__udivdi3`, `__umoddi3`, `__divdi3`, `__moddi3` | 17–48 | `u64_div_rem` (285 words, leaf) | one certificate for the core, thin ones for the four wrappers |
+| `__multi3` | 64 | none | |
+| `__udivti3` | 40 | `u128_div_rem` (669 words, 7 relocations) | defer |
+
+`memmove` words match in three builds: `fixture-memmove-words.txt`,
+`r2-memmove-words.txt` and `memmove-pinned-sysroot-words.txt` under
+`~/deldir/riscfree-compiler-helpers/`. The mangled crate hash differs
+(`Cs1UerrGeIbBO` in the fixture versus `CsjMZua8bTh99` in 1.100.1), so a
+helper must not be identified by its mangled symbol alone.
+
+## Boundary finding: a destination that ends at 2^32
+
+From the pinned body's disassembly, every copy loop is controlled by
+unsigned comparisons against the destination's end pointer, and they all
+fail when `dst + count = 2^32`:
+
+- forward small (`0x128`): `add a4, a0, a2; bltu a0, a4` — `a4 = 0`;
+- forward aligned word loop (`0x164`): `bgeu a4, a3` with `a3 = 0`;
+- tail (`0x3b0`): `bgeu a3, a4`;
+- backward (`0x324`): `bgeu a1, a7` with `a7 = 0`.
+
+The routine then returns `dst` with the destination unchanged. With
+`count = 0`, every path copies nothing correctly for any `dst`. The source's
+end may reach 2^32: loads are addressed modulo 2^32, and no loop bound
+depends on the source end. So the tightest premise is
+`count = 0 ∨ dst + count < 2^32`, and `src + count ≤ 2^32` probably
+suffices for the source. Under Rust's pointer rules a one-past-end pointer
+must not wrap, so a sound Rust caller already satisfies the strict
+destination bound. Routine statements still need it as a reviewed premise,
+as BoundedVec's `backingEndFits` provides. **This analysis is by
+inspection.** The first prototype step below checks it in the kernel, with
+a concrete counterexample run at `dst + count = 2^32`.
+
+## Measurements
+
+Revision `98191b4` (worktree `riscfree-compiler-helpers`). The desktop
+runs at low priority on CPU cores 16–23 (`nice -n 19 ionice -c3
+taskset -c 16-23`). Each module is built alone in dependency order with
+`lake build <Module>` and then replayed with
+`lake env lean --run scripts/KernelCheck.lean <Module>`. The script stops
+on the first failed build, before any replay.
+[`measure-fixture-memmove.sh`](measure-fixture-memmove.sh) stages the
+fixture's memmove modules and their three experiment-local imports into
+`proof/` *untracked*, switches only their decoding tactic to
+`decode_table_fast`, and removes them on exit. No fixture proof is
+committed to this branch. Logs:
+`~/deldir/riscfree-compiler-helpers/fixture-fast-98191b4/`.
+
+Command:
+`measure-fixture-memmove.sh fast ~/deldir/riscfree-compiler-helpers/fixture-fast-98191b4`.
+
+**One-time aligned certificate on current infrastructure** (wall seconds;
+each figure includes about 4.5–7 s of process start and import loading,
+which an empty module also pays):
+
+| Modules | Build | Kernel replay |
+| --- | ---: | ---: |
+| `Tables` (247 words) | 11.3 | 5.0 |
+| `Decode0`–`Decode3` (`decode_table_fast`, 4 × ~62 words) | 9.4, 9.1, 9.8, 14.4 | 5.1, 5.0, 4.9, 5.0 |
+| `Code` (`bodyDecodes`) | 9.0 | 4.8 |
+| `Overlap`, `WordLoop`, `ShortDispatch`, `BulkDispatch`, `Body` | 9.4, 15.3, 12.0, 13.5, 9.2 | 4.9, 7.5, 5.6, 5.9, 5.2 |
+| `Context`, `Frame`, `Call` | 9.6, 9.7, 10.9 | 5.1, 5.1, 5.1 |
+| Experiment-local imports (`OutcomeCall`, `OutcomeTrace`, `CallerContext`) | 27.4, 10.5, 10.1 | 8.7, 4.8, 5.4 |
+| **All 17 modules, sequential** | **200.7** | **93.0** |
+
+The modules are independent enough to build in parallel. Peak memory is
+about 7.6 GB per process.
+
+**For comparison** (not rerun here):
+
+| Source | Memmove decoding | Everything else memmove |
+| --- | --- | --- |
+| Fixture handoff, original `decode_table` (`~/deldir/riscfree-experiment-packages/bounded-vec.HCZwu3vs/bounded-vec-handoff/evidence/kernel.log`) | replay 84.8 + 83.5 + 84.8 + 69.7 = 322.8 s | replay 4.6–7.3 s per module |
+| Second trial, original `decode_table`, one 246-entry table | build ≈ 605 s, replay ≈ 311 s | 4–10 s per module replay |
+| This run, `decode_table_fast` | build 42.7 s, replay 20.0 s (four modules, including start-up) | as above |
+
+**With versus without the certificate, per routine:**
+
+| | Without (second trial) | With (fixture) |
+| --- | ---: | ---: |
+| Memmove lines inside the routine | ≈ 2,300 | 0 |
+| Call-site and geometry lines | (included above) | 259 per routine + 236 shared by both insertions |
+| Memmove build/replay inside the routine | ≈ 605 s / 311 s then; ≈ 63 s / 20 s with `decode_table_fast` plus the step modules | none (library) |
+| Authoring | most of 1 h 50 min | a call-site proof |
+
+The one-time cost is about 2,650 lines (aligned only), 3.3 min of
+sequential build and 1.5 min of replay. A starter image would ship it
+prebuilt, so readers pay neither. The caller-side figures are the
+fixture's, which threads the caller's policy through the certificate. The
+proposed own-footprint statement should be smaller, and is to be measured
+in option B.
+
+## Answers to the assignment's questions
+
+### What a helper certificate states
+
+A theorem about the helper's own code images at **arbitrary** load
+addresses, for **every** input in its domain. It says nothing about any
+particular routine:
+
+- **Code:** the body at `bodyBase` and the trampoline at `shimBase`,
+  whose immediates `(hi, lo)` reach `bodyBase`, both loaded (`CodeImage`)
+  and disjoint. The trampoline table is a function of `(hi, lo)`, and its
+  decoding is proved once for all immediates.
+- **Entry:** `PC = nextPC = shimBase`, machine mode, `ra = resume` outside
+  both images, `sp` 16-aligned with `[sp − 32, sp)` accessible and
+  disjoint from the code and from the source and destination ranges.
+  Arguments are in `a0`/`a1`/`a2`.
+- **Domain:** no wrap (`count = 0 ∨ dst + count < 2^32`, and
+  `src + count ≤ 2^32` if the proof confirms it). Every source byte is
+  present and readable, and every destination byte writable, at each
+  access width the code uses (`ByteRange.Accessible`). Overlap is allowed
+  in either direction, including `dst = src` and `count = 0`. Version 1
+  may add the alignment premise. Version 2 removes it.
+- **Footprint:** the helper's **own** policy `Memmove.policy sp dst src
+  count`: reads of the source and the frame, writes of the destination and
+  the frame. The caller discharges `Memmove.policy … |>.refines
+  callerPolicy` once with `composeCall`'s `allowed` argument. This replaces
+  the fixture's threading of the caller's policy and `WordContext`.
+- **Effect:** `CallResult [shim, body] (StackRange.below sp 32) policy
+  resume steps entry final`, `a0 = dst`, and
+  `final.mem = Mem.move entry.mem dst src count` on every byte outside the
+  helper's own frame (layer 1). Memory outside the destination and the
+  frame is unchanged, which follows from `CallResult.memory`.
+- **Stack:** the literal 32 bytes. A caller with frame `F` proves its
+  bound as `F + 32` at the call depth.
+
+### How a routine cites it, and how the checker binds the bytes
+
+- The routine's `Program.helpers` lists `⟨shimOffset, Memmove.shim hi lo⟩`
+  and `⟨bodyOffset, Memmove.body⟩`. Its `ProgramDecodes` cites
+  `Memmove.shimDecodes hi lo` and `Memmove.bodyDecodes`.
+- At the call, the routine proves the `jal`/`auipc`+`jalr` step
+  (`CallSite`), instantiates the certificate at
+  `base + ofInt shimOffset` and `base + ofInt bodyOffset`, and applies
+  `CallSite.compose`. Membership of the helper images in
+  `program.images base` is `List.mem` on a literal list, and no rebasing
+  lemma is needed. The second trial needed `rebase`/`rebaseTo` because it
+  symbolically executed memmove inside its own `sync base` snapshot.
+- Unchanged checker: the bytes of both images are compared at their
+  symbols and offsets, and the trampoline's tail call must reach the body
+  image's first instruction. A small addition (checker convenience, not
+  trust): a shared helper registry entry `(name, table, symbol resolver)`.
+  The resolver finds the body by its demangled path
+  `compiler_builtins::mem::memmove`, since the crate hash in its mangled
+  name varies by toolchain. Routines then list helpers by name rather than
+  copying symbols and tables. If the toolchain's bytes ever change, the
+  byte comparison fails closed and the certificate must be redone for the
+  new table.
+- **Address-independent, not rebased:** the body is relocation-free and
+  the certificate quantifies over both bases, so one theorem serves every
+  executable. Only the trampoline's immediates vary, and they are
+  parameters.
+
+### Trusted base and approval closure
+
+- No new axioms, `native_decide`, unchecked tables or `sorry`. The
+  certificate is an ordinary kernel-checked theorem. Its table is checked
+  against linked bytes like every helper table today.
+- Layer 3 is never in an approval closure. Layers 1–2 enter a closure only
+  when a statement deliberately uses a model, and then the model is
+  reviewed with that statement. Layer-1 definitions are therefore
+  stability-sensitive: changing one changes those digests. Layer-2
+  theorems are proof-only.
+- The shared contract (`CallContract.lean`) does not change. The helper
+  call statement is a new, separate definition used only by proofs.
+- Review snapshots: keep layer 3 out of the snapshot scope (see
+  placement).
+
+### Measured with and without the certificate
+
+See [Measurements](#measurements). In short, with `decode_table_fast` the
+table cost is small either way. The certificate's saving is authored lines
+and authoring time: about 2,300 routine lines and most of the second
+trial's 1 h 50 min on `bounded_vec_insert`, against about 260–500 lines of
+call-site adaptation in the fixture. A clean caller-side line measurement
+needs the version-1 certificate with its own policy, which is the first
+implementation step.
+
+### Which other helpers follow the pattern
+
+- Same shape (trampoline plus relocation-free body): `memcpy` (121-word
+  body).
+- Leaf, no trampoline: `memset` (35), `memcmp`/`bcmp` (12), `strlen` (10),
+  `__muldi3` (25), and the 64-bit shifts (12 each).
+- Two-level: `__udivdi3`/`__umoddi3`/`__divdi3`/`__moddi3` over the
+  285-word `u64_div_rem` leaf. The wrappers cite the core's certificate
+  through the same composition. This needs a mathematical model of 64-bit
+  division (layer 1).
+- Defer: `__udivti3` (669-word core with relocations) and `__multi3`
+  until a routine needs them.
+
+## Design proposal: three layers
+
+### Layer 1: mathematical models (`proof/Riscfree/Memory/Model.lean`, proposed)
+
+Pure functions on `ByteMemory`, independent of RISC-V and of any
+implementation:
+
+- `Mem.move m dst src n`: byte `dst + i` becomes `m[src + i]?` for
+  `i < n`, and all other bytes are unchanged. Overlap is allowed (C
+  `memmove`).
+- `Mem.copy` is `Mem.move` under a disjointness premise. A `memcpy`
+  statement requires disjoint ranges, as C does. The model is the same
+  function, so lemmas carry over.
+- `Mem.fill m dst n byte` (`memset`).
+- `Mem.compare m a b n` (`memcmp`: sign of the first differing unsigned
+  byte, matching the pinned code's byte difference only in sign) and
+  `Mem.equal` (`bcmp`).
+- Word views: `Mem.wordAt` and `Mem.wordsAt` (little-endian), consistent
+  with the existing `WordAt`.
+
+These are small and reviewable. A routine statement may use them, for
+example "after insertion, memory is `Mem.move` of the old memory, then the
+new element is written". In that case they are part of that statement's
+approval closure and are reviewed once. The domain of each model is total.
+Premises such as no wrap and presence belong to the certificates.
+
+### Layer 2: reusable lemmas (`proof/Riscfree/Memory/*.lean`, proposed)
+
+- Frame: `Mem.move` changes only the destination, and it commutes with
+  stores outside both ranges.
+- Overlap: `Mem.move` equals forward byte order when
+  `dst ≤ src ∨ src + n ≤ dst`, and backward order otherwise. These are the
+  `Progress` invariants of the fixture's `Overlap.lean`, generalized to
+  partial progress at any byte or word boundary. Implementations of
+  different shapes (byte loops, word loops, the misaligned shift-and-merge
+  path) then reuse the same invariants.
+- Byte-to-word correspondence: `Mem.wordAt (Mem.move m dst src n)
+  (dst + 4k) = Mem.wordAt m (src + 4k)`, and the stride-`s` element views
+  that BoundedVec, RawVec and SortedMap all re-prove (`inserted`,
+  `insertedRepresentation`, the second trial's `Shifted`).
+- Composition: `move` then `move`, `move` then a store, `fill` then a
+  `move`, and the empty and identical-pointer cases.
+- Separation: `ByteRange.disjoint` facts in the forms the models need.
+
+Readers benefit from layers 1–2 even without a matching machine-code
+certificate: a routine that inlines its own copy loop, or that calls a
+helper with no certificate yet, proves its loop against `Mem.move` with
+these lemmas.
+
+### Layer 3: machine-code certificates (`proof/Helpers/<Toolchain>/Memmove/*.lean`, proposed)
+
+- `Helpers.Memmove.body : Code` (the pinned 246 words),
+  `shim (hi : BitVec 20) (lo : BitVec 12) : Code`, `bodyDecodes`, and
+  `shimDecodes` for all immediates.
+- `Helpers.Memmove.call`: the theorem described in
+  [What a helper certificate states](#what-a-helper-certificate-states),
+  with its effect stated as `Mem.move`.
+- Kernel-checked coverage witnesses, as the conditional-theorem rule
+  requires: concrete admissible states for forward, backward, short,
+  aligned bulk, misaligned bulk (version 2), `count = 0` and `dst = src`.
+- A kernel-checked counterexample at `dst + count = 2^32`, so the no-wrap
+  premise is shown to be necessary, not merely convenient.
+- Placement outside `proof/Riscfree/` (for example `proof/Helpers/`), so
+  review snapshots and reviewer diffs do not include proof-only files.
+  The alternative is to keep it under `proof/Riscfree/Helpers/` and narrow
+  `review_sources` to the statement's import closure. That is a reader
+  infrastructure change and needs its own review.
+- The table is pinned to a toolchain. The directory name records it, and
+  the linked-byte check is the guard.
+
+### Options and costs
+
+| Option | What | Estimated one-time cost | Effect on a routine |
+| --- | --- | --- | --- |
+| A. Promote the fixture's aligned certificate as is | Move `Memmove/*` and the needed `CallerContext` lemmas into the library, switch to `decode_table_fast`, and generalize the trampoline immediates | ~1 day; ~2,700 lines exist | Cite with the caller's policy and `WordContext` (~260 lines per call site in the fixture). Aligned only |
+| B. Version 1: aligned, own footprint, layer-1 effect (**recommended first**) | A, plus `Memmove.policy`, a `Mem.move` effect, coverage witnesses, the boundary counterexample, and layers 1–2 for move and copy | ~2–3 days | Call site: one `CallSite` step, one refinement proof, one instantiation (estimate ~80–150 lines) |
+| C. Version 2: unrestricted alignment | B, plus the misaligned shift-and-merge paths with stack scratch (`0x6c`–`0x2fc`) | +3–5 days | Any `copy_within`/`ptr::copy`, including byte buffers |
+| D. More helpers | `memset`, `memcmp`/`bcmp`, `memcpy`, then `__muldi3` and the shifts, then `u64_div_rem` with its four wrappers | ~0.5–1 day each for the small leaves; more for division | Same pattern |
+
+Each option adds a checker registry entry for named helpers
+(demangled-path resolution). That costs about half a day and adds no
+trust.
+
+## Recommended next step
+
+1. Owner and maintainer review of this proposal: the three layers,
+   placement outside `proof/Riscfree/`, and whether routine statements may
+   use layer-1 models.
+2. Then, on this branch: layer 1 for `Mem.move`, the boundary
+   counterexample (which settles the premise), and option B. Measure the
+   call-site lines and build and replay times on a synthetic caller and
+   on a re-proof of the fixture's u32 insertion move against the new
+   certificate.
+3. Keep every result out of reader-visible material until the third
+   trial ends. Push only when the maintainer confirms that it has.
