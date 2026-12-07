@@ -146,13 +146,17 @@ published 0.1.9 release pinned.
     commands **118 → 41 (−65.3%)**, Lean error tool results **59 → 20
     (−66.1%)**.
   - **Proof-library development is now frozen for Article 1.**
-- [ ] Accept and publish `v0.1.11` (`e66b844` / `main` tip): run laptop
-  `all --full` in parallel with hosted `Verification` (normal, `full=true`,
-  `fresh_starter=true`), verify two identical standalone exports on
-  `candidate-0.1.11-<sha>`, run standalone `Verify` and `Container image`
-  (`amd64` + `arm64`, no-publish), transfer accepted laptop image to desktop,
-  and with owner authorization push `v0.1.11`, verify GHCR index + SLSA
-  attestation, and update `origin/starter-export:docs/starter-maintenance.md`.
+- [ ] Accept and publish `v0.1.11` (`main` tip; release-only difference from
+  the r4 alpha `e66b844`: `starter-experiments/*/experiment.json`
+  `"starter_version"` and `bounded-vec/solved/docs/{vscode,experiments}.md`
+  bumped from `0.1.10` to `0.1.11`; proof library and default starter
+  contents unchanged): run laptop `all --full` in parallel with hosted
+  `Verification` (normal, `full=true`, `fresh_starter=true`), verify two
+  identical standalone exports on `candidate-0.1.11-<sha>`, run standalone
+  `Verify` and `Container image` (`amd64` + `arm64`, no-publish), transfer
+  accepted laptop image to desktop, and with owner authorization push
+  `v0.1.11`, verify GHCR index + SLSA attestation, and update
+  `origin/starter-export:docs/starter-maintenance.md`.
 - [ ] Paper 1 (technical Medium article). Scope claims to the evidence:
   - machine-code size and instruction counts from matching linked builds;
   - stack use only as proved (the starter's approved 64-byte budget; the
@@ -378,6 +382,10 @@ Revisit when an observed reader blocker or the owner raises their priority.
 
 Release and CI:
 
+- [ ] Create a single release-version bump command that updates `starter/VERSION`,
+  image references, experiment manifests (`starter-experiments/*/experiment.json`),
+  and other release-dependent version pins consistently, with a regression check
+  for missed pins (deferred until after Article 1).
 - [ ] Automate laptop-to-desktop image transfer with exit-status checks,
   image identity verification, timings, and cleanup only after
   confirmation (0.1.5 measured about 45 MB/s; the desktop `/mnt/c` write
