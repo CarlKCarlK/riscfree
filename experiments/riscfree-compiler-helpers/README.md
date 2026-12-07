@@ -593,3 +593,89 @@ The review is at
   - axiom audit OK (198 modules);
   - kernel replay of `Helpers.Memmove.Code`, `Helpers.Memmove.Boundary`,
     `Riscfree.RV32.Concrete` and `InstructionTests.ConcreteWrongRun`.
+
+### Step 3: the version-1 certificate, witnesses and input coverage
+
+- Ported chain (`proof/Helpers/Memmove/`): `Registers`, `Shim`,
+  `Overlap`, `WordLoop`, `ShortDispatch`, `BulkDispatch`, `Body`,
+  `Context`, `Frame` and `Call`. They are ported from the archived fixture,
+  and each carries a provenance comment; the archive itself is cited, not
+  copied into this branch.
+  - The namespace is `Riscfree.Helpers.Memmove`. Nothing here imports
+    CallerContext, OutcomeTrace or OutcomeCall, so the chain is
+    independent of the trap-aware contract.
+  - The trampoline is generalized from the fixture's one placement to any
+    `(hi, lo)`. `ShimLink` records that `shimBase + shimTarget hi lo` is
+    the body's base.
+  - `Registers.lean` adds the five `IntegerRegistersPresent` lemmas the
+    chain needs, in the RV32 namespace but in this file, so
+    `proof/Riscfree/` is unchanged.
+- `Certificate.lean` (layer 3), theorem `call`:
+  - **Trampoline.** `shimDecodes` decodes both trampoline words for every
+    `(hi, lo)` through `DecodeClasses.decodeAUIPC`/`decodeJALR`. The
+    uncompressed facts come from the two low bits.
+  - **Named premises.** `Aligned` (version 1 only), `DestinationFits`
+    (strict; `destinationFitsIff` proves it equal to the reviewed
+    `count = 0 ∨ dst + count < 2^32`), and `SourceFits` (strict, the
+    weakest form the proof establishes).
+  - **Other premises.** Present source bytes, `RangePermission` (readable
+    source, writable destination at each naturally aligned width), the
+    32-byte frame apart from both ranges, and the destination apart from
+    the code. The source may overlap the code.
+  - **Footprint and effect.** The footprint is the helper's own `policy`,
+    which `CallResult` enforces. The conclusion is `a0 = dst`, and every
+    byte outside the frame equals `Mem.move` of the entry memory.
+    `IntegerRegistersPresent` holds afterward, and the ABI register frame
+    comes from `CallResult`.
+  - **Word views.** `wordAfter`, `copiedWord` and `keptWord` give the
+    effect as words through `RV32Words`.
+  - **Boundary premise.** This proof shows that the boundary premise from
+    step 2 is sufficient. Step 2 showed that it is necessary.
+- `Witnesses.lean`:
+  - `Hypotheses` bundles the premises of `call`, and `Hypotheses.run`
+    applies `call` to them.
+  - `coverage` covers every `dst`, `src`, `count` and source contents
+    satisfying `Aligned`, `DestinationFits` and `SourceFits`, with each
+    nonempty range at or above `0x10000`. For each such input, the model
+    machine meets every premise and holds those bytes. The model puts the
+    trampoline at `0x1000`, the body at `0x1008`, the return address at
+    `0x2000` and the stack at `0x5000`. That covers aligned counts up to
+    `2^32 - 2^16`. Inputs reaching below `0x10000` would need the code and
+    stack moved elsewhere; this model does not attempt that.
+  - Six witnesses, each `…Satisfiable` and `…Runs`:
+    - `dst` below an overlapping `src`, and `dst` above one (16 bytes);
+    - a short copy (8 bytes) and an aligned bulk copy (64 bytes);
+    - `count = 0` with null pointers;
+    - `dst = src`.
+- Sizes: the ported chain has 2,285 lines. `Certificate.lean` has 415
+  lines and `Witnesses.lean` has 388.
+- Times, each module run alone on cores 16–23:
+
+  | Measurement | Ported chain plus certificate and witnesses (12 modules) | Fixture |
+  |---|---|---|
+  | Elaboration | 83.9 s total; `WordLoop` is the longest at 10.8 s | 200.7 s build |
+  | Kernel replay | 64.4 s total | 93.0 s replay |
+
+  - The two columns were not measured the same way, so compare them only
+    roughly. Neither total includes the 246-word decode proof: it
+    builds in 7.7 s and replays in 4.6 s.
+  - Every module pays about 5 s to load its imports, which is most of the
+    time for the small modules.
+- Checks (`check-step.sh`, logs in `step3/`):
+  - proof sources OK (210 files), helper tables OK, full build OK, model
+    imports OK;
+  - axiom audit OK: 210 modules, only Lean's three standard axioms and the
+    69 Sail extern stubs;
+  - kernel replay of all 12 new modules;
+  - elaboration times in `step3/elaboration.log`.
+- Plan for step 5 (synthetic caller): prove `move_words` (7 words: save
+  `ra`, `call memmove`, restore, `ret`) against the linked bytes in
+  `~/.cache/riscfree-compiler-helpers/caller/`. Its trampoline is at
+  `0x8000001c` with `hi = 0`, `lo = 0x278`. The proof composes `call`
+  through `CallSite.compose`, with a private, unregistered Behavior in a
+  module outside `starter/` and every export glob. Measure the
+  caller-specific lines and times, then re-prove the fixture's move on
+  the certificate, without touching the archive, and compare it with the
+  fixture's 200.7 s and 93.0 s.
+  - Estimate: about 200 lines for the caller and a few seconds of build
+    beyond import loading.
