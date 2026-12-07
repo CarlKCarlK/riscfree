@@ -47,7 +47,7 @@ owner's approval.
 | Chat 3 symbolic automation (`symbolic_alu`, `symbolic_regs`) | Integrated | `2fe3658`, `f647597` |
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
-| Candidate `4b88712` (`98191b4` plus the recursive-64 counterexample fix) | Acceptance running | laptop `all --full`; hosted push 47727563786; full 47723432349 and fresh starter 47723298313 on `98191b4` |
+| Candidate `080cb6a` (`98191b4` plus the recursive-64 counterexample fix `4b88712` and the fixed-constants patch rebase) | Acceptance running | laptop `all --full`; hosted push 47733331994, full 47733454430, fresh starter 47733457442 |
 | Third BoundedVec trial | Running (CChat, started December 6) | `riscfree-starter-local:boundedvec-r3-98191b4` |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
@@ -103,12 +103,10 @@ published 0.1.9 release pinned.
 
 ## Priority 2: production acceptance and Paper 1
 
-- [ ] Accept candidate `4b88712`: laptop `all --full` (log
-  `~/deldir/riscfree-starter-cargo-linking/laptop-4b88712.log`), hosted
-  push (`47727563786`), and the `98191b4` full (`47723432349`) and
-  fresh-starter (`47723298313`) runs (the only change since is one solved
-  experiment proof, covered by the push run's experiment verdicts), then
-  standalone export, standalone verification, and both image
+- [ ] Accept candidate `080cb6a`: laptop `all --full` (log
+  `~/deldir/riscfree-starter-cargo-linking/laptop-080cb6a.log`), hosted push
+  (`47733331994`), full (`47733454430`), and fresh starter (`47733457442`),
+  then standalone export, standalone verification, and both image
   architectures. Confirm the [required migration regressions](history.md#required-migration-regressions)
   for Cargo linking: artifact selection, the checked constant pool
   (archive-member selector), the exact-ELF handoff, fresh and warm caches,
@@ -201,7 +199,7 @@ published 0.1.9 release pinned.
 ## Priority 6: retire the archived four-routine BoundedVec fixture
 
 - [ ] Shared trap-aware contract (owner chose option A): after acceptance
-  of `4b88712`, propose for review a minimal shared trap-aware contract and
+  of the candidate (now `080cb6a`), propose for review a minimal shared trap-aware contract and
   checker design (promoting the fixture-local `OutcomeBehavior`,
   `VerifiedOutcomeCall`, outcome-aware `StatementDigest` and
   `RoutineChecks`, and `run_panic_cases.py` as needed), with a tiny Rust

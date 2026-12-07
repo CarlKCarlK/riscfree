@@ -1592,3 +1592,10 @@ critical path for current experiments.
   symbolic-automation priority, parallel-CI documentation, public 0.1.6
   publication, and the second trial's checklist use). The owner also
   decided not to keep a regression only for Pair or two element types.
+- December 6, 2026: the `98191b4` full run's starter job failed because
+  the fixed-constants regression patch's context still read
+  `decode_table`. `080cb6a` rebases it onto `decode_table_fast` (the
+  patched target is otherwise unchanged); the regression script passed on
+  the alpha (fixed-constant variant verified, incorrect implementation
+  rejected). The laptop run on `4b88712` had already ended on a transient
+  SSH timeout; laptop and hosted acceptance restarted on `080cb6a`.
