@@ -108,4 +108,48 @@ example : ¬ initial.Layout 16 [storage, { storage with range := ⟨0x8020, 64�
 example : initial.Layout 16 [storage, { range := ⟨0x8000, 4⟩, read := true, write := false }] := by
   concrete_layout
 
+
+/-! The segment and two-part theorems accept a witness that the finite checks
+also accept: two text images, a three-byte constant pool, one preinitialized
+stack word, and an owned writable caller region with separate owned storage. -/
+
+private def callerRegions : List CallerRegion :=
+  [{ range := ⟨0x7000, 12⟩, read := true, write := true, owned := true }, storage]
+
+example : initial.Layout 16 callerRegions := by concrete_layout
+
+private theorem imageSegmentsCheck : ImageSegmentsValid initial.image initial.image.reserved := by
+  image_segments_valid
+
+private theorem validBySegments : initial.valid = true :=
+  initial.validOfSegments [Segment.words 0x4ffc [0xcafebabe]] initial.image.reserved rfl rfl
+    imageSegmentsCheck
+    (fun segment member => by
+      rw [List.mem_singleton] at member
+      subst segment
+      exact Segment.wordsValid _ _)
+    (by decide) (by decide) (by decide)
+
+private theorem layoutByParts : initial.Layout 16 callerRegions :=
+  .ofParts validBySegments (by image_layout)
+    ⟨by decide, by decide, by decide, by decide, by decide⟩
+
+example : MachineEntry initial.image initial.resume initial.stackTop 16 callerRegions initial.machine :=
+  initial.machineEntry layoutByParts
+
+-- The finite checks give back both parts.
+example : RegionLayout initial.image initial.stackTop 16 callerRegions :=
+  (show initial.Layout 16 callerRegions by concrete_layout).regionLayout
+
+example : ImageLayout initial.image initial.resume initial.stackTop 16 :=
+  (show initial.Layout 16 callerRegions by concrete_layout).imageLayout
+
+-- Entry registers: a listed register, `ra` and `sp`, and an unlisted register.
+example : initial.machine.regs.get? Register.x11 = some 0x6303 := by initial_register
+example : initial.machine.regs.get? Register.x1 = some initial.resume := by initial_register
+example : initial.machine.regs.get? Register.x2 = some initial.stackTop := by initial_register
+example : initial.machine.regs.get? Register.x12 = some 0 := by initial_register
+example : initial.snapshot.value 11 = 0x6303 := Initial.valueListed validBySegments (by decide)
+example : initial.snapshot.value 12 = 0 := initial.valueUnlisted (by decide) (by simp [initial])
+
 end Riscfree.RV32.Concrete

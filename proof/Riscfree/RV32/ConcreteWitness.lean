@@ -201,4 +201,112 @@ theorem Initial.readableWord {initial : Initial} (valid : initial.valid = true)
     wholeSpaceMatches address 4 (by decide) fits, rfl, aligned, word 0, word 1, word 2, word 3,
     combined.symm⟩
 
+/-! ## The layout in two parts
+
+`Initial.Layout` is all finite checks. A witness with symbolic sizes can prove
+it in two parts: `ImageLayout`, which depends only on the image, the return
+address and the stack, and so is decided once with `image_layout`; and
+`RegionLayout`, the caller-region checks stated for each region as
+propositions for `omega`. `Initial.layout_iff` shows that the two parts with
+`valid` are exactly `Initial.Layout`, so no witness accepted today is lost. -/
+
+/-- The checks of `Initial.Layout` that depend only on the image, the return
+address and the stack. -/
+structure ImageLayout (image : ExecutableImage) (resume stackTop : BitVec 32) (stackBytes : Nat) : Prop where
+  returnLow : resume &&& 0xfffffffe = resume
+  returnNext : resume[1] = false
+  stackAligned : stackTop.toNat % 16 = 0
+  stackFits : stackBytes ≤ stackTop.toNat
+  textDisjoint : (image.program.images image.entry).Pairwise fun first second =>
+    first.base.toNat + 4 * first.code.length ≤ second.base.toNat ∨
+      second.base.toNat + 4 * second.code.length ≤ first.base.toNat
+  textLayout : (image.program.images image.entry).all (fun text =>
+    decide (text.base.toNat % 4 = 0 ∧ text.base.toNat + 4 * text.code.length ≤ 2 ^ 32 ∧
+      (resume.toNat < text.base.toNat ∨ text.base.toNat + 4 * text.code.length ≤ resume.toNat)) &&
+      disjoint (textRange text) ⟨stackTop.toNat - stackBytes, stackBytes⟩) = true
+  stackOwned : image.reserved.all (fun reserved =>
+    disjoint reserved ⟨stackTop.toNat - stackBytes, stackBytes⟩) = true
+
+/-- Decide the image checks of a concrete image, return address and stack. -/
+macro "image_layout" : tactic => `(tactic| constructor <;> decide +kernel)
+
+/-- The caller-region checks of `Initial.Layout`, one proposition per region. -/
+structure RegionLayout (image : ExecutableImage) (stackTop : BitVec 32) (stackBytes : Nat)
+    (regions : List CallerRegion) : Prop where
+  fits : ∀ region ∈ regions, region.range.start + region.range.size ≤ 2 ^ 32
+  stackApart : ∀ region ∈ regions, region.range.disjoint ⟨stackTop.toNat - stackBytes, stackBytes⟩
+  writesApart : ∀ region ∈ regions, region.write = true →
+    ∀ reserved ∈ image.reserved, reserved.disjoint region.range
+  allocations : ∀ region ∈ regions, region.owned = true →
+    ∀ reserved ∈ image.reserved, reserved.disjoint region.range
+  allocationsSeparate : ((regions.filter (·.owned)).map (·.range)).Pairwise ByteRange.disjoint
+
+private theorem orNot_iff {flag rest : Bool} : (!flag || rest) = true ↔ (flag = true → rest = true) := by
+  cases flag <;> simp
+
+private theorem allDisjoint_iff {ranges : List ByteRange} {range : ByteRange} :
+    (ranges.all fun reserved => disjoint reserved range) = true ↔
+      ∀ reserved ∈ ranges, reserved.disjoint range := by
+  simp only [List.all_eq_true, disjoint_iff]
+
+/-- The per-region propositions are exactly the finite region checks of `Initial.Layout`. -/
+theorem Initial.regionLayout_iff (initial : Initial) (stackBytes : Nat) (regions : List CallerRegion) :
+    RegionLayout initial.image initial.stackTop stackBytes regions ↔
+      (regions.all (fun region =>
+          decide (region.range.start + region.range.size ≤ 2 ^ 32) &&
+            disjoint region.range (stackRange initial stackBytes) &&
+            (!region.write || initial.image.reserved.all (fun reserved => disjoint reserved region.range))) = true ∧
+        regions.all (fun region =>
+          !region.owned || initial.image.reserved.all (fun reserved => disjoint reserved region.range)) = true ∧
+        ((regions.filter (·.owned)).map (·.range)).Pairwise fun first second => disjoint first second = true) := by
+  constructor
+  · intro layout
+    refine ⟨List.all_eq_true.mpr fun region member => ?_, List.all_eq_true.mpr fun region member => ?_,
+      layout.allocationsSeparate.imp fun apart => disjoint_iff.mpr apart⟩
+    · rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, disjoint_iff, orNot_iff, allDisjoint_iff]
+      exact ⟨⟨layout.fits region member, layout.stackApart region member⟩, layout.writesApart region member⟩
+    · rw [orNot_iff, allDisjoint_iff]
+      exact layout.allocations region member
+  · rintro ⟨callerOwned, allocations, separate⟩
+    have caller := fun region (member : region ∈ regions) => by
+      have checked := List.all_eq_true.mp callerOwned region member
+      rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, disjoint_iff, orNot_iff,
+        allDisjoint_iff] at checked
+      exact checked
+    refine ⟨fun region member => (caller region member).1.1, fun region member => (caller region member).1.2,
+      fun region member => (caller region member).2, fun region member => ?_,
+      separate.imp fun apart => disjoint_iff.mp apart⟩
+    have checked := List.all_eq_true.mp allocations region member
+    rw [orNot_iff, allDisjoint_iff] at checked
+    exact checked
+
+theorem Initial.Layout.ofParts {initial : Initial} {stackBytes : Nat} {regions : List CallerRegion}
+    (valid : initial.valid = true)
+    (image : ImageLayout initial.image initial.resume initial.stackTop stackBytes)
+    (region : RegionLayout initial.image initial.stackTop stackBytes regions) :
+    initial.Layout stackBytes regions :=
+  have checks := (initial.regionLayout_iff stackBytes regions).mp region
+  ⟨valid, image.returnLow, image.returnNext, image.stackAligned, image.stackFits, image.textDisjoint,
+    image.textLayout, image.stackOwned, checks.1, checks.2.1, checks.2.2⟩
+
+theorem Initial.Layout.imageLayout {initial : Initial} {stackBytes : Nat} {regions : List CallerRegion}
+    (layout : initial.Layout stackBytes regions) :
+    ImageLayout initial.image initial.resume initial.stackTop stackBytes :=
+  ⟨layout.returnLow, layout.returnNext, layout.stackAligned, layout.stackFits, layout.textDisjoint,
+    layout.textLayout, layout.stackOwned⟩
+
+theorem Initial.Layout.regionLayout {initial : Initial} {stackBytes : Nat} {regions : List CallerRegion}
+    (layout : initial.Layout stackBytes regions) :
+    RegionLayout initial.image initial.stackTop stackBytes regions :=
+  (initial.regionLayout_iff stackBytes regions).mpr
+    ⟨layout.callerOwned, layout.allocations, layout.allocationsSeparate⟩
+
+/-- The two parts with `valid` are exactly the finite layout checks. -/
+theorem Initial.layout_iff (initial : Initial) (stackBytes : Nat) (regions : List CallerRegion) :
+    initial.Layout stackBytes regions ↔ initial.valid = true ∧
+      ImageLayout initial.image initial.resume initial.stackTop stackBytes ∧
+      RegionLayout initial.image initial.stackTop stackBytes regions :=
+  ⟨fun layout => ⟨layout.valid, layout.imageLayout, layout.regionLayout⟩,
+    fun ⟨valid, image, region⟩ => .ofParts valid image region⟩
+
 end Riscfree.RV32.Concrete
