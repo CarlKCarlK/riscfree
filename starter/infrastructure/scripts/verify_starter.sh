@@ -166,8 +166,6 @@ if (( harness_status == 0 )); then
     report_routine_stage self-tests "Checker self-tests"
     if (( routine_status == 0 )); then
         if [[ "$mode" == verbose ]]; then cat "$logs/routine-checks.log"; fi
-        run_stage axiom-paths "Executed-instruction axiom audit" check_axiom_paths ||
-            routine_status=$?
     elif (( routine_failure_reported )); then
         show_failure routine-checks
     else
@@ -175,9 +173,15 @@ if (( harness_status == 0 )); then
         report_stage routine-checks "Routine checker" "$routine_status"
     fi
 fi
+# Wait for the declaration audit before `check_axiom_paths` invokes
+# `lake build --rehash`, so no Lake build runs while `audit_job` reads `.olean`s.
 audit_status=0
 wait "$audit_job" || audit_status=$?
 report_stage axiom-audit "Declaration axiom audit" "$audit_status"
+if (( routine_status == 0 )); then
+    run_stage axiom-paths "Executed-instruction axiom audit" check_axiom_paths ||
+        routine_status=$?
+fi
 if (( routine_status != 0 || audit_status != 0 )); then exit 1; fi
 
 mapfile -t counterexamples < "$logs/counterexamples"
