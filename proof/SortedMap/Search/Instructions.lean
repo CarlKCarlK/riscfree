@@ -1,4 +1,5 @@
 import SortedMap.Search
+import Riscfree.RV32.DecodeFast
 
 /-!
 # The linked instructions of the two sorted-map searches
@@ -51,7 +52,7 @@ theorem lowerWordsDecode (state : Machine)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ lowerInstructions, ext_decode entry.1 state = .ok entry.2 state := by
   unfold lowerInstructions
-  decode_table_normal_form instructions [privilege, landingPad]
+  decode_table_fast instructions [privilege, landingPad]
 
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
@@ -60,7 +61,7 @@ theorem upperWordsDecode (state : Machine)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ upperInstructions, ext_decode entry.1 state = .ok entry.2 state := by
   unfold upperInstructions
-  decode_table_normal_form instructions [privilege, landingPad]
+  decode_table_fast instructions [privilege, landingPad]
 
 theorem linkedWordsDecode (bound : Bound) (state : Machine)
     (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)

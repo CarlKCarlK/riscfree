@@ -1,4 +1,5 @@
 import RawVec
+import Riscfree.RV32.DecodeFast
 
 /-!
 # The calling shim
@@ -54,7 +55,7 @@ theorem shimWordsDecode (state : Machine)
     (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ shimInstructions, ext_decode entry.1 state = .ok entry.2 state := by
-  decode_table_normal_form shimInstructions [privilege, landingPad]
+  decode_table_fast shimInstructions [privilege, landingPad]
 
 structure ShimSnapshot where
   pc : Word := 0

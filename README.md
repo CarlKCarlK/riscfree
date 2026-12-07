@@ -224,8 +224,10 @@ with landing pads disabled. The result is a kernel-checked definition,
 `decodeMachineMode`, and an equation theorem. `decode_word` rewrites a
 concrete word with that theorem and lets the kernel reduce the result, so
 decoding needs no per-instruction lemmas. A new program writes its instruction
-table (each word with the AST it should decode to) and calls `decode_table`
-with the state facts. In a one-off experiment outside the build, with one word
+table (each word with the AST it should decode to) and calls
+`decode_table_fast` with the state facts. That tactic first applies reusable
+per-mnemonic agreement theorems (`proof/Riscfree/RV32/DecodeClasses.lean`)
+and falls back to this checked decoder for any other word. In a one-off experiment outside the build, with one word
 per mnemonic, this decoded every base integer instruction and the `Zicsr`,
 `Zifencei`, `Zicond`, and system instructions.
 `proof/Riscfree/RV32/DecodeExamples.lean` checks stores, calls, `auipc`,

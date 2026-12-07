@@ -1,5 +1,6 @@
 import Riscfree.RV32.Decode
 import Riscfree.RV32.CallContract
+import Riscfree.RV32.DecodeFast
 
 /-!
 # Linked code of `popcount128`
@@ -86,13 +87,13 @@ set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
 theorem linkedWordsDecode : TableDecodes instructions := by
   intro state privilege landingPad misa misaRead multiply
-  decode_table instructions [privilege, landingPad, misaRead, multiply]
+  decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
 
 set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
 theorem memcmpWordsDecode : TableDecodes memcmpInstructions := by
   intro state privilege landingPad misa misaRead multiply
-  decode_table memcmpInstructions [privilege, landingPad, misaRead, multiply]
+  decode_table_fast memcmpInstructions [privilege, landingPad, misaRead, multiply]
 
 -- The program: the routine and the `memcmp` it calls.
 def program : Program := { main := instructions, helpers := [⟨0x13e8, memcmpInstructions⟩] }

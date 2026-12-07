@@ -1,4 +1,5 @@
 import RawVec.Access
+import Riscfree.RV32.DecodeFast
 
 /-! The words are taken from the linked uncompressed Rust object.
 The capacity-failure instruction is included in the byte check. Its AST
@@ -132,13 +133,6 @@ theorem linkedWordsDecode (state : Machine)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ instructions, entry.1 ≠ 0xc0001073 →
       ext_decode entry.1 state = .ok entry.2 state := by
-  unfold instructions
-  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  repeat' apply And.intro
-  all_goals
-    intro notTrap
-    first
-    | exact False.elim (notTrap rfl)
-    | (show encdec_backwards _ _ = _; decode_word_normal_form [privilege, landingPad])
+  decode_table_fast_without_traps instructions [privilege, landingPad]
 
 end Riscfree.RangeInsert.InsertTable

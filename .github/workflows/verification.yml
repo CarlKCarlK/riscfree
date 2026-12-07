@@ -232,6 +232,9 @@ jobs:
       - name: Replay declarations through Lean's kernel
         if: ${{ inputs.full }}
         run: /usr/bin/time -v just kernel-check 2
+      - name: Check the exhaustive decoding regression
+        if: ${{ inputs.full }}
+        run: /usr/bin/time -v just full-acceptance-decode
 
   experiments:
     needs: proof

@@ -1,5 +1,6 @@
 import Riscfree.RV32.Decode
 import Riscfree.RV32.CallContract
+import Riscfree.RV32.DecodeFast
 
 /-!
 # Linked code of `popcount128`
@@ -71,7 +72,7 @@ def instructions : List (BitVec 32 × instruction) :=
 -- `mul`, but every decoding theorem in this project takes the same premises.
 theorem linkedWordsDecode : TableDecodes instructions := by
   intro state privilege landingPad misa misaRead multiply
-  decode_table instructions [privilege, landingPad, misaRead, multiply]
+  decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
 
 -- The program: this routine calls no helper. Its one recursive call targets
 -- its own first instruction, which the linked-byte checker resolves as a

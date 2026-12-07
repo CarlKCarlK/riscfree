@@ -1,6 +1,7 @@
 import PopcountSpec
 import Riscfree.RV32.Decode
 import Riscfree.RV32.Platform
+import Riscfree.RV32.DecodeFast
 
 /-!
 # Linked RV32 popcount: SWAR
@@ -266,7 +267,7 @@ theorem linkedWordsDecode (state : Machine)
     (misaRead : Sail.readReg Register.misa state = .ok misa state)
     (multiply : _get_Misa_M misa = 1#1) :
     ∀ entry ∈ instructions, ext_decode entry.1 state = .ok entry.2 state := by
-  decode_table instructions [privilege, landingPad, misaRead, multiply]
+  decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
 
 #print axioms linkedWordsDecode
 

@@ -228,6 +228,10 @@ def host_proof(run, directory, args):
             run.step("proof-experiments", directory, [*BASH, proof_steps[experiments]], env)
         if args.full:
             run.step("proof-kernel", directory, ["just", "kernel-check"], env)
+            # Revisions before the full-acceptance library lack this step.
+            decode = "Check the exhaustive decoding regression"
+            if decode in proof_steps:
+                run.step("proof-full-acceptance-decode", directory, ["just", "full-acceptance-decode"], env)
 
         starter = scratch / "starter"
         builds = directory.parent / "starter-builds"

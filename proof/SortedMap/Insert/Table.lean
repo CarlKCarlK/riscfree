@@ -1,4 +1,5 @@
 import RawVec.Access
+import Riscfree.RV32.DecodeFast
 
 /-! # Linked instructions of the sorted-map insertion
 
@@ -69,6 +70,6 @@ theorem linkedWordsDecode (state : Machine)
     (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ instructions, ext_decode entry.1 state = .ok entry.2 state := by
-  decode_table_normal_form instructions [privilege, landingPad]
+  decode_table_fast instructions [privilege, landingPad]
 
 end Riscfree.SortedMap.Insert

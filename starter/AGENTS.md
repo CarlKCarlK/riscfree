@@ -114,7 +114,7 @@ implementation is already verified and stop. Reuse the existing proof.
    `def instructions` to paste into `Code.lean`, next to a
    `linkedWordsDecode : TableDecodes instructions` theorem (see the proof guide).
    Pass the privilege, landing-pad, and M-extension hypotheses from
-   `TableDecodes` to `decode_table`.
+   `TableDecodes` to `decode_table_fast`.
    Large tables need `set_option maxRecDepth 32768 in` and
    `set_option maxHeartbeats 16000000 in`. Build with
    `lake build Routines.<Name>.Code`.

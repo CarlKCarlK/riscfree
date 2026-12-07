@@ -208,7 +208,9 @@ the comparison excludes that one-time cost for both paths.
 ### Tests
 
 - `InstructionTests.Supported` keeps `encodingsDecode` on the original
-  `decode_table` and adds `encodingsDecodeByClass`. That theorem proves the
+  `decode_table` and adds `encodingsDecodeByClass`. (On integration,
+  `encodingsDecode` moved to `acceptance/FullAcceptance/SupportedDecode.lean`,
+  which only full acceptance builds: `just full-acceptance-decode`.) That theorem proves the
   same 56 encodings, covering all 45 mnemonics, through class theorems
   alone. A concrete machine (`encodingsDecodeOnWitness`) satisfies all the
   premises together. Negative tests check that the class tactic refuses

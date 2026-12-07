@@ -96,6 +96,15 @@ prove:
         '"reject-uncompressed", "{{linked}}/negative/emulator-rvc.elf"' \
         ']'; } | lake env lean -DwarningAsError=true --stdin
 
+# Full acceptance only: build the exhaustive decoding regression, audit its
+# axioms, and replay it through Lean's kernel. Not part of `prove`.
+full-acceptance-decode:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lake build FullAcceptance
+    lake env lean --run scripts/AxiomAudit.lean FullAcceptance.SupportedDecode
+    lake env lean --run scripts/KernelCheck.lean FullAcceptance.SupportedDecode
+
 # Compare the drafter and Lean allowlist against the RV32IM decoder in LLVM.
 instruction-agreement: build-proofs
     #!/usr/bin/env bash
@@ -143,10 +152,11 @@ empty-range-axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
     prepend("--root LeanRV32D.Functions.execute_", "LOAD STORE BTYPE ITYPE JALR") + " " + \
     prepend("--expect ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions")
 
-# The longest replays (about 210, 180, and 150 s with 16 jobs), which `kernel-check` starts first so that none of
-# them starts late and finishes last. The rest follow alphabetically, so every module still
+# The longest replay (about 145 s alone), which `kernel-check` starts first so that it does not
+# start late and finish last. The rest follow alphabetically, so every module still
 # replays exactly once; a module listed here that no longer exists fails its replay.
-slowest-replays := "Riscfree.RV32.DecoderNormalForm InstructionTests.Supported RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
+# The RangeInsert tables left this list when they moved to `decode_table_fast` (about 4 s each).
+slowest-replays := "Riscfree.RV32.DecoderNormalForm"
 
 # Build every firmware and QEMU ELF file that `prove` checks.
 [private]

@@ -1,4 +1,5 @@
 import RangeInsert.Empty
+import Riscfree.RV32.DecodeFast
 
 /-! The common OOM return at offset 0x1a0 in the bounded Rust entry point.
 The fragment starts at the instruction that sets a0 to FULL. -/
@@ -26,12 +27,7 @@ private theorem linkedWordsDecode (state : Machine)
     (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
     (landingPad : get_xLPE .Machine state = .ok false state) :
     ∀ entry ∈ instructions, ext_decode entry.1 state = .ok entry.2 state := by
-  unfold instructions
-  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  repeat' apply And.intro
-  all_goals
-    show encdec_backwards _ _ = _
-    decode_word_normal_form [privilege, landingPad]
+  decode_table_fast instructions [privilege, landingPad]
 
 private theorem fetchDecode {base : Word} {original : Machine}
     (machine : MachineState original) (image : CodeImage instructions base original)

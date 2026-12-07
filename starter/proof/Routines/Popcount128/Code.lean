@@ -1,5 +1,6 @@
 import Riscfree.RV32.Decode
 import Riscfree.RV32.CallContract
+import Riscfree.RV32.DecodeFast
 
 /-!
 # Linked code of `popcount128`
@@ -55,7 +56,7 @@ set_option maxRecDepth 32768 in
 set_option maxHeartbeats 16000000 in
 theorem linkedWordsDecode : TableDecodes instructions := by
   intro state privilege landingPad misa misaRead multiply
-  decode_table instructions [privilege, landingPad, misaRead, multiply]
+  decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
 
 -- The program: this routine calls no helper.
 def program : Program := { main := instructions }

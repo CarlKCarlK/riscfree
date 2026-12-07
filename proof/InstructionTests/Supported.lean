@@ -10,8 +10,11 @@ extreme immediates and registers, written by an encoder independent of the
 drafting script and given the ASTs that `lean_table.py --words` prints. The
 theorems below check, in Lean's kernel, that
 
-* Sail's decoder decodes every word to its AST (`encodingsDecode`), so the
-  drafter agrees with Sail;
+* the reusable agreement theorems decode every word to its AST
+  (`encodingsDecodeByClass`), so the drafter agrees with Sail. The same check
+  through the original exhaustive decoder (`encodingsDecode`) takes about
+  three minutes and runs only in full acceptance
+  (`acceptance/FullAcceptance/SupportedDecode.lean`);
 * the allowlist accepts every entry with exactly that AST (`encodingsSupported`),
   so `classify` agrees with Sail and the drafter;
 * the encodings cover all 45 mnemonics (`encodingsCover`);
@@ -90,17 +93,7 @@ def encodings : List (BitVec 32 × instruction) :=
   , (0x00008067, .JALR (0, reg 1, reg 0))  -- jalr zero, 0(ra) (ret)
   ]
 
-set_option maxRecDepth 32768 in
-set_option maxHeartbeats 16000000 in
-theorem encodingsDecode (state : Machine) {misa : RegisterType Register.misa}
-    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
-    (landingPad : get_xLPE .Machine state = .ok false state)
-    (misaRead : Sail.readReg Register.misa state = .ok misa state)
-    (multiply : _get_Misa_M misa = 1#1) :
-    ∀ entry ∈ encodings, ext_decode entry.1 state = .ok entry.2 state := by
-  decode_table encodings [privilege, landingPad, misaRead, multiply]
-
--- The same table through the reusable agreement theorems alone, with no
+-- Decode the table through the reusable agreement theorems alone, with no
 -- fallback to the checked decoder: a regression test for every mnemonic's
 -- theorem in `Riscfree.RV32.DecodeClasses`.
 theorem encodingsDecodeByClass (state : Machine) {misa : RegisterType Register.misa}
