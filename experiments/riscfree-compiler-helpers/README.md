@@ -488,3 +488,68 @@ trust.
    certificate.
 3. Keep every result out of reader-visible material until the third
    trial ends. Push only when the maintainer confirms that it has.
+
+## Implementation progress (after maintainer review)
+
+The maintainer's review of `9343118` approved the direction: three layers,
+an aligned memmove certificate first (option B). The owner directed that
+the models be independent of alignment, compiler version and machine
+architecture, that approved statements may use them deliberately, and that
+machine-code certificates stay outside every statement's closure. The
+review's revisions supersede the proposal above where they differ:
+
+- the model takes no word views;
+- layers 2 and 3 live outside `proof/Riscfree/`;
+- closure exclusion is enforced by a checker self-test;
+- the helper registry and resolver are treated as new trusted checker
+  code;
+- the boundary premise is adopted only after the kernel checks it;
+- the source premise is stated in its weakest proved form.
+
+The review is at
+`~/deldir/riscfree-compiler-helpers/maintainer-review-9343118.md`.
+
+### Step 1: layer 1, the RV32 word adapter, and the import regression
+
+- `proof/Riscfree/Memory/Model.lean` (layer 1, in review-snapshot scope
+  on purpose): `Mem.move`, `Mem.copy` (= `move`; C's disjointness is a
+  certificate premise), `Mem.fill`, `Mem.compare` and `Mem.equal`. They are
+  defined on `Std.ExtHashMap Nat (BitVec 8)` (`Mem.Bytes`), which is the
+  type `Riscfree.RV32.ByteMemory` unfolds to; `ByteMemory` itself is
+  unchanged.
+  - `move` reads every source byte from the entry memory, so the
+    destination gets the original source bytes under overlap. An absent
+    source byte erases the corresponding destination byte.
+  - `compare` is `none` if an absent byte is reached before the first
+    difference.
+  - The stability header says that any change requires re-approval of
+    the statements that use the module.
+- `proof/Memory/Move.lean` (layer 2): the pointwise characterizations
+  `moveByte` and `fillByte`, plus `moveInside`, `moveOutside`, `moveZero`,
+  `moveSelf` (including absent bytes), and `eqMove` (byte-wise agreement
+  implies equality with `move`, the form a certificate's conclusion
+  needs).
+- `proof/Memory/RV32Words.lean` (layer 2, RV32 adapter):
+  `wordAtMoveInside` and `wordAtMoveOutside` relate `move` to the existing
+  `WordAt`.
+- `scripts/ModelImports.lean`, run by `just model-imports` and called from
+  `prove`:
+  - It allows only `Init`, `Std`, `Lean` and the model itself in the
+    model's import closure, so RV32, Sail and anything else is rejected.
+  - It includes a negative case on a synthetic module list.
+  - It lives in `scripts/`, not `proof/`, because the proof-source check
+    forbids elaboration-time code under `proof/`.
+  - Verified once by hand: temporarily adding `import Riscfree.RV32.Store`
+    to the model made the check fail, listing the Sail and Batteries
+    modules. The model was then restored.
+- Checks run: `check_proof_sources.py` OK, `lake build` OK, `just model-imports` OK, axiom audit OK (196 modules), and kernel replay of the three new modules (1.4 s, 1.4 s, 5.0 s). Logs: `~/deldir/riscfree-compiler-helpers/step1/`.
+- Wiring: the root `lakefile.toml` globs gained `Riscfree.Memory.+` and
+  `Memory.+`. `check_proof_sources.py`, `AxiomAudit` and `kernel-check`
+  already scan every file under `proof/`, so they cover the new
+  directories with no change. The starter lakefile already builds
+  `Riscfree.+` (layer 1). Adding `Memory.+` and `Helpers.+` there, and to
+  the export inclusion, is deferred to the separate starter commits of
+  step 4. `scripts/reader_update.py` still delivers only `proof/Riscfree/`
+  and `docs/`, so `proof/Memory/` and `proof/Helpers/` would not reach a
+  running reader; this is recorded as a follow-up for review and left
+  unchanged.

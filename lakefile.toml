@@ -26,7 +26,7 @@ roots = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.Nonvacuit
   "RawVec.U32Remove.Nonvacuity", "RawVec.PairRemove", "RawVec.PairRemove.Nonvacuity", "Riscfree.Elf", "Riscfree.FixedElf", "Riscfree.NormalForm",
   "Riscfree.RV32", "Riscfree.StateRun"]
 globs = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.+", "SortedMap.+", "RangeInsert.+", "Riscfree.Elf", "Riscfree.FixedElf", "Riscfree.Linked", "Riscfree.NormalForm",
-  "Riscfree.RV32.+", "InstructionTests.+", "Riscfree.StateRun"]
+  "Riscfree.RV32.+", "Riscfree.Memory.+", "Memory.+", "InstructionTests.+", "Riscfree.StateRun"]
 
 # Full acceptance only: slow regressions outside the default target and outside
 # `proof/`, so neither the ordinary build nor its axiom audit imports them.
