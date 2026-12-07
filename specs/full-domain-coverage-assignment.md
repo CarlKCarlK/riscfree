@@ -57,8 +57,10 @@ mostly mechanical work. The canonical checklist item is Priority 5 in
 
 ## Rules
 
-- Work only in this worktree, on this branch. Commit freely here; push the
-  branch when useful. Do not merge, rebase onto, or push to `main`,
+- Work only in this worktree, on this branch. Commit freely here, but do
+  not push the branch while the third independent BoundedVec trial runs:
+  its reader container can reach GitHub. Push only after the maintainer
+  says the trial has ended. Do not merge, rebase onto, or push to `main`,
   `starter-cargo-linking`, release branches, or tags. Integration happens
   only after the owner and the maintainer (Chat 1) review a proposal.
 - Do not modify any other worktree, including
