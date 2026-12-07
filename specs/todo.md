@@ -230,17 +230,21 @@ published 0.1.9 release pinned.
     `initial_register`), C3 (`Initial.validOfSegments` covering text,
     non-word constant pools, caller data, stack), and C4 (`ImageLayout`,
     `image_layout`, `RegionLayout`, `Initial.Layout.ofParts` compatibility)
-    in local commit `fabe2b1` (+562 / -3 lines, report
-    `~/deldir/riscfree-full-domain-coverage/c2-c4-report.md`). Measured on
-    the outside-repo BoundedVec coverage re-derivation (cores 24–31):
+    in local commit `fabe2b1` (+562 / -3 lines; report
+    `~/deldir/riscfree-full-domain-coverage/c2-c4-report.md`; maintainer
+    review `~/deldir/riscfree-full-domain-coverage/maintainer-review-fabe2b1.md`).
+    Measured on the outside-repo BoundedVec coverage re-derivation (cores
+    24–31): combined coverage dropped from **380 → 231 lines (-39.2%)** —
     `BoundedVecNew.Coverage` 93 → 85 lines (-8.6%, elab 9.8 → 9.6 s, replay
-    5.41 → 4.88 s); `BoundedVecInsert.Coverage` 287 → 146 lines (-49.1%,
+    5.41 → 4.88 s) and `BoundedVecInsert.Coverage` 287 → 146 lines (-49.1%,
     elab 13.1 → 11.3 s, replay 5.42 → 4.91 s; byte-map consistency 134 → 26
     lines, layout 74 → 55, register helpers 14 → 0). All compatibility checks
     (`InstructionTests`, starter `Popcount128`, `popcount-four-222`), axiom
-    audits (72 axioms), and independent kernel replays passed. Ready for
-    owner review alongside AG 2 (`c39ce70`); local only, no push during the
-    trial.
+    audits (72 axioms), and independent kernel replays passed. Multi-image
+    coverage shape is settled (optional small `ImageSegmentsValid` polish for
+    free-variable `decide +kernel` ergonomics); ready for owner review
+    alongside AG 2 (`c39ce70`) on promoting non-overlapping `RV32/` caller
+    glue and running Step 5 Part 2. Local only, no push during the trial.
   - [ ] After the third trial ends, adopt P0/C1 as the starter's
     `popcount128` coverage example (186 lines, 12.6 s elaboration and 7.6 s
     replay, down from 239 lines and 130 s / 80 s), and add the "one tactic
