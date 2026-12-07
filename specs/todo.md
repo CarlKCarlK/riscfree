@@ -216,15 +216,21 @@ published 0.1.9 release pinned.
     are no longer needed; per-caller elab/replay stayed flat (22.34 s /
     10.35 s). All checks passed (72 axioms, 3 closure-exclusion rejections,
     6 helper-resolver rejections).
-  - Owner approved coordinated Stage 1 (local only, unpushed while CChat
-    runs): AG 2 promotes general Layer B caller abstractions into
-    `proof/Riscfree/RV32/` (`WordContext` RA decoupling + `wordContextAfterCall`
-    + 8 active generic `CallerGlue` lemmas, preserving client compatibility
-    and `29fb6a3`/`c39ce70` baselines) and re-measures `MoveWords/Call.lean`
-    separating recurring caller burden from one-time library cost. Sequenced
-    Stage 2: Step 5 Part 2 (`VerifiedCall` + `CoversDomain`) on top of AG 3's
-    C2–C4 once both Stage 1 tracks pass cleanly. Step 6 (`RoutineChecks`
-    wiring) and additional compiler helpers remain held.
+  - Stage 1 Layer B (`c51fcdf`, strictly additive +301 lines across
+    `proof/Riscfree/RV32/{Snapshot,Fetch,LinkedTrace,ABI,WordCalls}.lean`,
+    report `~/deldir/riscfree-compiler-helpers/layer-b-report.md`) is done
+    and accepted locally: `WordContext.retTracked`, `WordContext.afterCall`,
+    `syncWithRa`, and all 8 active generic caller lemmas promoted with zero
+    client regressions and unchanged `popcount128` digest (72 axioms, all 8
+    replayed modules passed). Recurring `HelperExperiments/` burden dropped
+    from **1,080 → 532 lines (-50.7%)** (`Code` 44 + `Call` 488, `CallerGlue`
+    deleted; elab 18.94 s, replay 9.22 s) against a +592-line one-time
+    library cost (+301 `RV32/` + 291 `Compose`).
+  - Next (Stage 2 authorized per owner sign-off): AG 2 pulls AG 3's C2–C4
+    (`e5b44fb`) locally onto `compiler-helpers` and runs Step 5 Part 2
+    (`VerifiedCall` + `CoversDomain` for `move_words`), measuring recurring
+    vs. one-time cost. Step 6 (`RoutineChecks` wiring) and additional
+    compiler helpers remain held.
 
 ## Priority 5: full-domain coverage and symbolic boilerplate
 
@@ -256,12 +262,17 @@ published 0.1.9 release pinned.
     elab 13.1 → 11.3 s, replay 5.42 → 4.91 s; byte-map consistency 134 → 26
     lines, layout 74 → 55, register helpers 14 → 0). All compatibility checks
     (`InstructionTests`, starter `Popcount128`, `popcount-four-222`), axiom
-    audits (72 axioms), and independent kernel replays passed. Multi-image
-    coverage shape is settled; owner approved coordinated Stage 1 (local
-    only): AG 3 adds general `ImageSegmentsValid` + tactic polish and drafts
-    concise, example-driven reader docs for C2–C4 and the P0/C1 pitfall (kept
-    outside `starter/` while CChat runs). Local only, no push during the
-    trial.
+  - [x] Stage 1 polish & reader guide draft (`e5b44fb`, report
+    `~/deldir/riscfree-full-domain-coverage/c2-c4-polish-report.md`): added
+    general `ImageSegmentsValid` + `image_segments_valid` (+13 net lines in
+    `Concrete.lean`; total one-time shared library cost +436 lines, 25.8 s
+    elab / 9.79 s replay) and unexported `experiments/riscfree-full-domain-coverage/reader-guide-draft.md`
+    (165 lines). Combined outside-repo BoundedVec coverage dropped further
+    from **380 → 231 → 223 lines (-41.3%)** (`BoundedVecNew` 93 → 81,
+    `BoundedVecInsert` 287 → 142; elab 22.9 → 19.3 s, replay 10.83 → 9.49 s),
+    with all compatibility, axiom (72), and kernel replay checks passing.
+    AG 3 paused locally; handed off to AG 2 for Stage 2 (`Step 5 Part 2`).
+    Local only, no push during the trial.
   - [ ] After the third trial ends, adopt P0/C1 as the starter's
     `popcount128` coverage example (186 lines, 12.6 s elaboration and 7.6 s
     replay, down from 239 lines and 130 s / 80 s), and add the "one tactic
