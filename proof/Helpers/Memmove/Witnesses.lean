@@ -12,15 +12,23 @@ premises than the theorem.
 **Input coverage** (`coverage`). The model places the trampoline at `0x1000`
 and the body right after it at `0x1008` (`hi = 0`, `lo = 8`). The return
 address is `0x2000` and the stack pointer is `0x5000`, so all of the code,
-the return address and the 32-byte frame lie below `0x10000`. For every
-`dst`, `src`, `count` and source contents that satisfy the certificate's
-input premises (`Aligned`, `DestinationFits`, `SourceFits`), with each
-nonempty range starting at or above `0x10000`, the model machine satisfies
-every premise and holds those source bytes. That covers every aligned
-`count` up to `2^32 - 2^16`, overlap in either direction, `dst = src`, and
-`count = 0` at any address. Inputs whose ranges reach into the low 64 KiB
-are covered by moving the code and stack elsewhere; this model does not
-attempt that.
+the return address and the 32-byte frame lie below `0x10000`.
+
+The proved domain is exactly: `Aligned dst src count`,
+`DestinationFits dst count`, `SourceFits src count`, any source contents,
+and, for each of `dst` and `src`, `count = 0 ∨ 0x10000 ≤ address`. On that
+domain the model machine satisfies every premise of `call` and holds the
+given source bytes. It includes overlap in either direction, `dst = src`,
+every aligned `count` up to `2^32 - 2^16`, and `count = 0` at any address,
+including null.
+
+**Limitation.** Inputs with a nonempty range that starts below `0x10000`
+are outside this proved domain. Many of them have admissible states with
+the code and stack placed elsewhere, but no theorem here shows it. Some
+aligned inputs have no admissible state at all: the certificate needs a
+32-byte frame apart from both ranges, and, for example, `dst = src = 0`
+with `count = 2^32 - 16` leaves only 16 free bytes. So no coverage theorem
+can include every input that satisfies the input premises.
 
 **Witnesses.** Six instances of `coverage`, each run through `call`:
 `dst` below an overlapping `src`, `dst` above an overlapping `src`, a short

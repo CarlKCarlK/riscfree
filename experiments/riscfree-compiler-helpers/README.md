@@ -617,7 +617,8 @@ The review is at
   - **Named premises.** `Aligned` (version 1 only), `DestinationFits`
     (strict; `destinationFitsIff` proves it equal to the reviewed
     `count = 0 ∨ dst + count < 2^32`), and `SourceFits` (strict, the
-    weakest form the proof establishes).
+    weakest form the proof establishes; whether `src + count = 2^32` is
+    also safe is unsettled).
   - **Other premises.** Present source bytes, `RangePermission` (readable
     source, writable destination at each naturally aligned width), the
     32-byte frame apart from both ranges, and the destination apart from
@@ -640,8 +641,17 @@ The review is at
     machine meets every premise and holds those bytes. The model puts the
     trampoline at `0x1000`, the body at `0x1008`, the return address at
     `0x2000` and the stack at `0x5000`. That covers aligned counts up to
-    `2^32 - 2^16`. Inputs reaching below `0x10000` would need the code and
-    stack moved elsewhere; this model does not attempt that.
+    `2^32 - 2^16`.
+  - **Proved domain:** `Aligned`, `DestinationFits` and `SourceFits`, any
+    source contents, and `count = 0 ∨ 0x10000 ≤ dst` and
+    `count = 0 ∨ 0x10000 ≤ src`.
+  - **Limitation (version 1):** inputs with a nonempty range below
+    `0x10000` are outside the proved domain. Many have admissible states
+    with the code and stack elsewhere, but no theorem shows it.
+  - Coverage of every input that satisfies the input premises was never
+    achievable. The certificate needs a 32-byte frame apart from both
+    ranges, and some aligned inputs leave none: for example
+    `dst = src = 0` with `count = 2^32 - 16` leaves only 16 free bytes.
   - Six witnesses, each `…Satisfiable` and `…Runs`:
     - `dst` below an overlapping `src`, and `dst` above one (16 bytes);
     - a short copy (8 bytes) and an aligned bulk copy (64 bytes);
