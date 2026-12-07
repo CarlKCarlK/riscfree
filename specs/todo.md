@@ -49,7 +49,7 @@ owner's approval.
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
 | Starter `0.1.10` (`080cb6a` / export `77f0752`) | **Published & verified** | Merged to `main` (`6d25f25`); `bounded-vec-fixture-final` tagged at `080cb6a`; `v0.1.10` tag `Verify` (`47854253526`) and `Container image` (`47854253483`) passed; GHCR `sha256:b153562f...` SLSA provenance verified; desktop image `riscfree-starter-local:candidate-0110-080cb6a` (`sha256:75fa83a1...`) transferred & verified |
 | Third BoundedVec trial | **Completed & archived** (CChat, `3dcc862`) | `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-3dcc862/` (4,904 new Lean lines, ~2 h 07 m active, `just verify` 189.8 s, 77 modules replayed) |
-| `0.1.11` local alpha & r4 environment | **Delivered (smoke passed)** | `main` `e66b844` (AG 4 `4a0c335` + AG 2 `a8312eb` + AG 3 `7bf3504`); `riscfree-starter-local:alpha-0111-e66b844` (`just verify` 52.3 s); `riscfree-starter-local:boundedvec-r4-e66b844` (`cb5ee80`, baseline archived at `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/`) |
+| Fourth BoundedVec trial (r4) | **Running** (CChat, launched 2026-12-07 08:49 PST, `claude-opus-5-5`) | `riscfree-starter-local:boundedvec-r4-e66b844` (`sha256:491f401c...`), checkout `cb5ee80`, source `e66b844`, baseline archived at `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/` |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
 (normal hosted run only). Keep the accepted `66b5fdc` checkpoint and the
@@ -127,15 +127,19 @@ published 0.1.9 release pinned.
   desktop with matching SHA-256 (`aeb94345...`) and verified as
   `riscfree-starter-local:candidate-0110-080cb6a` (`sha256:75fa83a1...`).
 - [ ] Run the fourth independent BoundedVec trial (r4) on the `v0.1.11`
-  local alpha (`riscfree-starter-local:boundedvec-r4-e66b844`,
-  `sha256:491f401c...`, checkout `cb5ee80`, identity
-  `~/deldir/riscfree-boundedvec-r4/identity`, baseline archived at
-  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/`).
-  Preserves r3's exact Rust source, tests, owner-approved specs, model
-  (`claude-opus-5-5`), prompt, and compute allocation, changing only the
-  starter (`0.1.11` = AG 4 stale-artifact safeguards + AG 3 C1/P0/C2–C4/docs
-  + AG 2 Layer B/`Helpers.Memmove.Compose`/Step 6 Option 6A). A successful,
-  reasonably efficient r4 concludes proof-library development for Article 1.
+  local alpha. **Running** (launched 2026-12-07 08:49 PST / `16:49Z`,
+  `claude-opus-5-5`, unchanged r3 prompt; do not contact or influence CChat
+  while running). Identity: `riscfree-starter-local:boundedvec-r4-e66b844`
+  (`sha256:491f401c2612121896e17e7988a2d4e1fc79add528367d51116859c7f74e6694`),
+  source `e66b844`, export `d24e875`, checkout `cb5ee80`, launch record
+  `~/deldir/riscfree-boundedvec-r4/launch-record.md`, baseline archived at
+  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/`.
+  Preserves r3's exact Rust source, tests, owner-approved specs
+  (`8fbf3b31…`, `81a56265…`), model, prompt, and compute allocation,
+  changing only the starter (`0.1.11` = AG 4 stale-artifact safeguards +
+  AG 3 C1/P0/C2–C4/docs + AG 2 Layer B/`Helpers.Memmove.Compose`/Step 6
+  Option 6A). A successful, reasonably efficient r4 concludes proof-library
+  development for Article 1.
 - [ ] Paper 1 (technical Medium article). Scope claims to the evidence:
   - machine-code size and instruction counts from matching linked builds;
   - stack use only as proved (the starter's approved 64-byte budget; the
