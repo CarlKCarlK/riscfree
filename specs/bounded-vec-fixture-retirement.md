@@ -24,7 +24,7 @@ experiment. This is Priority 6 in [the checklist](todo.md).
 | Trap-aware `OutcomeBehavior` statements and QEMU expected-trap tests | No: the new example has no panic cases | Add a small panicking routine (for example a checked index that panics) as a maintained regression with an `OutcomeBehavior` statement and one expected-trap QEMU case, written against the current contract |
 | Linked compiler-builtin callee (`memmove`) with `CallerContext` nested calls | Yes, once a maintained solved variant of the new example exists (its insert calls `memmove`) | Use the new solved variant; the compiler-helper investigation may later replace the in-proof `memmove` reasoning with a cited certificate |
 | Indirect (pointer-written) result ABI | Yes: `bounded_vec_new` writes its result through `x10` | None |
-| One specification for two element types (u32 and Pair) | No | Owner decision: accept the loss (no reader experiment needs it) or keep a small two-instantiation statement-only regression that elaborates and digests both |
+| One specification for two element types (u32 and Pair) | No | Dropped by the owner's decision (December 6): no regression only for Pair or two element types |
 | 42 checker self-test rejections (18 for `popcount128`) | Partly: the new example adds its own helper and table rejections | Compare the rejection categories of both and add any missing category to the self-tests of a maintained example |
 | A large proof that exercises shared infrastructure at scale (found the coverage-constructor breakage in the ownership migration) | Partly: the new solved proof is about 4,500 lines | Accept |
 
@@ -35,9 +35,8 @@ experiment. This is Priority 6 in [the checklist](todo.md).
    new example becomes the maintained solved variant. CChat's archived
    proof is one candidate. It must never be visible to a later independent
    reader, as the old fixture already isn't.
-3. Add the trap regression and any missing self-test categories (and, if
-   the owner wants it, the two-instantiation regression). Each must pass
-   hosted and laptop CI.
+3. Add the trap regression and any missing self-test categories. Each
+   must pass hosted and laptop CI.
 4. Add the new example to experiment packaging (proof-free and solved),
    with verdicts, replacing `bounded-vec` in the catalog.
 5. Remove the old fixture from CI (`Experiment package verdicts`,

@@ -113,6 +113,9 @@ published 0.1.9 release pinned.
   and two identical exports with the experiment package matrix. Full mode
   now also runs `just full-acceptance-decode`, the exhaustive Sail decoding
   regression moved out of the ordinary build.
+- [ ] When `starter-cargo-linking` merges into `main` (owner approval),
+  confirm that `main`'s `just kernel-check` writes per-module timing files
+  (the fix carried by that branch) and close the old timing item.
 - [ ] Transfer the accepted production image to the desktop and verify its
   ID. Prepare release notes and exact publication commands; publish only
   with the owner's authorization.
@@ -147,7 +150,8 @@ published 0.1.9 release pinned.
   verify` and `kernel-check`, and add a regression that edits a proof,
   breaks the build, and confirms replay and audit fail. Independent
   assignment: [stale-artifacts-assignment.md](stale-artifacts-assignment.md)
-  (worktree not yet created).
+  Worktree `../worktrees/riscfree-stale-artifacts` (branch
+  `stale-artifacts` at `98191b4`).
 - [ ] Document for agents that `lake build ... 2>&1 | tail` can report exit
   code zero after a failed build: use `set -o pipefail`, keep complete
   logs, and report success or failure explicitly.
@@ -199,15 +203,15 @@ published 0.1.9 release pinned.
   Started: the permanent archive is done and the coverage plan is in
   [bounded-vec-fixture-retirement.md](bounded-vec-fixture-retirement.md).
   - Archive first under `/mnt/d/` and in Git (tag the last revision that
-    verifies it), with specifications, proofs, approvals, snapshots, and
-    reproduction instructions (revision, image, commands).
+    verifies it, approved by the owner), with specifications, proofs,
+    approvals, snapshots, and reproduction instructions.
   - Preserve its unique coverage as small separate regressions where the
     new experiment lacks it: trap-aware `OutcomeBehavior` statements and
     QEMU expected-trap tests; a linked compiler-builtin callee (`memmove`)
     with `CallerContext` nested calls; an indirect (pointer-returned)
-    result ABI; one specification for two element types; 42 checker
-    self-test rejections; and a large proof that exercises shared
-    infrastructure at scale.
+    result ABI; 42 checker self-test rejections; and a large proof that
+    exercises shared infrastructure at scale. By the owner's decision, no
+    regression is kept merely for Pair or two element types.
   - Then remove it from CI (`Experiment package verdicts`,
     `test-experiment-packages`, the laptop `proof-experiments` step),
     packaging, the catalog, and future approval migrations.
@@ -292,37 +296,3 @@ RangeSetBlaze and machine-code proofs (beyond the article):
   original popcount proofs; prove the converse of
   `Environment.ofMachine`; consider a common 31-register snapshot.
 - [ ] Revisit merging the mathematical repository's `python` branch.
-
-## Obsolete or superseded proposals
-
-Listed for the owner's confirmation; each remains in the
-[history](history.md) with its original wording.
-
-- Split `RangeInsert.DeleteTable` and `InsertTable` for parallel
-  elaboration: `decode_table_fast` cut their builds from 162 s and 132 s
-  to about 10 s each, and their replays to about 4 s.
-- Chunked tables and reusable per-word decoding certificates: superseded by
-  Chat 2's reusable per-mnemonic agreement theorems (integrated).
-- A targeted alpha patching 0.1.6, and "establish a fast reproducible
-  alpha procedure": done by `scripts/build-alpha-layer.sh`.
-- Evaluate and record the 0.1.6 recursive reader result and compare it
-  with the 0.1.5 proof: recorded (`f538f3a`, `636f9d7`).
-- Repeat four-222 and recursive popcount on the 0.1.6 alpha: superseded by
-  the BoundedVec trials; reinstate only for the held-out suite.
-- Recover the four-222 proof sources: recovered with the 0.1.5 recursive
-  archive.
-- Review the export-check candidate (`52c9513`) and the continuation
-  milestone before integration: both integrated in 0.1.9.
-- The separate `CallerRegion` ownership finding: resolved by allocation
-  ownership.
-- Port the per-replay timing fix to `main`'s `kernel-check`: done on
-  `starter-cargo-linking` (per-module time files); closes when it merges.
-- Decoding-proof scalability and the general verified decoder: integrated
-  (Chat 2); remaining cost is `DecoderNormalForm` (Later).
-- The general "prioritize symbolic instruction execution automation" item:
-  partly integrated (Chat 3) and otherwise subsumed by Priority 5.
-- Document parallel local and hosted CI: now in `AGENTS.md` and the
-  [starter workflow](../docs/starter-workflow.md).
-- Public 0.1.6 publication (deferred by the owner): superseded by 0.1.9.
-- Use the shared checklist in the second BoundedVec trial: done in that
-  trial.

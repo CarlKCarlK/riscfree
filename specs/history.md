@@ -1581,3 +1581,14 @@ critical path for current experiments.
   `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-baseline/infrastructure-differences.md`.
   Archived the four-routine fixture at
   `/mnt/d/riscfree-archive/fixtures/bounded-vec-four-routine-4b88712/`.
+- December 6, 2026: the owner approved retiring the 14 obsolete or
+  superseded proposals listed in the reorganized checklist (RangeInsert
+  table splitting, chunked decoding and per-word certificates, the 0.1.6
+  patch alpha and fast-alpha procedure, the 0.1.6 recursive evaluation and
+  comparison, the 0.1.6 popcount repeats, four-222 source recovery,
+  pre-integration reviews of `52c9513` and the continuation milestone, the
+  `CallerRegion` ownership finding, the `main` timing port (kept as a
+  merge check), decoding scalability and the general decoder, the general
+  symbolic-automation priority, parallel-CI documentation, public 0.1.6
+  publication, and the second trial's checklist use). The owner also
+  decided not to keep a regression only for Pair or two element types.
