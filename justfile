@@ -59,6 +59,7 @@ prove:
     just audit-proofs
     just model-imports
     just closure-exclusion
+    just helper-resolver
     python3 scripts/check_helper_tables.py --self-test
     just --no-deps instruction-agreement
     just axiom-paths
@@ -106,6 +107,10 @@ model-imports:
 # Check that the starter's approval digest rejects closures that reach a helper certificate or a proof-only lemma library. Run after `build-proofs`.
 closure-exclusion:
     scripts/check-closure-exclusion.sh
+
+# Check that the helper resolver finds and checks the pinned memmove in a linked caller, and rejects six corrupted copies. Run after `build-proofs`.
+helper-resolver:
+    scripts/check-helper-resolver.sh {{linked}}/helpers
 
 # Full acceptance only: build the exhaustive decoding regression, audit its
 # axioms, and replay it through Lean's kernel. Not part of `prove`.
