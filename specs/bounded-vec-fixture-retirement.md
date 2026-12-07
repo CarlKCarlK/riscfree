@@ -39,8 +39,12 @@ machinery into shared infrastructure (a change to the approval and
 certificate checker that needs owner review, plus a small panicking routine
 whose `OutcomeBehavior` statement the owner approves), or keeping the
 fixture's u32 half as a frozen trap regression (existing approvals; no new
-statement). The owner chooses; until then the fixture stays in CI, so no
-coverage is lost. The shared starter already runs
+statement). On December 6 the owner chose promotion (option A), proposed for review
+after acceptance of `4b88712` with a tiny example that panics on some
+inputs and returns on others, keeping invoking panic distinct from the
+executable's panic handling. The fixture is not kept solely for trap
+coverage: if it is retired before the shared contract lands, trap coverage
+is absent in between. The shared starter already runs
 `QEMU expected-trap tests` whenever `run_panic_cases.py` exists.
 
 ## Steps
@@ -50,8 +54,8 @@ coverage is lost. The shared starter already runs
    new example becomes the maintained solved variant. CChat's archived
    proof is one candidate. It must never be visible to a later independent
    reader, as the old fixture already isn't.
-3. Add the trap regression and any missing self-test categories. Each
-   must pass hosted and laptop CI.
+3. Separately (not a gate for step 5): the shared trap-aware contract
+   and its example regression, after review and approval.
 4. Add the new example to experiment packaging (proof-free and solved),
    with verdicts, replacing `bounded-vec` in the catalog.
 5. Remove the old fixture from CI (`Experiment package verdicts`,

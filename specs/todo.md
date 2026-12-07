@@ -48,7 +48,7 @@ owner's approval.
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
 | Candidate `4b88712` (`98191b4` plus the recursive-64 counterexample fix) | Acceptance running | laptop `all --full`; hosted push 47727563786; full 47723432349 and fresh starter 47723298313 on `98191b4` |
-| Third BoundedVec trial environment | Prepared, not started | `riscfree-starter-local:boundedvec-r3-98191b4` |
+| Third BoundedVec trial | Running (CChat, started December 6) | `riscfree-starter-local:boundedvec-r3-98191b4` |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
 (normal hosted run only). Keep the accepted `66b5fdc` checkpoint and the
@@ -76,7 +76,9 @@ published 0.1.9 release pinned.
   layer. CChat's second trial is archived and verified at
   `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r2-62be015/`.
 - [ ] Run the third independent BoundedVec trial on the combined alpha.
-  The environment is prepared: image
+  Running: CChat started it on December 6. Keep every new infrastructure
+  change, and every solution of the new example, out of the trial's image,
+  checkout, and anything it can reach, until it ends. The environment: image
   `riscfree-starter-local:boundedvec-r3-98191b4` (the alpha minus the old
   fixture's bundle), one-commit checkout `6a17abd`, identity
   `~/deldir/riscfree-boundedvec-r3/identity`, baseline archive and the
@@ -198,8 +200,20 @@ published 0.1.9 release pinned.
 
 ## Priority 6: retire the archived four-routine BoundedVec fixture
 
+- [ ] Shared trap-aware contract (owner chose option A): after acceptance
+  of `4b88712`, propose for review a minimal shared trap-aware contract and
+  checker design (promoting the fixture-local `OutcomeBehavior`,
+  `VerifiedOutcomeCall`, outcome-aware `StatementDigest` and
+  `RoutineChecks`, and `run_panic_cases.py` as needed), with a tiny Rust
+  example that panics on some inputs and returns normally on others. Keep
+  invoking panic (the routine's specified outcome) distinct from the linked
+  executable's implementation of panic handling. Implement only after
+  review; the example's statement needs owner approval.
 - [ ] Retire `starter-experiments/bounded-vec` (u32 and Pair) once the new
-  u32-only BoundedVec experiment is verified and ready to replace it.
+  u32-only BoundedVec experiment is verified and ready to replace it. Do
+  not keep the fixture solely for trap coverage: its removal waits only for
+  the new example's maintained solved variant (the `memmove` and nested
+  call coverage), not for the shared trap-aware contract.
   Started: the permanent archive is done and the coverage plan is in
   [bounded-vec-fixture-retirement.md](bounded-vec-fixture-retirement.md).
   - Archive first under `/mnt/d/` and in Git (tag the last revision that
