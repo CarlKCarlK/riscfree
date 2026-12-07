@@ -58,6 +58,7 @@ prove:
     set -euo pipefail
     just audit-proofs
     just model-imports
+    python3 scripts/check_helper_tables.py --self-test
     just --no-deps instruction-agreement
     just axiom-paths
     just instruction-axiom-paths

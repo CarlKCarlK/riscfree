@@ -553,3 +553,43 @@ The review is at
   and `docs/`, so `proof/Memory/` and `proof/Helpers/` would not reach a
   running reader; this is recorded as a follow-up for review and left
   unchanged.
+
+### Step 2: the pinned table and the boundary counterexample
+
+- `proof/Helpers/Memmove/Code.lean` (layer 3): the 246-word body, drafted
+  with `lean_table.py` from the synthetic caller
+  `fixtures/memmove-caller.rs` linked against the pinned sysroot. It is
+  word for word the sysroot body. Branch comments are relative
+  (`<body+0x94>`), with no absolute addresses.
+  - The header records the toolchain, the rlib, the mangled symbol, and
+    the SHA-256 of the little-endian bytes,
+    `0415d7c0…c09c48f`.
+  - `scripts/check_helper_tables.py --self-test`, run by `prove`,
+    recomputes the hash from the table and rejects a one-word change.
+  - `bodyDecodes` is a single `decode_table_fast` proof of all 246 words.
+    The module builds in 7.7 s and replays in 4.6 s.
+- `proof/Helpers/Memmove/Boundary.lean`: a kernel-checked concrete Sail
+  run from the body's entry with `dst = 0xfffffff8`, `src = 0x3000` and
+  `count = 8`, so `dst + count = 2^32`, with distinct source bytes.
+  - It returns to the caller after 13 instructions with `a0 = dst` and all
+    eight destination bytes still 0 (`execution`).
+  - `notMove`: any `CallResult` from that state ends with memory different
+    from `Mem.move` of the entry memory.
+  - So the destination premise `count = 0 ∨ dst + count < 2^32` is
+    necessary, not a proof convenience. The run exercises the forward
+    short loop's guard (`0x130`). The other loops' guards (`0x164`,
+    `0x328`, `0x3b0`) compare against the same wrapped end pointer, and
+    the version-1 proof (step 3) is where the premise's sufficiency gets
+    checked.
+  - The module builds in about 25 s and replays in 7.7 s.
+- `concrete_run` (`proof/Riscfree/RV32/Concrete.lean`) gained `bgeu` and
+  `bltu`, using the existing `Step.bgeu`/`Step.bltu`. This is a tactic
+  change in shared infrastructure. It changes no definition, so no
+  approval digest, but it does appear in review-snapshot diffs.
+  `InstructionTests.ConcreteWrongRun` still builds and replays.
+- Checks (`~/deldir/riscfree-compiler-helpers/check-step.sh`, logs in
+  `step2/`):
+  - proof sources OK, helper tables OK, full build OK, model imports OK;
+  - axiom audit OK (198 modules);
+  - kernel replay of `Helpers.Memmove.Code`, `Helpers.Memmove.Boundary`,
+    `Riscfree.RV32.Concrete` and `InstructionTests.ConcreteWrongRun`.
