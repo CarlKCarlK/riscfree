@@ -47,8 +47,9 @@ owner's approval.
 | Chat 3 symbolic automation (`symbolic_alu`, `symbolic_regs`) | Integrated | `2fe3658`, `f647597` |
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
-| Candidate `080cb6a` (`0.1.10`) | **Merged to `main` (`6d25f25`); `v0.1.10` publishing** | `bounded-vec-fixture-final` tagged at `080cb6a`; `v0.1.10` tagged on `riscfree-starter` (`77f0752`); tag `Verify` (`47854253526`) and `Container image` (`47854253483`) running |
+| Starter `0.1.10` (`080cb6a` / export `77f0752`) | **Published & verified** | Merged to `main` (`6d25f25`); `bounded-vec-fixture-final` tagged at `080cb6a`; `v0.1.10` tag `Verify` (`47854253526`) and `Container image` (`47854253483`) passed; GHCR `sha256:b153562f...` SLSA provenance verified; desktop image `riscfree-starter-local:candidate-0110-080cb6a` (`sha256:75fa83a1...`) transferred & verified |
 | Third BoundedVec trial | **Completed & archived** (CChat, `3dcc862`) | `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-3dcc862/` (4,904 new Lean lines, ~2 h 07 m active, `just verify` 189.8 s, 77 modules replayed) |
+| `0.1.11` local alpha & r4 environment | **Delivered (smoke passed)** | `main` `e66b844` (AG 4 `4a0c335` + AG 2 `a8312eb` + AG 3 `7bf3504`); `riscfree-starter-local:alpha-0111-e66b844` (`just verify` 52.3 s); `riscfree-starter-local:boundedvec-r4-e66b844` (`cb5ee80`, baseline archived at `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/`) |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
 (normal hosted run only). Keep the accepted `66b5fdc` checkpoint and the
@@ -117,18 +118,24 @@ published 0.1.9 release pinned.
   with owner approval, tagged `bounded-vec-fixture-final` at `080cb6a`, and
   confirmed `main`'s `verify.just` `kernel-check` writes per-module `.time`
   files.
-- [ ] Complete `v0.1.10` publication and desktop image availability:
-  `v0.1.10` tag pushed on `CarlKCarlK/riscfree-starter` (`77f0752`); tag
-  `Verify` (`47854253526`, QEMU passed) and `Container image` (`47854253483`)
-  running. Next: verify published GHCR multi-arch index and SLSA provenance
-  attestation, transfer/pull accepted `0.1.10` image to desktop and verify
-  its ID, and record in `origin/starter-export:docs/starter-maintenance.md`.
-- [ ] Article 1 integration (`0.1.11` desktop alpha for r4 of
-  `BoundedVec<u32>::new` and `insert`): owner approved narrow integration of
-  AG 4 (`stale-artifacts`), AG 3 (C1/P0 + C2–C4 + concise docs), and AG 2
-  (Layer B + `Helpers.Memmove.Compose` + Step 6 Option 6A keeping
-  `RoutineChecks.lean` unchanged). Parallel prep tracks authorized; broader
-  library/consolidation/other methods deferred to Article 2.
+- [x] Complete `v0.1.10` publication and desktop image availability:
+  `v0.1.10` tag on `CarlKCarlK/riscfree-starter` (`77f0752`) passed both
+  `Verify` (`47854253526`) and `Container image` (`47854253483`, `amd64` +
+  `arm64` + multi-arch publish). GHCR index
+  `sha256:b153562f920fcf6713705bcc3e7d12bafb76ab880c95db91203f5cab0186fe79`
+  passed `gh attestation verify`. Accepted laptop image transferred to
+  desktop with matching SHA-256 (`aeb94345...`) and verified as
+  `riscfree-starter-local:candidate-0110-080cb6a` (`sha256:75fa83a1...`).
+- [ ] Run the fourth independent BoundedVec trial (r4) on the `v0.1.11`
+  local alpha (`riscfree-starter-local:boundedvec-r4-e66b844`,
+  `sha256:491f401c...`, checkout `cb5ee80`, identity
+  `~/deldir/riscfree-boundedvec-r4/identity`, baseline archived at
+  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r4-baseline/`).
+  Preserves r3's exact Rust source, tests, owner-approved specs, model
+  (`claude-opus-5-5`), prompt, and compute allocation, changing only the
+  starter (`0.1.11` = AG 4 stale-artifact safeguards + AG 3 C1/P0/C2–C4/docs
+  + AG 2 Layer B/`Helpers.Memmove.Compose`/Step 6 Option 6A). A successful,
+  reasonably efficient r4 concludes proof-library development for Article 1.
 - [ ] Paper 1 (technical Medium article). Scope claims to the evidence:
   - machine-code size and instruction counts from matching linked builds;
   - stack use only as proved (the starter's approved 64-byte budget; the
