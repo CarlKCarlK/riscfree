@@ -207,6 +207,7 @@ def expectUnsupported (what : String) (reason : String) (instructions : List (Bi
     | .error message => throw (IO.userError message)
 
 def selfTests : IO Unit := do
+  StatementDigest.exclusionSelfTest
   let ret : BitVec 32 × instruction := (0x00008067, .JALR (0, RV32.reg 1, RV32.reg 0))
   let add : BitVec 32 × instruction := (0x00a58533, .RTYPE (RV32.reg 10, RV32.reg 11, RV32.reg 10, .ADD))
   expectUnsupported "a routine that runs past its end" "does not end the routine" [ret, add]
