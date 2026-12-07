@@ -1563,3 +1563,21 @@ critical path for current experiments.
   axiom audits, `instruction-agreement`, and kernel replay of all 16
   changed root modules passed. Logs:
   `/mnt/d/riscfree-archive/alphas/alpha-cargo-98191b4/`.
+- December 6, 2026: hosted run 47719406923 (`c5a37bf`) failed experiment
+  verdicts only on the solved `popcount-recursive-64` counterexample, which
+  the allocation ownership migration had missed (its admissible entry gave
+  5 of `MachineEntry`'s 7 fields). `4b88712` supplies both allocation
+  clauses with `MachineEntry.allocations_of_unowned`, as the default
+  starter does. On the desktop, packaged solved recursive-64 and four-222
+  are proven incorrect and recursive-4128 passes `just verify`. The laptop
+  `all --full` run on `98191b4` was canceled within minutes and restarted
+  on `4b88712`.
+- December 6, 2026: prepared the third BoundedVec trial environment
+  (`riscfree-starter-local:boundedvec-r3-98191b4`, checkout `6a17abd`): the
+  second trial's exact Rust source and tests (plus the one-line
+  `PANIC_USES_TRAP = false` the shared harness reads) and both approved
+  statements, whose digests are unchanged on current infrastructure.
+  Differences from the second trial are recorded in
+  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-baseline/infrastructure-differences.md`.
+  Archived the four-routine fixture at
+  `/mnt/d/riscfree-archive/fixtures/bounded-vec-four-routine-4b88712/`.

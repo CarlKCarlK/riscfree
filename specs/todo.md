@@ -47,7 +47,8 @@ owner's approval.
 | Chat 3 symbolic automation (`symbolic_alu`, `symbolic_regs`) | Integrated | `2fe3658`, `f647597` |
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
-| Candidate `98191b4` | Acceptance running | laptop `all --full`; hosted push, full, and fresh-starter runs |
+| Candidate `4b88712` (`98191b4` plus the recursive-64 counterexample fix) | Acceptance running | laptop `all --full`; hosted push 47727563786; full 47723432349 and fresh starter 47723298313 on `98191b4` |
+| Third BoundedVec trial environment | Prepared, not started | `riscfree-starter-local:boundedvec-r3-98191b4` |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
 (normal hosted run only). Keep the accepted `66b5fdc` checkpoint and the
@@ -75,6 +76,12 @@ published 0.1.9 release pinned.
   layer. CChat's second trial is archived and verified at
   `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r2-62be015/`.
 - [ ] Run the third independent BoundedVec trial on the combined alpha.
+  The environment is prepared: image
+  `riscfree-starter-local:boundedvec-r3-98191b4` (the alpha minus the old
+  fixture's bundle), one-commit checkout `6a17abd`, identity
+  `~/deldir/riscfree-boundedvec-r3/identity`, baseline archive and the
+  recorded differences from the second trial at
+  `/mnt/d/riscfree-archive/experiments/boundedvec-reader-r3-baseline/`.
   - Baseline: CChat's second trial at `62be015` (2 h 06 min, about 340 k
     output and 51 M context tokens, 245 tool calls, 4,492 routine Lean
     lines, of which about 2,300 concern `memmove`; details in
@@ -94,10 +101,11 @@ published 0.1.9 release pinned.
 
 ## Priority 2: production acceptance and Paper 1
 
-- [ ] Accept candidate `98191b4` (or its successor): laptop `all --full`
-  (queued behind the `2c97677` verify unit; log
-  `~/deldir/riscfree-starter-cargo-linking/laptop-98191b4.log`) and hosted
-  push, full (`47723432349`), and fresh-starter (`47723298313`) runs, then
+- [ ] Accept candidate `4b88712`: laptop `all --full` (log
+  `~/deldir/riscfree-starter-cargo-linking/laptop-4b88712.log`), hosted
+  push (`47727563786`), and the `98191b4` full (`47723432349`) and
+  fresh-starter (`47723298313`) runs (the only change since is one solved
+  experiment proof, covered by the push run's experiment verdicts), then
   standalone export, standalone verification, and both image
   architectures. Confirm the [required migration regressions](history.md#required-migration-regressions)
   for Cargo linking: artifact selection, the checked constant pool
@@ -137,7 +145,9 @@ published 0.1.9 release pinned.
   rebuilding it). Audit `verify.just`, `scripts/ci/`, the experiment
   benchmarks, `just full-acceptance-decode`, and the starter's `just
   verify` and `kernel-check`, and add a regression that edits a proof,
-  breaks the build, and confirms replay and audit fail.
+  breaks the build, and confirms replay and audit fail. Independent
+  assignment: [stale-artifacts-assignment.md](stale-artifacts-assignment.md)
+  (worktree not yet created).
 - [ ] Document for agents that `lake build ... 2>&1 | tail` can report exit
   code zero after a failed build: use `set -o pipefail`, keep complete
   logs, and report success or failure explicitly.
@@ -154,7 +164,9 @@ published 0.1.9 release pinned.
   this executable, the premises at each call (alignment, overlap, no-wrap
   bounds, stack budget), and its memory effects (frame and written range).
   Independent assignment:
-  [compiler-helpers-assignment.md](compiler-helpers-assignment.md).
+  [compiler-helpers-assignment.md](compiler-helpers-assignment.md);
+  worktree `../worktrees/riscfree-compiler-helpers` (branch
+  `compiler-helpers` at `98191b4`).
   Keep results out of reader-visible material until the third trial ends.
 
 ## Priority 5: full-domain coverage and symbolic boilerplate
@@ -167,7 +179,9 @@ published 0.1.9 release pinned.
   find, or thinly documented). Propose abstractions for review with line
   counts before and after on the BoundedVec and `popcount128` coverage
   proofs. Independent assignment:
-  [full-domain-coverage-assignment.md](full-domain-coverage-assignment.md).
+  [full-domain-coverage-assignment.md](full-domain-coverage-assignment.md);
+  worktree `../worktrees/riscfree-full-domain-coverage` (branch
+  `full-domain-coverage` at `98191b4`).
 - [ ] Measure fresh-reader construction effort for Chat 3's symbolic
   automation and the arithmetic and layout guide (the third trial supplies
   one measurement; do not claim reductions before then).
@@ -182,6 +196,8 @@ published 0.1.9 release pinned.
 
 - [ ] Retire `starter-experiments/bounded-vec` (u32 and Pair) once the new
   u32-only BoundedVec experiment is verified and ready to replace it.
+  Started: the permanent archive is done and the coverage plan is in
+  [bounded-vec-fixture-retirement.md](bounded-vec-fixture-retirement.md).
   - Archive first under `/mnt/d/` and in Git (tag the last revision that
     verifies it), with specifications, proofs, approvals, snapshots, and
     reproduction instructions (revision, image, commands).
