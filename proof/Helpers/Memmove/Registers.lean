@@ -4,9 +4,8 @@ import Riscfree.RV32.CallContract
 /-!
 # Register presence across writes
 
-Generic lemmas the memmove certificate needs, taken from the archived
-fixture's experiment-local `CallerContext` (Chat A, starter 0.1.9), without
-its trap-aware imports.
+Generic lemmas the memmove certificate needs, ported from the maintainer's
+archived memmove fixture (starter 0.1.9), without its trap-aware imports.
 -/
 
 namespace Riscfree.Helpers.Memmove

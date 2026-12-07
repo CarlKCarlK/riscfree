@@ -610,6 +610,24 @@ The review is at
   - `Registers.lean` adds the five `IntegerRegistersPresent` lemmas the
     chain needs, in the RV32 namespace but in this file, so
     `proof/Riscfree/` is unchanged.
+  - Provenance. Every ported file was written by Chat A for starter 0.1.9.
+    The modules themselves say only "ported from the maintainer's archived
+    memmove fixture (starter 0.1.9)", because exported files must not
+    point readers at a solved BoundedVec. This README is not exported, so
+    the exact sources are recorded here:
+
+    | Module | Archived source |
+    |---|---|
+    | `Body.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Body.lean` |
+    | `BulkDispatch.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/BulkDispatch.lean` |
+    | `Call.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Call.lean` |
+    | `Context.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Context.lean` |
+    | `Frame.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Frame.lean` |
+    | `Overlap.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Overlap.lean` |
+    | `Shim.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Tables.lean` |
+    | `ShortDispatch.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/ShortDispatch.lean` |
+    | `WordLoop.lean` | `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/WordLoop.lean` |
+    | `Registers.lean` | the five `IntegerRegistersPresent` lemmas of the same fixture's experiment-local `CallerContext` |
 - `Certificate.lean` (layer 3), theorem `call`:
   - **Trampoline.** `shimDecodes` decodes both trampoline words for every
     `(hi, lo)` through `DecodeClasses.decodeAUIPC`/`decodeJALR`. The

@@ -1,8 +1,7 @@
 import Helpers.Memmove.Body
 import Riscfree.RV32.Entry
 
--- Ported from the archived maintainer fixture
--- `starter-experiments/bounded-vec/solved/proof/Riscfree/RV32/Memmove/Context.lean` (Chat A, starter 0.1.9).
+-- Ported from the maintainer's archived memmove fixture (starter 0.1.9).
 
 namespace Riscfree.Helpers.Memmove
 
