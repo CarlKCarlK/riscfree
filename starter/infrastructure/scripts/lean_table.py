@@ -1,13 +1,13 @@
 """Draft the Lean instruction table of a linked routine.
 
-Usage: python3 infrastructure/scripts/lean_table.py <llvm-objdump> <ELF> <symbol> [--facts]
+Usage: python3 infrastructure/scripts/lean_table.py <llvm-objdump> <ELF> <symbol> [--facts] [--decode]
 
 Reads the routine's words from the ELF symbol table and section headers, as
 the Lean linked-byte check does, decodes each RV32IM word's fields into the
 Sail instruction AST, and prints a `def instructions` to paste into the
 routine's `Code.lean`. The disassembly appears only as comments.
 
-Nothing here is trusted. `decode_table` checks in Lean's kernel that Sail
+`decode_table_fast` checks in Lean's kernel that Sail
 decodes every word to the AST written next to it, and `just prove` checks
 that the words are exactly the linked bytes.
 
@@ -17,9 +17,12 @@ and the `unimp` trap marker are drafted, with the classification of
 names the word, its byte offset, its disassembly, and its excluded family: no
 table is printed, because no proof can cover such a routine.
 
-`--words <hex word>...` prints the AST of each word, or `unsupported: <family>`,
-for the agreement tests. `--facts` also drafts lemmas for the table length,
-instruction indexing, sign-extended immediates, and direct targets.
+`--words <hex word>...` queries the base classifier for agreement tests. It
+prints an AST or `unsupported: <family>` for each word. The linked-table
+draft also rejects encodings that Sail interprets as extension hints.
+`--facts` drafts lemmas for the table length, instruction indexing,
+sign-extended immediates, and direct targets.
+`--decode` adds the Sail decoding proof draft for the table.
 """
 
 import argparse
@@ -45,6 +48,7 @@ def main() -> int:
     parser.add_argument("elf", type=Path)
     parser.add_argument("symbol")
     parser.add_argument("--facts", action="store_true")
+    parser.add_argument("--decode", action="store_true")
     arguments = parser.parse_args()
     symbol = arguments.symbol
     words = linked_words(arguments.elf, symbol)
@@ -54,6 +58,9 @@ def main() -> int:
     for index, word in enumerate(words):
         comment = comments[index] if index < len(comments) else ""
         try:
+            hint = shadowing_hint(word)
+            if hint is not None:
+                raise Unsupported(hint)
             ast = sail_ast(word)
         except Unsupported as family:
             print(f"{symbol}: instruction {index} (byte offset {4 * index}): word 0x{word:08x} "
@@ -70,7 +77,33 @@ def main() -> int:
     if arguments.facts:
         print()
         print("\n".join(instruction_facts(instructions)))
+    if arguments.decode:
+        print()
+        print("\n".join(decoding_proof(TRAP_WORD in words)))
     return 0
+
+
+def decoding_proof(has_trap: bool) -> list[str]:
+    facts = "[privilege, landingPad, misaRead, multiply]"
+    if has_trap:
+        return [
+            "-- Import Riscfree.RV32.DecodeFast and Riscfree.RV32.Trap.",
+            "theorem linkedWordsDecode (state : Machine)",
+            "    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)",
+            "    (landingPad : get_xLPE .Machine state = .ok false state)",
+            "    {misa : RegisterType Register.misa}",
+            "    (misaRead : Sail.readReg Register.misa state = .ok misa state)",
+            "    (multiply : _get_Misa_M misa = 1#1) :",
+            "    ∀ entry ∈ instructions, entry.1 ≠ trapWord →",
+            "      ext_decode entry.1 state = .ok entry.2 state := by",
+            f"  decode_table_fast_without_traps instructions {facts}",
+        ]
+    return [
+        "-- Import Riscfree.RV32.DecodeFast and Riscfree.RV32.CallContract.",
+        "theorem linkedWordsDecode : TableDecodes instructions := by",
+        "  intro state privilege landingPad misa misaRead multiply",
+        f"  decode_table_fast instructions {facts}",
+    ]
 
 
 SIGNED_IMMEDIATES = {"ITYPE": 12, "LOAD": 12, "STORE": 12, "JALR": 12, "BTYPE": 13, "JAL": 21}
@@ -128,12 +161,13 @@ def linked_words(elf: Path, symbol: str) -> list[int]:
 
 def disassembly(objdump: str, elf: str, symbol: str) -> list[str]:
     output = subprocess.check_output(
-        [objdump, "-d", "--no-show-raw-insn", f"--disassemble-symbols={symbol}", elf], text=True)
+        [objdump, "-d", "--mattr=+m", "--no-show-raw-insn", f"--disassemble-symbols={symbol}", elf], text=True)
     lines = []
     for line in output.splitlines():
         address, separator, text = line.partition(":")
-        if separator and address.strip() and all(c in "0123456789abcdef" for c in address.strip()) \
-                and not text.strip().startswith("<"):
+        address = address.strip()
+        if separator and address and all(character in "0123456789abcdef" for character in address):
+            # Preserve slots such as <unknown> so later comments stay aligned.
             lines.append(" ".join(text.split()))
     return lines
 
@@ -163,8 +197,18 @@ MUL = {0: (".Low", ".Signed", ".Signed"), 1: (".High", ".Signed", ".Signed"),
 TRAP_WORD = 0xc0001073
 
 
+def shadowing_hint(word: int) -> str | None:
+    """Recognize Sail's prefetch and non-temporal hints before base decoding."""
+    selector = bits(word, 24, 20)
+    if bits(word, 14, 0) == 0x6013 and selector in (0, 1, 3):
+        return "a Zicbop prefetch hint"
+    if bits(word, 31, 25) == 0 and bits(word, 19, 0) == 0x33 and selector in (2, 3, 4, 5):
+        return "a Zihintntl non-temporal locality hint"
+    return None
+
+
 def sail_ast(word: int) -> str:
-    """The Sail AST of a supported word; raises `Unsupported` for any other word."""
+    """The base-classifier AST or the trap placeholder for a nominally supported word."""
     if word == TRAP_WORD:
         # Lean's runtime cannot construct the actual Sail CSRReg AST.
         return f".ILLEGAL 0x{TRAP_WORD:x}"

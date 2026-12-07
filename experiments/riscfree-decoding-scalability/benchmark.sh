@@ -33,6 +33,9 @@ measure() {
 
 build() {
     local module="$1"
+    # Remove the old artifact first, so a failed build cannot leave a stale
+    # one for a later replay or audit to check in place of the current source.
+    rm -f -- "$module.olean"
     measure "$phase.build.$module" lean --tstack=400000 -o "$module.olean" "$module.lean"
 }
 

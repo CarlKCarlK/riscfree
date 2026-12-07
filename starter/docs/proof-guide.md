@@ -30,7 +30,7 @@ for all 45 mnemonics, their step lemmas, and the execution assumptions.
 it decodes to. Paste it into a file of this shape:
 
 ```lean
-import Riscfree.RV32.Decode
+import Riscfree.RV32.DecodeFast
 import Riscfree.RV32.CallContract
 
 namespace Routines.<Name>
@@ -43,7 +43,7 @@ def instructions : Code :=
 
 theorem linkedWordsDecode : TableDecodes instructions := by
   intro state privilege landingPad misa misaRead multiply
-  decode_table instructions [privilege, landingPad, misaRead, multiply]
+  decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
 
 def program : Program := ⟨instructions, []⟩
 
@@ -56,8 +56,13 @@ def linkedImage : ExecutableImage :=
 end Routines.<Name>
 ```
 
-`decode_table` checks Sail's decoder in Lean's kernel. `just prove` checks
-this theorem's type and compares the table's words to the linked bytes.
+Use `just draft-table <symbol> decode` to draft the table and its decoding
+proof together. `decode_table_fast` applies reusable Sail decoding theorems
+and uses the existing checked decoder if the theorem does not apply. The
+proof checks the exact Sail AST, including decoder precedence for prefetch
+and non-temporal locality hints. The multiplication, division, and
+remainder theorems require a readable `misa` with M enabled. `just prove`
+checks this theorem's type and compares the table's words to the linked bytes.
 Use `nm -S` and `readelf -lWS` on the ELF produced by
 `infrastructure/scripts/build_harness.py infrastructure/emulator` to find the
 absolute entry, helper and constant addresses and the physical load ranges.
@@ -66,7 +71,7 @@ includes the whole eligible constant section when present.
 
 If the table contains the `unimp` trap placeholder, import `Riscfree.RV32.Trap`,
 add `entry.1 ≠ trapWord →` before the decoding equality, and use
-`decode_table_without_traps`. Use `Platform.fetchAndDecodeOrdinary` and prove
+`decode_table_fast_without_traps`. Use `Platform.fetchAndDecodeOrdinary` and prove
 that each reached entry is ordinary. `trapStops` describes what happens if
 execution reaches the trap word.
 

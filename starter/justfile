@@ -52,7 +52,8 @@ draft-table symbol mode="table":
     case {{quote(mode)}} in
         table) ;;
         facts) options+=(--facts) ;;
-        *) echo 'Usage: just draft-table <symbol> [table|facts]' >&2; exit 2 ;;
+        decode) options+=(--decode) ;;
+        *) echo 'Usage: just draft-table <symbol> [table|facts|decode]' >&2; exit 2 ;;
     esac
     built=$({{harness}})
     mapfile -t paths <<< "$built"

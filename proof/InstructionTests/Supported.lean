@@ -1,3 +1,4 @@
+import Riscfree.RV32.DecodeFast
 import Riscfree.RV32.Trap
 import InstructionTests.Harness
 
@@ -99,6 +100,20 @@ theorem encodingsDecode (state : Machine) {misa : RegisterType Register.misa}
     ∀ entry ∈ encodings, ext_decode entry.1 state = .ok entry.2 state := by
   decode_table encodings [privilege, landingPad, misaRead, multiply]
 
+-- The same table through the reusable agreement theorems alone, with no
+-- fallback to the checked decoder: a regression test for every mnemonic's
+-- theorem in `Riscfree.RV32.DecodeClasses`.
+theorem encodingsDecodeByClass (state : Machine) {misa : RegisterType Register.misa}
+    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
+    (landingPad : get_xLPE .Machine state = .ok false state)
+    (misaRead : Sail.readReg Register.misa state = .ok misa state)
+    (multiply : _get_Misa_M misa = 1#1) :
+    ∀ entry ∈ encodings, ext_decode entry.1 state = .ok entry.2 state := by
+  unfold encodings
+  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+  repeat' apply And.intro
+  all_goals decode_word_class [privilege, landingPad, misaRead, multiply]
+
 theorem encodingsSupported : ∀ entry ∈ encodings, Supported entry.1 entry.2 := by
   decide +kernel
 
@@ -106,6 +121,66 @@ theorem encodingsCover :
     ∀ mnemonic ∈ Mnemonic.all, ∃ entry ∈ encodings,
       (classify entry.1).map Fields.mnemonic = some mnemonic := by
   decide +kernel
+
+-- This concrete machine supplies the common premises for all operand values.
+private def decodeWitness : Machine :=
+  { (default : Machine) with
+    regs := (((∅ : Std.ExtDHashMap Register RegisterType).insert Register.cur_privilege
+      .Machine).insert Register.mseccfg (0 : BitVec 64)).insert Register.misa (0x40001100 : BitVec 32) }
+
+theorem encodingsDecodeOnWitness :
+    ∀ entry ∈ encodings, ext_decode entry.1 decodeWitness = .ok entry.2 decodeWitness := by
+  apply encodingsDecodeByClass (misa := 0x40001100)
+  · apply readReg_succ.mpr
+    simp [decodeWitness, Std.ExtDHashMap.get?_insert]
+  · have configRead : Sail.readReg Register.mseccfg decodeWitness = .ok 0 decodeWitness := by
+      apply readReg_succ.mpr
+      simp [decodeWitness, Std.ExtDHashMap.get?_insert]
+    simp [get_xLPE, configRead]
+    decide
+  · apply readReg_succ.mpr
+    simp [decodeWitness]
+  · decide
+
+-- The class tactic refuses a shadowed base AST. The checked fallback still
+-- proves the real Sail AST for these words outside the ordinary table domain.
+set_option maxRecDepth 32768 in
+set_option maxHeartbeats 4000000 in
+example (state : Machine)
+    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
+    (landingPad : get_xLPE .Machine state = .ok false state) :
+    ext_decode 0x00006013 state = .ok (.ZICBOP (.PREFETCH_I, reg 0, 0)) state := by
+  fail_if_success
+    have : ext_decode 0x00006013 state = .ok (.ITYPE (0, reg 0, reg 0, .ORI)) state := by
+      decode_word_class [privilege, landingPad]
+  have _agreement := DecodeClasses.decodePrefetch 0x00006013 state .PREFETCH_I
+    (by decide) (by decide) (by rfl)
+  decode_word_fast [privilege, landingPad]
+
+set_option maxRecDepth 32768 in
+set_option maxHeartbeats 4000000 in
+example (state : Machine)
+    (privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
+    (landingPad : get_xLPE .Machine state = .ok false state) :
+    ext_decode 0x00200033 state = .ok (.NTL .NTL_P1) state := by
+  fail_if_success
+    have : ext_decode 0x00200033 state = .ok (.RTYPE (reg 2, reg 0, reg 0, .ADD)) state := by
+      decode_word_class [privilege, landingPad]
+  have _agreement := DecodeClasses.decodeNtl 0x00200033 state .NTL_P1
+    (by decide) (by decide) (by decide) (by rfl)
+  decode_word_fast [privilege, landingPad]
+
+-- With M disabled in `misa`, the class tactic must refuse the DIV theorem.
+-- The premises are used only inside `fail_if_success`, hence the `_` names.
+example (state : Machine)
+    (_privilege : Sail.readReg Register.cur_privilege state = .ok .Machine state)
+    (_landingPad : get_xLPE .Machine state = .ok false state)
+    (_misaRead : Sail.readReg Register.misa state = .ok (0x40000100 : BitVec 32) state) :
+    True := by
+  fail_if_success
+    have : ext_decode 0x02c5c533 state = .ok (.DIV (reg 12, reg 11, reg 10, false)) state := by
+      decode_word_class [_privilege, _landingPad, _misaRead]
+  trivial
 
 -- Directly constructed words from every excluded family.
 def excludedWords : List (BitVec 32) :=

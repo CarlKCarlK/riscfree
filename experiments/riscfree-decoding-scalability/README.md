@@ -151,6 +151,96 @@ the three standard Lean axioms and Sail's existing
 audited separately because the two original baseline artifacts used the
 same declaration names.
 
+## RV32IM agreement theorems (candidate)
+
+<!-- TODO0 Make every verification and benchmark script stop on a failed build before kernel replay or audit, and never let replay of a stale artifact pass for verification of current source. -->
+
+[DecodeClasses](../../proof/Riscfree/RV32/DecodeClasses.lean) proves one
+theorem per supported mnemonic, 45 in all, against the pinned Sail
+decoder. Operand fields stay symbolic. Each theorem's conclusion is the
+exact `ext_decode` result AST and unchanged state. The premises are
+machine privilege, the disabled landing pad, and the dispatch fields. M
+mnemonics also need a readable `misa` with M enabled. One `elab` tactic
+derives the slice projections and earlier-pattern rejections from a fixed
+guard list. The guard list only steers proof search: `simp` still unfolds
+Sail's full decoder in its branch order. `decodePrefetch` and `decodeNtl`
+give the higher-priority Sail results for the two overlaps above.
+
+[DecodeFast](../../proof/Riscfree/RV32/DecodeFast.lean) adds these tactics:
+
+- `decode_word_class` uses the classifier only to choose a theorem name.
+  It applies that theorem to the literal word and closes each premise from
+  the supplied facts or with `decide`. It fails if no theorem applies, as
+  for the shadowed words and an M word whose `misa` has M disabled.
+- `decode_word_fast`, `decode_table_fast`, and
+  `decode_table_fast_without_traps` try `decode_word_class` first and fall
+  back to the existing checked `decode_word`.
+
+The existing tactics and published tables are unchanged. The drafter
+(`just draft-table <symbol> decode`) can now draft the fast proof. It
+rejects the Zicbop and Zihintntl hint encodings with a named family. It
+keeps `<unknown>` objdump slots so later comments stay aligned. It passes
+`--mattr=+m` so M comments disassemble.
+
+### Measurements on the mixed RangeInsert table
+
+`mixed.sh` drafts the published 117-word `RangeInsert.DeleteTable`, which
+mixes ALU, memory, branch, jump and trap entries, into scratch modules.
+It keeps the original statement and trap premise. Timings use
+`nice -n 19 ionice -c3 taskset -c 16-23` on the desktop, from base revision
+`68731de` plus this candidate.
+
+| Proof of the 117-word table | Compilation | Independent replay |
+| --- | ---: | ---: |
+| Existing `decode_word_normal_form` per entry | 143.95 s | 172.63 s |
+| Same, after a one-word edit | 140.29 s | 134.75 s |
+| `decode_table_fast_without_traps` | 6.16 s | 4.60 s |
+| Same, after a one-word edit | 6.33 s | 4.72 s |
+| Class theorems only, no fallback (`MixedStrict`) | 5.74 s | 4.11 s |
+| One-time `DecodeClasses` (45 theorems + 2 overlaps) | 17.18 s wall, 28.47 s user | 10.34 s |
+| One-time `DecodeFast` | 5.22 s | 3.99 s |
+
+Both fast runs prove every ordinary entry through a class theorem. Most of
+their remaining time is import cost. The baseline imports
+`Riscfree.RV32.Decode`, whose normal-form bootstrap was already built, so
+the comparison excludes that one-time cost for both paths.
+
+### Tests
+
+- `InstructionTests.Supported` keeps `encodingsDecode` on the original
+  `decode_table` and adds `encodingsDecodeByClass`. That theorem proves the
+  same 56 encodings, covering all 45 mnemonics, through class theorems
+  alone. A concrete machine (`encodingsDecodeOnWitness`) satisfies all the
+  premises together. Negative tests check that the class tactic refuses
+  the base ORI and ADD ASTs for the shadowed words, and that the checked
+  fallback proves the Sail ZICBOP and NTL results. Another test checks that
+  the tactic refuses DIV when `misa` disables M. With both table proofs,
+  the module compiled in 188.66 s and replayed in 68.17 s. The class
+  theorem alone accounts for about 10 s of that.
+- `mixed.sh checks` builds and replays an extract of those tests without
+  the slow theorem (9.86 s and 4.73 s) and the strict table. It then
+  replays `DecodeClasses` and `DecodeFast` and audits six modules: 234
+  declarations use Lean's three standard axioms and Sail's one existing
+  extern.
+- An axiom audit of `InstructionTests.Supported`, `DecodeClasses`,
+  `DecodeFast`, and the three mixed tables passed. Its 276 declarations
+  use Lean's standard axioms and 69 existing Sail extern stubs, which come
+  in through the trap and step imports.
+- `scripts/check_proof_sources.py` passed: 193 files have no forbidden
+  shortcuts. `scripts/check_instruction_agreement.py` passed: 56 encodings
+  and 44 excluded words agree, and on 181,072 generated words the drafter,
+  `classify`, and LLVM agree.
+
+The scripts stop at the first failed command (`set -euo pipefail`). They
+now delete a module's old `.olean` before rebuilding it, so a failed build
+cannot leave a stale artifact for a later replay or audit.
+
+```sh
+bash experiments/riscfree-decoding-scalability/mixed.sh baseline
+bash experiments/riscfree-decoding-scalability/mixed.sh fast
+bash experiments/riscfree-decoding-scalability/mixed.sh checks
+```
+
 ## Integration proposal for Chat 1
 
 - Use independently checked chunks for routine tables that dominate build and

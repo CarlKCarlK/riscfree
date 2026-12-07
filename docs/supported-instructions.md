@@ -30,6 +30,20 @@ into `x0` still performs the memory access. `Platform.ret` covers
 in `JumpLink` and `Step.jalrLink` in `Steps` cover linking jumps.
 M-extension routines need decoding premises that enable M in `misa`.
 
+Import `Riscfree.RV32.DecodeFast` to use the reusable Sail agreement
+proofs for all 45 mnemonics. Each theorem checks the exact AST and resulting
+state for symbolic operand fields. The fast tactic uses the original
+checked decoder whenever it cannot apply a reusable theorem.
+
+Sail gives Zicbop prefetch priority over overlapping `ori x0, rs1, imm`
+encodings and Zihintntl priority over overlapping `add x0, x0, rs2` encodings.
+The table drafter reports these as extension hints. The Lean decoding proof
+checks that the listed AST follows Sail's precedence. An `auipc` encoding
+also shares a pattern with LPAD. The machine privilege and disabled
+landing-pad premises account for that path. Multiplication checks Sail's
+M-or-Zmmul guard. In the pinned model Zmmul inherits the M enable bit, which
+also controls division and remainder.
+
 Unsupported encodings include compressed or longer instructions, CSR and
 privileged instructions, `ecall`, `ebreak`, fences, atomics and reservations,
 floating-point and vector instructions, RV64-only instructions, other
