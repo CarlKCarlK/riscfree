@@ -58,6 +58,7 @@ prove:
     set -euo pipefail
     just audit-proofs
     just model-imports
+    just closure-exclusion
     python3 scripts/check_helper_tables.py --self-test
     just --no-deps instruction-agreement
     just axiom-paths
@@ -101,6 +102,10 @@ prove:
 # Check that the byte-memory models, which approved statements may use, import nothing machine-specific. Run after `build-proofs`.
 model-imports:
     lake env lean -DwarningAsError=true scripts/ModelImports.lean
+
+# Check that the starter's approval digest rejects closures that reach a helper certificate or a proof-only lemma library. Run after `build-proofs`.
+closure-exclusion:
+    scripts/check-closure-exclusion.sh
 
 # Full acceptance only: build the exhaustive decoding regression, audit its
 # axioms, and replay it through Lean's kernel. Not part of `prove`.
