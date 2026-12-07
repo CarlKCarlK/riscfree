@@ -1,7 +1,9 @@
 # Stale verification artifacts
 
-Baseline `98191b4` on `starter-cargo-linking`. This investigation is on the
-local `stale-artifacts` branch.
+Rebased onto `cb360cb` (`origin/main`, incorporating merged `080cb6a` / `v0.1.10`;
+original baseline `98191b4` preserved at local ref
+`refs/backups/stale-artifacts-fefbf7f`). This integration series is on the
+local `stale-artifacts` branch for `v0.1.11`.
 
 An older `.olean` can survive a failed Lean build. The regression saves and
 restores an artifact and its Lake trace, then breaks the source without
@@ -132,17 +134,24 @@ nice -n 19 ionice -c3 taskset -c 8-15 bash \
 
 ## Integration
 
-Local commits on `stale-artifacts` (on top of `98191b4`):
+Local commits on `stale-artifacts` (rebased onto `cb360cb` / `v0.1.10`):
 
-1. `b0f7196` — Guard proof audits, replays, and starter verify against stale artifacts
-2. `bd589e4` — Rehash Lean modules in starter fixture and export checks
-3. `a87c398` — Rebuild benchmark imports and scratch modules before replay or audit
-4. (This commit) — Add stale-artifact regression test and findings report
+1. `780a337` — Guard proof audits, replays, and starter verify against stale artifacts
+2. `04288e9` — Rehash Lean modules in starter fixture and export checks
+3. `4de0bc0` — Rebuild benchmark imports and scratch modules before replay or audit
+4. `f6788b7` — Add stale-artifact regression test and findings report
+5. `1572517` — Wait for declaration audit before axiom-paths rehash in verify_starter.sh
+6. (This commit) — Record `v0.1.10` rebase validation and integration commit list
 
-Review the local commits on `stale-artifacts` and cherry-pick them in order
-onto the maintained candidate after owner and maintainer review. The
-candidate must include the rebased fixed-constants fixture from
-`080cb6a`. Export a fresh starter, seed it from that candidate's Lake build,
-and repeat the regression before launching the candidate's hosted and
-laptop gates. Coordinate reader visibility and shared refs through the
-maintainer.
+Rebased validation on `1572517` (cores 8–15, `nice -n 19 ionice -c3`,
+`LEAN_NUM_THREADS=4`, logs in `~/deldir/riscfree-stale-artifacts/rebase-080cb6a/`):
+
+- Root `just prove`: PASS (170.54 s)
+- Clean starter export (`just export-starter`) + `seed_starter_artifacts.py`: PASS
+- Fresh starter `just verify`: PASS (total 201.75 s / wall 201.81 s; `Declaration axiom audit` 25.05 s completed before `Executed-instruction axiom audit` 12.65 s)
+- `experiments/riscfree-stale-artifacts/regression.sh` (default checked-in fixed-constants patch): PASS (187.76 s; all 8 cases rejected at build)
+- `scripts/starter-fixed-regressions.sh` (positive fixed-constants + negative four-222): PASS (318.56 s)
+- `scripts/check-starter-export-intent.sh` and `scripts/check-starter-linked-call.sh`: PASS
+- `scripts/build-concrete-fixtures.sh` (clean worktree end-to-end): PASS (429.06 s)
+
+Ready for `v0.1.11` integration on `main` after maintainer review.
