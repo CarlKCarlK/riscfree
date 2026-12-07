@@ -168,6 +168,15 @@ Distinguish three milestones: local alpha (suitable for independent reader
 experiments), locally accepted production candidate, and public release.
 Report local and public status separately.
 
+- [ ] TODO0 Make every verification and benchmark script stop on a failed
+  build before kernel replay or audit; never let replay of a stale artifact
+  pass for verification of current source. Chat 2's decoding scripts now
+  delete a module's `.olean` before rebuilding it, but downstream stale
+  artifacts remain a gap (for example, `mixed.sh checks` audited
+  `MixedFast` without rebuilding it). Audit `verify.just`, `scripts/ci/`,
+  the experiment benchmarks, and the starter's `just verify` and
+  `kernel-check` for the same hazard, and add a regression that edits a
+  proof, breaks the build, and confirms replay and audit fail.
 - [ ] Establish a fast, reproducible desktop alpha procedure. Investigate
   incremental patching of the previous image and reuse of compatible Lake
   artifacts. Require source and artifact correspondence and a passing
