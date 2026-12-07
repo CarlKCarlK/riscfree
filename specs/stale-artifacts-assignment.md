@@ -6,6 +6,11 @@ Baseline: `98191b4` on `starter-cargo-linking`. Branch `stale-artifacts`,
 worktree `../worktrees/riscfree-stale-artifacts` (the maintainer creates both
 and copies a compatible `.lake`).
 
+Maintainer guidance during the work is in
+`~/deldir/riscfree-stale-artifacts/maintainer-notes.md`. Read it before
+starting and recheck it for new dated entries. Report through local commits
+and the findings report below.
+
 ## Goal
 
 Never let replay or audit of a stale build artifact pass as verification of
