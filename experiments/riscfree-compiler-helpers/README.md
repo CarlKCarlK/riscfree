@@ -707,3 +707,56 @@ The review is at
   fixture's 200.7 s and 93.0 s.
   - Estimate: about 200 lines for the caller and a few seconds of build
     beyond import loading.
+
+### Step 4: closure exclusion, the helper resolver, and starter wiring
+
+Every change below is trusted checker code or its wiring. Each one can only
+add rejections; none can make a check pass that failed before.
+
+- `1edac90` (starter): `StatementDigest` rejects any import or declaration
+  in a specification's closure from a module under `Helpers`, `Memory` or
+  `HelperExperiments`. Prefixes match whole name components.
+  - `exclusionSelfTest` runs first in `RoutineChecks.selfTests`. Its line
+    does not end in ": rejected as expected", so the starter's count of
+    expected rejections is unchanged.
+  - Tested in a scratch copy: the original and modified digests of
+    `popcount128` are identical, and a mutant without `Helpers` fails the
+    self-test.
+- `de56e02` (root): `just closure-exclusion`, run by `prove`. It loads the
+  starter's `StatementDigest` with the certificate, the lemmas, the model
+  and the approved spec imported.
+  - It rejects a closure that uses `Riscfree.Helpers.Memmove.frame`, a
+    closure that uses `Riscfree.Mem.moveByte`, and a spec that imports the
+    certificate.
+  - It accepts a closure that uses `Riscfree.Mem.move`.
+- `c046932` (root): `proof/Helpers/Resolve.lean` and `just
+  helper-resolver`, run by `prove`.
+  - `resolve` finds the body by its demangled path with crate
+    disambiguators removed, and requires exactly one match.
+    `verifyElfSymbol` checks its size and bytes.
+  - It requires one 8-byte `memmove` whose words are exactly
+    `shimUpperWord hi` and `shimJumpWord lo`, and whose target is the body.
+  - `checkRegistry` fails closed on duplicate paths or shims, an empty body,
+    or a certificate that is not a theorem.
+  - The test links the synthetic caller with the pinned toolchain and
+    resolves `hi = 0`, `lo = 0x278`. It rejects six corrupted copies for
+    the expected reason: a missing body, a duplicate path, a wrong size,
+    one changed body word, a moved trampoline target, and a shim that is
+    not `auipc t1`.
+  - It uses a new `corrupt_elf.py set-size`.
+  - No acceptance path uses it yet. Wiring it into `RoutineChecks` (see
+    step 6) could make something pass that fails today, so that needs
+    owner review.
+- `46abccb` (starter, local only and not exported): the starter
+  lakefile builds `Memory.+` and `Helpers.+`, and the export allowlist
+  includes both.
+  - Tested with `scripts/export_starter.py --allow-dirty` into a scratch
+    directory. The content checks passed, and the helper modules built in
+    the exported layout.
+  - The export allowlist does not include `proof/HelperExperiments/`.
+- Checks (logs in `step4/`):
+  - proof sources OK (211 files), helper tables OK, full build OK, model
+    imports OK;
+  - axiom audit OK (211 modules, the same 72 axioms);
+  - `Helpers.Resolve` replays in 4.5 s;
+  - closure exclusion: 3 expected rejections; resolver: 6.
