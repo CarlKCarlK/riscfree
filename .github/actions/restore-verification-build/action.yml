@@ -19,5 +19,7 @@ runs:
       run: |
         archive="$RUNNER_TEMP/verification-build"
         test "$(git rev-parse HEAD)" = "$(cat "$archive/verification-source")"
+        # A matching commit identifies the archive. Each consuming check
+        # still validates its own Lake targets with --rehash before use.
         tar --extract --zstd --file "$archive/verification-lake.tar.zst"
         rm -- "$archive/verification-source" "$archive/verification-lake.tar.zst"

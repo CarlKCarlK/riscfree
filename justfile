@@ -101,7 +101,7 @@ prove:
 full-acceptance-decode:
     #!/usr/bin/env bash
     set -euo pipefail
-    lake build FullAcceptance
+    just build-proofs FullAcceptance +FullAcceptance.SupportedDecode
     lake env lean --run scripts/AxiomAudit.lean FullAcceptance.SupportedDecode
     lake env lean --run scripts/KernelCheck.lean FullAcceptance.SupportedDecode
 
@@ -116,7 +116,7 @@ instruction-agreement: build-proofs
 # Explain each axiom the verified routines' theorems reach, and fail unless the executed instructions reach only the expected ones.
 # One process imports every module once and runs each `--module` check with its own flags.
 axiom-paths:
-    lake env lean --run scripts/AxiomPaths.lean \
+    just axiom-paths-for \
         --module RawVec.Shim Riscfree.RawVec.rawVecU32InsertSailCorrect Riscfree.RawVec.callRawVecU32InsertSailCorrect {{ axiom-path-flags }} \
         --module RawVec.PairInsert Riscfree.RawVec.PairInsert.rawVecPairInsertSailCorrect {{ axiom-path-flags }} \
         --module RawVec.U32Remove Riscfree.RawVec.U32Remove.rawVecU32RemoveSailCorrect {{ axiom-path-flags }} \
@@ -136,7 +136,7 @@ axiom-paths:
 
 # Check the reachable axioms of the new step theorems and their Sail executors.
 instruction-axiom-paths:
-    lake env lean --run scripts/AxiomPaths.lean \
+    just axiom-paths-for \
         --module Riscfree.RV32.Instructions {{ prepend("Riscfree.RV32.Step.", "or ori sll srl sra srai slt slti blt bge mulh mulhsu mulhu div divu rem remu lb lbu lh lhu sb sh nop jalLink") }} \
         --block LeanRV32D.Functions.execute \
         {{ prepend("--root LeanRV32D.Functions.execute_", "RTYPE ITYPE SHIFTIOP BTYPE MUL DIV REM LOAD STORE JAL") }} \

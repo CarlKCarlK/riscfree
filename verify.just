@@ -14,12 +14,11 @@ audit-proofs:
     set -euo pipefail
     just fetch-proof-deps
     python3 "{{verify-scripts}}/check_proof_sources.py"
-    just build-proofs
     just axiom-audit
 
-# Audit the axioms that the built proofs' declarations reach. Run after `build-proofs`.
+# Build the proofs, then audit the axioms their declarations reach.
 [private]
-axiom-audit:
+axiom-audit: build-proofs
     #!/usr/bin/env bash
     set -euo pipefail
     dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
@@ -52,20 +51,26 @@ kernel-check jobs="auto":
         (( jobs < 1 )) && jobs=1
     fi
     echo "kernel-check: $jobs parallel replays" >&2
+    modules=$(just proof-targets |
+        sed -e 's/^+//' -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g' | sort -u)
+    # Put the slow modules first, but require them to be in the build's list.
+    for module in {{ slowest-replays }}; do
+        if ! grep -Fxq -- "$module" <<< "$modules"; then
+            printf 'kernel-check: %s is outside the proof build\n' "$module" >&2
+            exit 1
+        fi
+    done
     results=$(mktemp -d)
+    trap 'rm -r -- "$results"' EXIT
     status=0
-    dependency_modules=$(python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules)
-    { printf '%s\n' {{ slowest-replays }}; \
-        { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
-        printf '%s\n' "$dependency_modules"; } | sort | \
-        grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
+    { printf '%s\n' {{ slowest-replays }}; printf '%s\n' "$modules"; } | \
+        awk 'NF && !seen[$0]++' | \
         xargs -P "$jobs" -I {} sh -c '/usr/bin/time -o "$2/$1.time" -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {} "$results" ||
         status=$?
     # Each replay writes its own result: parallel replays writing one stream
     # interleave and can lose lines, which made the count unreliable.
     cat "$results"/*.time
     echo "kernel-check: $(find "$results" -name '*.time' | wc -l) modules replayed" >&2
-    rm -r "$results"
     exit "$status"
 
 # The starter may have been cloned after the container's entry point ran.
@@ -95,9 +100,40 @@ fetch-proof-deps: seed-proof-cache
         exit 1
     fi
 
+# List every module the declaration audit and kernel replay read: each file
+# under `proof/`, including those the default targets' roots do not import,
+# and the audited mathematical dependency modules.
+[private]
+proof-targets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {
+        find proof -name '*.lean'
+        python3 "{{verify-scripts}}/check_proof_sources.py" --dependency-modules | sed '/^$/d; s/^/+/'
+    } | sort -u
+
+# Derive the build targets from the same module arguments the checker reads.
+[private]
+[positional-arguments]
+axiom-paths-for *arguments:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    targets=()
+    arguments=("$@")
+    for index in "${!arguments[@]}"; do
+        if [[ "${arguments[index]}" == --module ]]; then
+            targets+=("+${arguments[index + 1]}")
+        fi
+    done
+    if (( ${#targets[@]} )); then
+        lake build --rehash "${targets[@]}"
+    fi
+    lake env lean --run "{{verify-scripts}}/AxiomPaths.lean" "$@"
+
 # Fetch Mathlib's official artifacts when needed, then build the project proofs.
 [private]
-build-proofs: seed-proof-cache
+[positional-arguments]
+build-proofs *targets: fetch-proof-deps
     #!/usr/bin/env bash
     set -euo pipefail
     mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }
@@ -131,4 +167,8 @@ build-proofs: seed-proof-cache
         done
         printf '%s\n' "$pins" > "$marker"
     fi
-    lake build --rehash
+    targets=$(just proof-targets)
+    mapfile -t targets <<< "$targets"
+    # Use explicit module targets as well as the package's default build.
+    # Lake must resolve and validate each artifact the checkers will read.
+    lake build --rehash @ "${targets[@]}" "$@"

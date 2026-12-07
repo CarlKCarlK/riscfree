@@ -124,7 +124,7 @@ check_axiom_paths() {
         flags+=(--restricted-only)
     fi
     mapfile -t arguments < "$logs/axiom-path-arguments" &&
-        lake env lean --run infrastructure/scripts/AxiomPaths.lean "${flags[@]}" "${arguments[@]}"
+        just axiom-paths-for "${flags[@]}" "${arguments[@]}"
 }
 
 # Stream the one-time copy even in quiet mode and keep its diagnostics.
@@ -152,8 +152,9 @@ wait "$harness_job" || harness_status=$?
 report_stage harness "RV32IM harness build" "$harness_status"
 if (( build_status != 0 )); then exit "$build_status"; fi
 
-# The declaration audit is independent of the linked-code checks.
-timed "$logs/axiom-audit.elapsed" just axiom-audit > "$logs/axiom-audit.log" 2>&1 &
+# The declaration audit is independent of the linked-code checks. The build
+# stage above built its modules, so do not start a second, concurrent build.
+timed "$logs/axiom-audit.elapsed" just --no-deps axiom-audit > "$logs/axiom-audit.log" 2>&1 &
 audit_job=$!
 routine_status=$harness_status
 if (( harness_status == 0 )); then
