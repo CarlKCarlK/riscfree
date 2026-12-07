@@ -421,6 +421,21 @@ formal statement before relying on a certificate.
   behavior and obtain human approval of the new formal statement.
 - [ ] Align the published walkthrough with the final Rust example in a
   subsequent starter release if necessary.
+- [ ] Repeat the independent BoundedVec verification experiment on the
+  combined alpha that contains Chat 2's decoding improvements and Chat 3's
+  symbolic automation (integrated on `starter-cargo-linking` as `2fe3658`
+  and `f647597`). The decoding work must be reviewed and integrated first.
+  - Baseline: CChat's completed experiment at `62be015`.
+  - Use the same Rust source and tests and equivalent approved
+    specifications. Start a fresh agent with no access to the baseline
+    solution, the archived fixture, approval snapshots, or other solution
+    artifacts, as for the second trial.
+  - Compare elapsed time, AI output tokens, cumulative context tokens,
+    tool calls, routine-specific Lean lines, clean and cached verification
+    times, and independent kernel replay time. Record the alpha image,
+    source revisions, prompt, failures, and interventions for both runs.
+  - Preserve both experiments (environments, Git bundles, logs, and
+    reports) as a permanent archive under `/mnt/d/`.
 
 ### Completed reader trials on 0.1.5 (December 3, 2026)
 
