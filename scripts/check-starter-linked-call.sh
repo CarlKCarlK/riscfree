@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the riscfree root after building the Lean modules.
+# Run from the riscfree root to build and check the linked fixtures.
 set -euo pipefail
 
 scratch=${1:?pass a directory for the fixture ELFs}
@@ -22,4 +22,5 @@ build incorrect --cfg wrong_target
 build own-entry --cfg own_entry
 build own-middle --cfg own_middle
 build undeclared --cfg undeclared
+lake build --rehash +InstructionTests.StarterLinkedCall
 RISCFREE_LINKED_CALL_DIR="$scratch" lake env lean -DwarningAsError=true scripts/StarterLinkedCall.lean

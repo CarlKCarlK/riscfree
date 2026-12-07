@@ -54,6 +54,7 @@ expect_failure() {
 }
 
 evaluate_checker() {
+    lake build --rehash +Routines
     { printf 'import Routines\n'
       cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean
       printf '%s\n' "$@"

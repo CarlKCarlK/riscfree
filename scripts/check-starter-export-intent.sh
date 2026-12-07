@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from a built standalone starter export.
+# Run from a standalone starter export.
 set -euo pipefail
 
 scratch=$(realpath -m -- "${1:?pass a scratch directory}")
@@ -87,6 +87,7 @@ rustc --edition=2024 --target=riscv32im-unknown-none-elf --crate-type=lib \
     --emit=obj="$scratch/reachable.o" "$scratch/reachable.rs"
 link reachable reachable
 
+lake build --rehash +Routines
 {
     printf 'import Routines\n'
     cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean
