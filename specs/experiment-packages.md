@@ -112,7 +112,7 @@ specification-development walkthrough.
 - [x] Pass the hosted and guarded laptop checks of integrated 0.1.9
   source `8bd3629` and export `7315dc3`, including all ten experiment
   verdicts and fresh-volume image acceptance. See the
-  [canonical checklist](todo.md#019-experiment-packages).
+  [project history](history.md#019-experiment-packages).
 - [x] Publish and independently check the [version-matched release assets](https://github.com/CarlKCarlK/riscfree-starter/releases/tag/v0.1.9)
   and the production AMD64 and ARM64 image after owner approval. The
   desktop alpha includes proof-free bundles for offline use. The production
