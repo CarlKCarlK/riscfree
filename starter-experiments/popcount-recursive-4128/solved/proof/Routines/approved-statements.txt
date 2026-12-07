@@ -1,0 +1,8 @@
+# Statements a reviewer has approved: <statement> <digest>.
+#
+# Only a person who has read the statement against its English specification
+# records or changes a line here, with `just approve-statement <statement>`.
+# Coding agents must never edit this file or run that recipe. `just prove`
+# fails unless every registered statement has exactly the approved digest.
+popcount128 Routines.Popcount128.Spec 07e103c78df54cbf254d7231d70d9d4c677f071b333a5ad52f49f6f65aa0887b
+# review-snapshot-v1 popcount128 07e103c78df54cbf254d7231d70d9d4c677f071b333a5ad52f49f6f65aa0887b 0644c0ba4b97a7912798f12638eee28c592c75e70ff406c18436ff1b1ee4a44c

@@ -1,0 +1,29 @@
+# The Rust functions whose compiled machine code the Lean proofs verify
+# (`src/lib.rs`), and their test cases (`tests/integration.rs`). The QEMU
+# harness links the library as a normal Cargo dependency. The checker inspects
+# the compiled library object from that build and the linked executable.
+[package]
+name = "riscfree-starter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+members = ["infrastructure/emulator"]
+default-members = ["."]
+
+[profile.dev]
+panic = "abort"
+
+[lib]
+path = "src/lib.rs"
+
+[profile.release]
+# Optimize for size, as embedded code often does. Smaller code keeps loops
+# as loops that Cargo's release default (`opt-level = 3`) may unroll, which
+# makes shorter tables and proofs. Changing this changes the machine code.
+opt-level = "s"
+codegen-units = 1
+lto = "off"
+panic = "abort"
+debug = false

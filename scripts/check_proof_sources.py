@@ -2,13 +2,20 @@
 
 Usage: python3 scripts/check_proof_sources.py [--dependency-modules]
 
+Run it from the project root.
+
 `--dependency-modules` prints those dependency modules instead, one per line,
 for the kernel replay.
 
-Scans every `.lean` file under `proof/`, every module of the
-range-set-blaze-vibe-validation dependency that those files import directly or
-transitively, and `lakefile.toml`, with comments and string literals removed,
-so prose may still mention a forbidden name. The axiom
+Scans every `.lean` file under `proof/`, every module of each mathematical
+dependency listed in `scanned-dependencies.txt` (next to this script) that
+those files import directly or transitively, and `lakefile.toml`, with
+comments and string
+literals removed, so prose may still mention a forbidden name. Each line of
+that optional file names a Lake package and its module prefix. Without the
+file, no dependency is scanned. When the file lists a package, the scan fails
+unless the proofs import at least one of its modules, so a renamed package or
+prefix cannot silently stop the scan. The axiom
 audit (`scripts/AxiomAudit.lean`) reads what the kernel recorded; this scan
 also catches shortcuts that leave no axiom, such as `#exit` or code that runs
 while a file is elaborated.
@@ -18,11 +25,14 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# The project root is the working directory, where `just` runs its recipes.
+# This script lives at `scripts/` in riscfree but at `infrastructure/scripts/`
+# in the starter, so its own location does not identify the root.
+ROOT = Path.cwd()
 PROOF_DIRECTORY = "proof"
-# The mathematical proofs riscfree's correspondence theorems build on.
-DEPENDENCY_DIRECTORY = ROOT / ".lake" / "packages" / "range-set-blaze-vibe-validation"
-DEPENDENCY_PREFIX = "RangeSetBlaze"
+# The mathematical dependencies whose sources are scanned and kernel-replayed,
+# listed next to this script.
+SCANNED_DEPENDENCIES = Path(__file__).resolve().parent / "scanned-dependencies.txt"
 
 FORBIDDEN = [
     (r"\bsorry\b", "`sorry` leaves a goal unproved"),
@@ -97,9 +107,26 @@ def strip_comments_and_strings(text: str) -> str:
     return "".join(output)
 
 
-def imported_dependency_modules(files: list[Path]) -> list[str]:
-    """The dependency modules the given files import, followed transitively."""
-    pattern = re.compile(rf"^import\s+({DEPENDENCY_PREFIX}(?:\.[\w.]+)?)\s*$", re.MULTILINE)
+def scanned_dependencies() -> list[tuple[Path, str]]:
+    """Each listed dependency's package directory and module prefix."""
+    if not SCANNED_DEPENDENCIES.is_file():
+        return []
+    dependencies = []
+    for line in SCANNED_DEPENDENCIES.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        match line.split():
+            case [package, prefix]:
+                dependencies.append((ROOT / ".lake" / "packages" / package, prefix))
+            case _:
+                raise SystemExit(f"proof source check: malformed line in {SCANNED_DEPENDENCIES}: {line}")
+    return dependencies
+
+
+def imported_dependency_modules(files: list[Path], directory: Path, prefix: str) -> list[str]:
+    """The modules with `prefix` in `directory` that the files import, followed transitively."""
+    pattern = re.compile(rf"^import\s+({re.escape(prefix)}(?:\.[\w.]+)?)\s*$", re.MULTILINE)
     pending = [name for path in files for name in pattern.findall(path.read_text(encoding="utf-8"))]
     found: set[str] = set()
     while pending:
@@ -107,23 +134,34 @@ def imported_dependency_modules(files: list[Path]) -> list[str]:
         if module in found:
             continue
         found.add(module)
-        path = DEPENDENCY_DIRECTORY / (module.replace(".", "/") + ".lean")
+        path = directory / (module.replace(".", "/") + ".lean")
         if not path.is_file():
             raise SystemExit(f"proof source check: {module} is imported but {path} is missing; run `lake env true`")
         pending.extend(pattern.findall(path.read_text(encoding="utf-8")))
+    if not found:
+        raise SystemExit(f"proof source check: {SCANNED_DEPENDENCIES.name} lists {directory.name}, "
+                         f"but no proof imports a {prefix} module")
     return sorted(found)
 
 
 def main() -> int:
+    # Run from anywhere else, the scan would find no proofs and pass vacuously.
+    if not (ROOT / "lakefile.toml").is_file():
+        raise SystemExit(f"proof source check: run from the project root; {ROOT} has no lakefile.toml")
     own_files = sorted((ROOT / PROOF_DIRECTORY).rglob("*.lean"))
-    modules = imported_dependency_modules(own_files)
+    if not own_files:
+        raise SystemExit(f"proof source check: no Lean files under {ROOT / PROOF_DIRECTORY}")
+    dependencies = [(directory, imported_dependency_modules(own_files, directory, prefix))
+                    for directory, prefix in scanned_dependencies()]
+    modules = [module for _, found in dependencies for module in found]
     if sys.argv[1:] == ["--dependency-modules"]:
         print("\n".join(modules))
         return 0
     if sys.argv[1:]:
         print(__doc__, file=sys.stderr)
         return 2
-    dependency_files = [DEPENDENCY_DIRECTORY / (module.replace(".", "/") + ".lean") for module in modules]
+    dependency_files = [directory / (module.replace(".", "/") + ".lean")
+                        for directory, found in dependencies for module in found]
     files = own_files + dependency_files
     lakefile = ROOT / "lakefile.toml"
     failures = []
@@ -140,8 +178,8 @@ def main() -> int:
         print("\n".join(failures), file=sys.stderr)
         print(f"proof source check: {len(failures)} forbidden shortcut(s)", file=sys.stderr)
         return 1
-    print(f"proof source check: OK: {len(files)} Lean files ({len(dependency_files)} from the "
-          "mathematical dependency) have no forbidden shortcuts.")
+    print(f"proof source check: OK: {len(files)} Lean files ({len(dependency_files)} from "
+          "mathematical dependencies) have no forbidden shortcuts.")
     return 0
 
 

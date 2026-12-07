@@ -1,0 +1,30 @@
+# riscfree files that `just export-starter` copies verbatim into the starter
+# project, one per line. A line ending in `/**` copies every tracked file below
+# that directory to the same path; `source -> destination` copies a file to
+# another path. A line starting with `!` excludes a previously selected path.
+# Every other exported file comes from `starter/` (with that
+# prefix removed) or is generated. This file itself is not exported.
+#
+# Readers work in `src/`, `proof/Routines/`, and `docs/`. Everything that
+# supports them goes under `infrastructure/`, except the files that tools look
+# for at the root (toolchain pins, Lake configuration) and `proof/Riscfree/`,
+# which Lake builds from `proof/`.
+
+LICENSE-APACHE
+LICENSE-MIT
+lean-toolchain
+rust-toolchain.toml
+proof/Riscfree/**
+# CI builds and replays these development regressions in riscfree.
+!proof/Riscfree/RV32/AccessTests.lean
+!proof/Riscfree/RV32/CallContractTests.lean
+!proof/Riscfree/RV32/DecodeExamples.lean
+docs/supported-instructions.md
+verify.just -> infrastructure/verify.just
+emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml
+scripts/AxiomAudit.lean -> infrastructure/scripts/AxiomAudit.lean
+scripts/AxiomPaths.lean -> infrastructure/scripts/AxiomPaths.lean
+scripts/KernelCheck.lean -> infrastructure/scripts/KernelCheck.lean
+scripts/check_proof_sources.py -> infrastructure/scripts/check_proof_sources.py
+scripts/ci/install-tools.sh -> infrastructure/scripts/ci/install-tools.sh
+scripts/corrupt_elf.py -> infrastructure/scripts/corrupt_elf.py

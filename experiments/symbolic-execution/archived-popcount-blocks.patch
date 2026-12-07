@@ -1,0 +1,259 @@
+diff --git a/proof/Routines/Popcount128.lean b/proof/Routines/Popcount128.lean
+index 3e3d2ce..c0d9c84 100644
+--- a/proof/Routines/Popcount128.lean
++++ b/proof/Routines/Popcount128.lean
+@@ -0,0 +1 @@
++import Riscfree.RV32.Symbolic
+@@ -627,70 +627,0 @@ theorem testZero (state : Snapshot) (atPC : state.pc = 40#32)
+--- `srli a3, a2, 1`
+-theorem shiftThird (state : Snapshot) (atPC : state.pc = 44#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 48, a3 := state.a2 >>> 1 }) := by
+-  pure_step 11
+-
+--- `slli a4, a0, 31`
+-theorem carryFourth (state : Snapshot) (atPC : state.pc = 48#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 52, a4 := state.a0 <<< 31 }) := by
+-  pure_step 12
+-
+--- `srli a5, a1, 1`
+-theorem shiftSecond (state : Snapshot) (atPC : state.pc = 52#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 56, a5 := state.a1 >>> 1 }) := by
+-  pure_step 13
+-
+--- `slli a2, a2, 31`
+-theorem carryThird (state : Snapshot) (atPC : state.pc = 56#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 60, a2 := state.a2 <<< 31 }) := by
+-  pure_step 14
+-
+--- `or a3, a3, a4`
+-theorem joinThird (state : Snapshot) (atPC : state.pc = 60#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 64, a3 := state.a3 ||| state.a4 }) := by
+-  pure_step 15
+-
+--- `or a2, a5, a2`
+-theorem joinSecond (state : Snapshot) (atPC : state.pc = 64#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 68, a2 := state.a5 ||| state.a2 }) := by
+-  pure_step 16
+-
+--- `srli a4, s0, 1`
+-theorem shiftFirst (state : Snapshot) (atPC : state.pc = 68#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 72, a4 := state.s0 >>> 1 }) := by
+-  pure_step 17
+-
+--- `slli a1, a1, 31`
+-theorem carrySecond (state : Snapshot) (atPC : state.pc = 72#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 76, a1 := state.a1 <<< 31 }) := by
+-  pure_step 18
+-
+--- `or a1, a4, a1`
+-theorem joinFirst (state : Snapshot) (atPC : state.pc = 76#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 80, a1 := state.a4 ||| state.a1 }) := by
+-  pure_step 19
+-
+--- `srli a0, a0, 1`
+-theorem shiftFourth (state : Snapshot) (atPC : state.pc = 80#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 84, a0 := state.a0 >>> 1 }) := by
+-  pure_step 20
+-
+@@ -791,65 +721,0 @@ theorem callSelf (state : Snapshot) (atPC : state.pc = 108#32) (link : state.ra
+--- `addi a1, sp, 23` (the result is unused)
+-theorem spillAddress (state : Snapshot) (atPC : state.pc = 112#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 116, a1 := state.sp + 23#32 }) := by
+-  obtain ⟨fetched, decoded⟩ := context.fetched state ⟨28, by decide⟩ atPC
+-  refine context.pure fresh ⟨28, by decide⟩ atPC ?_ (within low high) (within low high)
+-  exact Step.addi fetched decoded (syncRead _ (by decide)) (by decide)
+-    (Writes.ofEq (other := state.sp + 23#32) (by advance [viewPc, atPC]) (offsetOf (by decide) _))
+-
+--- `sb a0, 23(sp)`
+-theorem spillCount (state : Snapshot) (atPC : state.pc = 116#32) (low : range.low ≤ state.sp.toNat)
+-    (top : state.sp.toNat + 32 ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base (setByte frame (state.sp + 23#32).toNat (state.a0.setWidth 8)) { state with pc := 120 }) := by
+-  have fits := range.fits
+-  have high : state.sp.toNat ≤ range.high := by omega
+-  have address : (state.sp + 23#32).toNat = state.sp.toNat + 23 := toNatAdd (by decide) (by omega)
+-  exact context.sb fresh ⟨29, by decide⟩ rfl atPC (syncRead _ (by decide)) (syncRead _ (by decide))
+-    (offsetOf (by decide) _) (by simp only [StackRange.contains, address]; omega)
+-    (by advance [viewPc, atPC]) (within low high) (within low high)
+-
+--- `lbu a0, 23(sp)`
+-theorem reloadCount (state : Snapshot) (atPC : state.pc = 120#32) {byte : BitVec 8}
+-    (initialized : frame.mem[(state.sp + 23#32).toNat]? = some byte)
+-    (low : range.low ≤ state.sp.toNat) (top : state.sp.toNat + 32 ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 124, a0 := byte.setWidth 32 }) := by
+-  have fits := range.fits
+-  have high : state.sp.toNat ≤ range.high := by omega
+-  have address : (state.sp + 23#32).toNat = state.sp.toNat + 23 := toNatAdd (by decide) (by omega)
+-  exact context.lbu fresh ⟨30, by decide⟩ rfl atPC (syncRead _ (by decide)) (offsetOf (by decide) _)
+-    (by change range.contains (state.sp + 23#32).toNat 1; simp only [StackRange.contains, address]; omega)
+-    initialized (by decide)
+-    (by advance [viewPc, atPC]) (within low high) (within low high)
+-
+--- `andi s0, s0, 1`
+-theorem lowBit (state : Snapshot) (atPC : state.pc = 124#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 128, s0 := state.s0 &&& 1#32 }) := by
+-  obtain ⟨fetched, decoded⟩ := context.fetched state ⟨31, by decide⟩ atPC
+-  refine context.pure fresh ⟨31, by decide⟩ atPC ?_ (within low high) (within low high)
+-  exact Step.andi fetched decoded (syncRead _ (by decide)) (by decide)
+-    (Writes.ofEq (other := state.s0 &&& 1#32) (by advance [viewPc, atPC]) (maskOf (by decide) _))
+-
+--- `add a0, a0, s0`
+-theorem addBit (state : Snapshot) (atPC : state.pc = 128#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 132, a0 := state.a0 + state.s0 }) := by
+-  pure_step 32
+-
+--- `j 140`
+-theorem joinExit (state : Snapshot) (atPC : state.pc = 132#32)
+-    (low : range.low ≤ state.sp.toNat) (high : state.sp.toNat ≤ range.high) :
+-    Run base stop range input 1 (sync base frame state)
+-      (sync base frame { state with pc := 140 }) := by
+-  obtain ⟨fetched, decoded⟩ := context.fetched state ⟨33, by decide⟩ atPC
+-  obtain ⟨misa, misaRead⟩ := context.misaAt state
+-  refine context.pure fresh ⟨33, by decide⟩ atPC ?_ (within low high) (within low high)
+-  exact Step.jal fetched decoded misaRead
+-    (by rw [BitVec.add_assoc]; exact context.alignedAt _ (by rw [viewPc, atPC]; decide))
+-    (by advance [viewPc, atPC])
+-
+@@ -984,0 +851,34 @@ include context fresh
++-- This file is inserted in the archived module's Phases section.
++private def Snapshot.writeNext (state : Snapshot) (destination : Fin 32) (value : Word) :
++    Snapshot :=
++  { pc := state.pc + 4,
++    ra := if 1 = destination then value else state.ra,
++    sp := if 2 = destination then value else state.sp,
++    s0 := if 8 = destination then value else state.s0,
++    a0 := if 10 = destination then value else state.a0,
++    a1 := if 11 = destination then value else state.a1,
++    a2 := if 12 = destination then value else state.a2,
++    a3 := if 13 = destination then value else state.a3,
++    a4 := if 14 = destination then value else state.a4,
++    a5 := if 15 = destination then value else state.a5 }
++
++omit context fresh in
++private theorem Snapshot.writesNext (state : Snapshot) (destination : Fin 32) (value : Word) :
++    Writes state (state.writeNext destination value) destination value := by
++  refine ⟨rfl, ?_⟩
++  intro other member
++  fin_cases other <;> first | rfl | exact False.elim (of_decide_eq_false rfl member)
++
++omit context fresh in
++private theorem Snapshot.nextPC (state : Snapshot) (target : Word) :
++    Jumps state { state with pc := target } target :=
++  ⟨rfl, fun _ _ => rfl⟩
++
++local macro "phase_alu" context:term "," fresh:term "," state:term "at" index:term : tactic =>
++  `(tactic| (
++    obtain ⟨fetched, decoded⟩ := Frame.fetched $context $state
++      ⟨$index, by exact of_decide_eq_true rfl⟩ rfl
++    refine Frame.pure $context $fresh (state := $state)
++      ⟨$index, by exact of_decide_eq_true rfl⟩
++      rfl (by symbolic_alu fetched, decoded with (Snapshot.writesNext $state _ _)) ?_ ?_))
++
+@@ -1039,17 +939,21 @@ theorem descend (t : Snapshot) (atPC : t.pc = 44#32) (low : range.low ≤ t.sp.t
+-  refine prepend (shiftThird context fresh t atPC low high) ?_
+-  refine prepend (carryFourth context fresh _ (by rfl) low high) ?_
+-  refine prepend (shiftSecond context fresh _ (by rfl) low high) ?_
+-  refine prepend (carryThird context fresh _ (by rfl) low high) ?_
+-  refine prepend (joinThird context fresh _ (by rfl) low high) ?_
+-  refine prepend (joinSecond context fresh _ (by rfl) low high) ?_
+-  refine prepend (shiftFirst context fresh _ (by rfl) low high) ?_
+-  refine prepend (carrySecond context fresh _ (by rfl) low high) ?_
+-  refine prepend (joinFirst context fresh _ (by rfl) low high) ?_
+-  refine prepend (shiftFourth context fresh _ (by rfl) low high) ?_
+-  refine prepend (storeFirst context fresh _ (by rfl) low top aligned) ?_
+-  refine prepend (storeSecond context1 fresh _ (by rfl) low top aligned) ?_
+-  refine prepend (storeThird context2 fresh _ (by rfl) low top aligned) ?_
+-  refine prepend (storeFourth context3 fresh _ (by rfl) low top aligned) ?_
+-  refine prepend (passCopy context4 fresh _ (by rfl) low high) ?_
+-  refine prepend (linkHere context4 fresh _ (by rfl) low high) ?_
+-  exact callSelf context4 fresh _ (by rfl) rfl low high
++  obtain ⟨pc, ra, sp, saved, arg0, arg1, arg2, arg3, arg4, arg5⟩ := t
++  change pc = 44#32 at atPC
++  subst pc
++  symbolic_run from 11 for 17 via index, state =>
++    first
++    | have : index < 21 := by exact of_decide_eq_true rfl
++      phase_alu context, fresh, state at index
++      all_goals exact within low high
++    | have : index = 21 := by rfl
++      exact storeFirst context fresh state rfl low top aligned
++    | have : index = 22 := by rfl
++      exact storeSecond context1 fresh state rfl low top aligned
++    | have : index = 23 := by rfl
++      exact storeThird context2 fresh state rfl low top aligned
++    | have : index = 24 := by rfl
++      exact storeFourth context3 fresh state rfl low top aligned
++    | have : index = 25 := by rfl
++      exact passCopy context4 fresh state rfl low high
++    | have : index = 26 := by rfl
++      exact linkHere context4 fresh state rfl low high
++    | exact callSelf context4 fresh state rfl rfl low high
+@@ -1103,8 +1007,33 @@ theorem ascend (s : Snapshot) (atPC : s.pc = 112#32)
+-  have spilled := context.storeByte (s.sp + 23#32).toNat (s.a0.setWidth 8)
+-    (by simp only [StackRange.contains, address]; omega)
+-  refine prepend (spillAddress context fresh s atPC low high) ?_
+-  refine prepend (spillCount context fresh _ (by rfl) low top) ?_
+-  refine prepend (reloadCount spilled fresh _ (by rfl) (storeByteSame _ _ _) low top) ?_
+-  refine prepend (lowBit spilled fresh _ (by rfl) low high) ?_
+-  refine prepend (addBit spilled fresh _ (by rfl) low high) ?_
+-  exact joinExit spilled fresh _ (by rfl) low high
++  have inside : range.contains (s.sp + 23#32).toNat 1 := by
++    simp only [StackRange.contains, address]
++    omega
++  have spilled := context.storeByte _ (s.a0.setWidth 8) inside
++  obtain ⟨pc, ra, sp, saved, arg0, arg1, arg2, arg3, arg4, arg5⟩ := s
++  change pc = 112#32 at atPC
++  subst pc
++  symbolic_run from 28 for 6 via index, state =>
++    first
++    | have : index = 28 := by rfl
++      phase_alu context, fresh, state at index
++    | have : index = 29 := by rfl
++      refine context.sb fresh (state := state) (address := sp + 23#32)
++        ⟨index, by exact of_decide_eq_true rfl⟩ rfl rfl (syncRead _ (by decide))
++        (syncRead _ (by decide)) rfl inside (state.nextPC _) ?_ ?_
++    | have : index = 30 := by rfl
++      refine spilled.lbu fresh (state := state) (address := sp + 23#32) (byte := arg0.setWidth 8)
++        ⟨index, by exact of_decide_eq_true rfl⟩ rfl rfl (syncRead _ (by decide)) rfl
++        inside (storeByteSame _ _ _) (by decide) (state.writesNext _ _) ?_ ?_
++    | have : index < 33 := by exact of_decide_eq_true rfl
++      phase_alu spilled, fresh, state at index
++    | obtain ⟨fetched, decoded⟩ := spilled.fetched state ⟨index, by exact of_decide_eq_true rfl⟩ rfl
++      obtain ⟨misa, misaRead⟩ := spilled.misaAt state
++      refine spilled.pure fresh (state := state) ⟨index, by exact of_decide_eq_true rfl⟩
++        rfl ?_ ?_ ?_
++      exact Step.jal fetched decoded misaRead
++        (by
++          rw [BitVec.add_assoc]
++          apply spilled.alignedAt
++          change (140 : Nat) % 4 = 0
++          decide)
++        (state.nextPC _)
++    all_goals exact within low high

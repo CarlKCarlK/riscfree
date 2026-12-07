@@ -2,6 +2,7 @@
 
     corrupt_elf.py flip <elf> <symbol> <out>   # flip one bit in the symbol's middle byte
     corrupt_elf.py flip-at <elf> <symbol> <offset> <out>  # flip a selected byte
+    corrupt_elf.py move-text-load <elf> <out>  # shift the executable PT_LOAD file offset
     corrupt_elf.py rvc <elf> <out>             # set EF_RISCV_RVC in the ELF header
 
 `just prove` passes each copy to `scripts/LinkedBytes.lean` as a `reject-...`
@@ -9,6 +10,7 @@ check, which must fail for the expected reason.
 """
 
 from pathlib import Path
+from struct import pack_into, unpack_from
 from subprocess import check_output
 import sys
 
@@ -28,12 +30,32 @@ def main():
                 sys.exit("Byte offset lies outside the symbol")
             image[start + offset] ^= 0x10
             Path(out).write_bytes(image)
+        case ["move-text-load", elf, out]:
+            image = bytearray(Path(elf).read_bytes())
+            move_text_load(image)
+            Path(out).write_bytes(image)
         case ["rvc", elf, out]:
             image = bytearray(Path(elf).read_bytes())
             image[0x24] |= 1
             Path(out).write_bytes(image)
         case _:
             sys.exit(__doc__)
+
+
+def move_text_load(image):
+    """Change the loader's view of text while leaving the section table intact."""
+    if image[:6] != b"\x7fELF\x01\x01":
+        sys.exit("Expected a little-endian ELF32 file")
+    program_headers, = unpack_from("<I", image, 28)
+    header_size, header_count = unpack_from("<HH", image, 42)
+    if header_size != 32 or program_headers + header_size * header_count > len(image):
+        sys.exit("Invalid ELF32 program-header table")
+    for header in range(program_headers, program_headers + header_size * header_count, header_size):
+        kind, file_offset, _, _, _, _, flags, _ = unpack_from("<IIIIIIII", image, header)
+        if kind == 1 and flags & 1:
+            pack_into("<I", image, header + 4, file_offset + 4)
+            return
+    sys.exit("No executable PT_LOAD header")
 
 
 def symbol_bytes(elf, symbol):

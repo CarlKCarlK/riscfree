@@ -1,0 +1,10 @@
+[package]
+name = "starter-emulator"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Run the verified routines' linked machine code under QEMU"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+riscfree-starter = { path = "../.." }

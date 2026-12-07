@@ -1,0 +1,68 @@
+#!/bin/sh
+# The container entry point also runs before the starter's Lake recipes.
+# Give the user a writable home and seed a fresh checkout with the compatible
+# image build. Lake rechecks source and dependency traces before reuse.
+set -eu
+prebuilt=/opt/riscfree-starter
+
+# `docker run --user` may choose an ID with no home directory of its own.
+if [ ! -w "${HOME:-/}" ]; then
+    HOME="/tmp/home-$(id -u)"
+    export HOME
+    mkdir -p "$HOME"
+fi
+
+# A home volume can hide the private directory created in the image.
+# Create it as the development user and leave existing files and modes alone.
+if [ "${HOME:-}" = /home/ubuntu ] && [ "$(id -un 2>/dev/null)" = ubuntu ] &&
+    [ ! -e "$HOME/.codex" ] && [ ! -L "$HOME/.codex" ]; then
+    (umask 077 && mkdir -p "$HOME/.codex")
+fi
+
+copying=.lake/.riscfree-copying
+needs_seed() {
+    # Read the marker after the directories. The copier creates the marker
+    # first and removes it only once both directories are ready.
+    [ ! -L .lake ] && [ ! -L .lake/packages ] && [ ! -L .lake/build ] \
+        && [ ! -L "$copying" ] \
+        && { { [ ! -e .lake/packages ] && [ ! -e .lake/build ]; } || [ -f "$copying" ]; }
+}
+
+seed_lake() {
+    if [ ! -d "$prebuilt/lake" ] || [ ! -f lakefile.toml ] \
+        || [ ! -f infrastructure/RISCFREE_EXPORT.toml ] || ! needs_seed; then
+        return
+    fi
+
+    for pin in lean-toolchain lake-manifest.json; do
+        [ -f "$pin" ] || return 0
+        checksum=$(sha256sum "$pin")
+        if ! grep -Fxq "\"$pin\" = \"${checksum%% *}\"" "$prebuilt/RISCFREE_EXPORT.toml"; then
+            echo "riscfree-prepare: image artifacts have different Lean pins; Lake will build the checkout" >&2
+            return
+        fi
+    done
+
+    mkdir -p .lake
+    (
+        # The marker belongs to the copy under this lock. Other startup and
+        # verification processes must wait until the cache is ready.
+        flock -x 9
+        needs_seed || exit 0
+        started=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+        printf '%s\n' 'Copying prebuilt Lean libraries (about 8 GB). This one-time setup may take a minute or two.' >&2
+        touch "$copying"
+        # Copy in place to support a mounted .lake directory. A plain copy
+        # lets the files belong to the current user, including on Windows mounts.
+        if ! cp -R "$prebuilt/lake/." .lake/; then
+            echo "riscfree-prepare: copying into .lake failed; retry to finish seeding" >&2
+            exit 1
+        fi
+        rm "$copying"
+        finished=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+        printf 'Copied prebuilt Lean libraries in %s s.\n' "$((finished - started))" >&2
+    ) 9>>.lake/.riscfree-seed.lock
+}
+
+seed_lake
+exec "$@"

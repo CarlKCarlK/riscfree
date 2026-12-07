@@ -1,0 +1,201 @@
+name: Container image
+
+# Builds the starter's container image for x86-64 and ARM64 from this
+# repository, and runs the acceptance tests in
+# infrastructure/container/acceptance.sh against it.
+#
+# - Run manually on `main`, it builds and tests
+#   `ghcr.io/carlkcarlk/riscfree-starter:dev-amd64` and `:dev-arm64`,
+#   then publishes the tested images and `:dev` with a build-provenance
+#   attestation. (Images are prototyped locally first; see riscfree's
+#   AGENTS.md.)
+# - Run manually on any other branch, it builds and tests without publishing.
+# - A `v<version>` tag whose version matches `VERSION` publishes
+#   `:<version>` only after the tests pass, and refuses `:dev` references.
+#
+# Copies of this template skip it: the image is the maintainer's.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: starter-container-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/carlkcarlk/riscfree-starter
+
+jobs:
+  # A few minutes: the toolchain stage alone, run as another user ID and as
+  # the default user, so a broken toolchain shows up before the long build.
+  smoke:
+    name: Toolchains run as any user
+    if: github.repository == 'CarlKCarlK/riscfree-starter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      image-version: ${{ steps.version.outputs.image-version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check the version
+        id: version
+        run: |
+          version=$(<VERSION)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+              ! cmp -s VERSION <(printf '%s\n' "$version"); then
+            echo "VERSION needs one MAJOR.MINOR.PATCH line" >&2
+            exit 1
+          fi
+          exported_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' infrastructure/RISCFREE_EXPORT.toml)
+          if [[ "$exported_version" != "$version" ]]; then
+            echo "VERSION does not match the version in infrastructure/RISCFREE_EXPORT.toml" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "tag $GITHUB_REF_NAME does not match VERSION ($version)" >&2
+              exit 1
+            fi
+            if grep -rn 'riscfree-starter:dev' README.md docs .devcontainer; then
+              echo "a release must name its own image version, not :dev" >&2
+              exit 1
+            fi
+          else
+            version=dev
+          fi
+          echo "image-version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build the toolchain stage
+        run: docker build --target tools -f infrastructure/container/Dockerfile -t tools:smoke .
+      - name: Run the toolchains as uid 4321 and as the default user
+        run: |
+          for user in 4321:4321 1000:1000; do
+            docker run --rm --user "$user" -e HOME=/tmp/home -w /opt/riscfree-starter/build tools:smoke \
+              sh -c 'mkdir -p "$HOME" && lean --version && lake --version && cargo --version && rustc --version && just --version && bwrap --version'
+          done
+
+  build:
+    needs: smoke
+    name: Build and test the image (${{ matrix.arch }})
+    if: github.repository == 'CarlKCarlK/riscfree-starter'
+    env:
+      VERSION: ${{ needs.smoke.outputs.image-version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # A candidate branch and a release tag can point to the same export.
+    concurrency:
+      group: starter-cache-${{ github.sha }}-${{ matrix.arch }}
+      cancel-in-progress: false
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker system prune -af > /dev/null
+          df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      # Each export and architecture writes its own cache. A release tag can
+      # reuse the acceptance run's cache when both point to the same commit.
+      # Read from the old shared cache during migration.
+      - name: Build the image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          start=$(date +%s)
+          cache_ref="$IMAGE-cache:$ARCH-$GITHUB_SHA"
+          docker buildx build --load -f infrastructure/container/Dockerfile \
+            -t "$IMAGE:$VERSION-$ARCH" \
+            --cache-from "type=registry,ref=$cache_ref" \
+            --cache-from "type=registry,ref=$IMAGE-cache:$ARCH" \
+            --cache-to "type=registry,ref=$cache_ref,mode=max" .
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      # The BuildKit builder keeps its own copy of every layer; free it before
+      # the tests, so the runner's disk holds only the loaded image.
+      - name: Free the builder's storage
+        run: |
+          docker buildx rm --all-inactive --force > /dev/null 2>&1 || true
+          docker buildx prune -af > /dev/null
+          docker image inspect "$IMAGE:$VERSION-${{ matrix.arch }}" --format '{{.Size}}' \
+            | python3 -c 'import sys; print("UNCOMPRESSED_MB=%d" % (int(sys.stdin.read()) // 1000000))' >> "$GITHUB_ENV"
+          df -h /
+      - name: Acceptance tests
+        run: infrastructure/container/acceptance.sh "$IMAGE:$VERSION-${{ matrix.arch }}" "$RUNNER_TEMP/acceptance"
+      - name: Publish the architecture image
+        if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.arch }}"
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Image build | ${BUILD_SECONDS:-?} s |"
+            echo "| Unpacked image | ${UNCOMPRESSED_MB:-?} MB |"
+            cat "$RUNNER_TEMP/acceptance/summary.md" 2>/dev/null || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish the multi-architecture image
+    needs: [smoke, build]
+    if: >-
+      github.repository == 'CarlKCarlK/riscfree-starter' &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.smoke.outputs.image-version }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Combine the architecture images under the version tag
+        id: index
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$IMAGE:$VERSION $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true

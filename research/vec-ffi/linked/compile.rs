@@ -10,6 +10,11 @@ use std::{
     process::Command,
 };
 
+#[path = "../../../build-support/rust_object.rs"]
+mod rust_object;
+
+use rust_object::{TARGET, cargo_object, nested_cargo};
+
 /// Compile `<name>.rs` in `linked_directory`, which defines verified RawVec
 /// routines (`raw_vec` for insertion, `raw_vec_remove` for removal, `sorted_map`
 /// for the sorted map, `range_insert` for range insertion), to
@@ -20,6 +25,7 @@ pub fn routine_object(linked_directory: &Path, name: &str) -> PathBuf {
         source.clone(),
         linked_directory.join("header.rs"),
         linked_directory.join("compile.rs"),
+        linked_directory.join("../../../build-support/rust_object.rs"),
     ] {
         println!("cargo:rerun-if-changed={}", input.display());
     }
@@ -47,31 +53,11 @@ fn range_insert_object(linked_directory: &Path, out_directory: &Path, object: &P
     let algorithm = shared_algorithm(&manifest);
     println!("cargo:rerun-if-changed={}", algorithm.display());
     let target_directory = out_directory.join("range-insert-target");
-    let status = nested_cargo()
-        .args([
-            "rustc",
-            "--locked",
-            "--offline",
-            "--release",
-            "--lib",
-            "--target",
-        ])
-        .arg("riscv32im-unknown-none-elf")
-        .arg("--manifest-path")
-        .arg(&manifest)
-        .arg("--target-dir")
-        .arg(&target_directory)
-        .env("RANGE_INSERT_ALGORITHM", &algorithm)
-        .arg("--")
-        .arg(format!("--emit=obj={}", object.display()))
-        .status()
-        .unwrap_or_else(|error| panic!("start cargo for {}: {error}", manifest.display()));
-    assert!(
-        status.success(),
-        "build {}; if the pinned RangeSetBlaze revision is missing, run \
-         `cargo fetch --locked --manifest-path {}`",
-        manifest.display(),
-        manifest.display()
+    cargo_object(
+        &manifest,
+        &target_directory,
+        object,
+        &[("RANGE_INSERT_ALGORITHM", algorithm.as_os_str())],
     );
 }
 
@@ -146,27 +132,6 @@ fn shared_algorithm(manifest: &Path) -> PathBuf {
     algorithm
 }
 
-/// A `cargo` command for the pinned toolchain that ignores the settings
-/// Cargo passes to build scripts, such as the firmware's link flags.
-fn nested_cargo() -> Command {
-    let mut command = Command::new(env::var_os("CARGO").expect("Cargo sets CARGO"));
-    for (key, _) in env::vars_os() {
-        let key = key.to_string_lossy();
-        let keep =
-            key == "CARGO_HOME" || key.starts_with("CARGO_NET_") || key.starts_with("CARGO_HTTP_");
-        if (key.starts_with("CARGO_") && !keep)
-            || matches!(
-                key.as_ref(),
-                "RUSTFLAGS" | "RUSTDOCFLAGS" | "RUSTC_WRAPPER" | "RUSTC_WORKSPACE_WRAPPER"
-            )
-        {
-            command.env_remove(key.as_ref());
-        }
-    }
-    command.env("RUSTC", env::var_os("RUSTC").expect("Cargo sets RUSTC"));
-    command
-}
-
 /// Compile one source file to an object, isolated from the caller's
 /// optimization settings and for an ISA without compressed instructions.
 pub fn compile(source: &Path, object: &Path) {
@@ -179,7 +144,7 @@ pub fn compile(source: &Path, object: &Path) {
             "--emit",
             "obj",
             "--target",
-            "riscv32im-unknown-none-elf",
+            TARGET,
             "-C",
             "opt-level=1",
             "-C",

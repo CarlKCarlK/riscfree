@@ -1,0 +1,13 @@
+{
+  "title": "popcount128 from scratch",
+  "description": "The starter's popcount128 with its approved specification: prove the linked machine code correct or construct a counterexample certificate.",
+  "starter_version": "0.1.10",
+  "verdict": "correct",
+  "publish": true,
+  "remove": [],
+  "solution": [
+    "proof/Routines/Popcount128.lean",
+    "proof/Routines/Popcount128/Code.lean",
+    "proof/Routines/Popcount128/Nonvacuity.lean"
+  ]
+}

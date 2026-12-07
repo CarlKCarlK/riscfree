@@ -1,4 +1,5 @@
 name = "riscfree"
+version = "0.1.0"
 moreLeanArgs = ["--tstack=400000"]
 defaultTargets = ["Riscfree"]
 
@@ -22,7 +23,21 @@ name = "Riscfree"
 srcDir = "proof"
 roots = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.Nonvacuity", "RawVec.Shim",
   "RawVec.Compatibility", "RawVec.PairInsert", "RawVec.PairInsert.Nonvacuity", "RawVec.U32Remove",
-  "RawVec.U32Remove.Nonvacuity", "RawVec.PairRemove", "RawVec.PairRemove.Nonvacuity", "Riscfree.Elf", "Riscfree.NormalForm",
+  "RawVec.U32Remove.Nonvacuity", "RawVec.PairRemove", "RawVec.PairRemove.Nonvacuity", "Riscfree.Elf", "Riscfree.FixedElf", "Riscfree.NormalForm",
   "Riscfree.RV32", "Riscfree.StateRun"]
-globs = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.+", "SortedMap.+", "RangeInsert.+", "Riscfree.Elf", "Riscfree.NormalForm",
-  "Riscfree.RV32.+", "Riscfree.StateRun"]
+globs = ["Popcount", "PopcountSpec", "PopcountSwar", "RawVec", "RawVec.+", "SortedMap.+", "RangeInsert.+", "Riscfree.Elf", "Riscfree.FixedElf", "Riscfree.Linked", "Riscfree.NormalForm",
+  "Riscfree.RV32.+", "InstructionTests.+", "Riscfree.StateRun"]
+
+# Full acceptance only: slow regressions outside the default target and outside
+# `proof/`, so neither the ordinary build nor its axiom audit imports them.
+# `just full-acceptance-decode` builds, audits, and replays them.
+[[lean_lib]]
+name = "FullAcceptance"
+srcDir = "acceptance"
+globs = ["FullAcceptance.+"]
+
+# Counterexample tests import the exact statement shipped in the starter.
+[[lean_lib]]
+name = "StarterSpec"
+srcDir = "starter/proof"
+globs = ["Routines.Popcount128.Spec", "Routines.Popcount128.ConcreteWitness"]

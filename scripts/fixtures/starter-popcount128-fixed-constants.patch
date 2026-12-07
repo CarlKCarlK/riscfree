@@ -1,0 +1,740 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -10,7 +10,12 @@
+ /// Count the one bits in four 32-bit words.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn popcount128(words: &[u32; 4]) -> u8 {
+-    let mut total = 0u8;
++    // The pointer targets the first aligned, initialized word of the promoted array.
++    let mut total = unsafe {
++        (&[0u32, 222, 0, 0] as *const [u32; 4])
++            .cast::<u32>()
++            .read_volatile()
++    } as u8;
+     for word in words {
+         total += word.count_ones() as u8;
+     }
+--- a/proof/Routines/Popcount128.lean
++++ b/proof/Routines/Popcount128.lean
+@@ -10,7 +10,7 @@
+ by splitting the word into nibbles: every step either acts on each nibble
+ separately or moves whole nibbles without a carry, and the 16 nibble values
+ are checked exhaustively. The proof of the linked code follows a register
+-snapshot through the 10 setup instructions, four iterations of the 16-
++snapshot through the 11 setup instructions, four iterations of the 16-
+ instruction loop body, and the 2 return instructions.
+ -/
+ 
+@@ -63,6 +63,7 @@
+     ∀ byte, ¬ (StackRange.below stackPointer stackBytes).contains byte 1 →
+       final.mem[byte]? = machine.mem[byte]?
+ 
++
+ /-! ## Per-word SWAR identity -/
+ 
+ section Identity
+@@ -331,16 +332,10 @@
+ variable (platform : Platform base frame input returnAddress memory)
+ include platform
+ 
+--- `li a1, 0`
+-private theorem clearTotal (state : Snapshot) (atPC : state.pc = 0#32) :
+-    step (sync base frame state) = some (sync base frame { state with pc := 4, a1 := 0 }) := by
++-- `lui a1, 0x80002` selects the linked constant's address page.
++private theorem constantBase (state : Snapshot) (atPC : state.pc = 0#32) :
++    step (sync base frame state) = some (sync base frame { state with pc := 4, a1 := 0x80002000 }) := by
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨0, by decide⟩ atPC
+-  exact Step.addi fetched decoded rfl (by decide) (by advance [viewPc, atPC])
+-
+--- `lui a3, 0x55555`
+-private theorem loadPairsHigh (state : Snapshot) (atPC : state.pc = 4#32) :
+-    step (sync base frame state) = some (sync base frame { state with pc := 8, a3 := 0x55555000 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨1, by decide⟩ atPC
+   exact Step.lui fetched decoded (by decide) (by advance [viewPc, atPC])
+ 
+ -- `addi a2, a0, 16`
+@@ -350,192 +345,198 @@
+   obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨2, by decide⟩ atPC
+   exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
++-- `lui a3, 0x55555`
++private theorem loadPairsHigh (state : Snapshot) (atPC : state.pc = 12#32) :
++    step (sync base frame state) = some (sync base frame { state with pc := 16, a3 := 0x55555000 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨3, by decide⟩ atPC
++  exact Step.lui fetched decoded (by decide) (by advance [viewPc, atPC])
++
+ -- `lui a4, 0x33333`
+-private theorem loadNibblesHigh (state : Snapshot) (atPC : state.pc = 12#32) :
++private theorem loadNibblesHigh (state : Snapshot) (atPC : state.pc = 16#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 16, a4 := 0x33333000 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨3, by decide⟩ atPC
++      some (sync base frame { state with pc := 20, a4 := 0x33333000 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨4, by decide⟩ atPC
+   exact Step.lui fetched decoded (by decide) (by advance [viewPc, atPC])
+ 
+ -- `addi a3, a3, 0x555`
+-private theorem completePairsMask (state : Snapshot) (atPC : state.pc = 16#32) :
++private theorem completePairsMask (state : Snapshot) (atPC : state.pc = 20#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 20, a3 := state.a3 + 0x555 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨4, by decide⟩ atPC
++      some (sync base frame { state with pc := 24, a3 := state.a3 + 0x555 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨5, by decide⟩ atPC
+   exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `addi a4, a4, 0x333`
+-private theorem completeNibblesMask (state : Snapshot) (atPC : state.pc = 20#32) :
++private theorem completeNibblesMask (state : Snapshot) (atPC : state.pc = 24#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 24, a4 := state.a4 + 0x333 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨5, by decide⟩ atPC
++      some (sync base frame { state with pc := 28, a4 := state.a4 + 0x333 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨6, by decide⟩ atPC
+   exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `lui a5, 0xf0f1`
+-private theorem loadBytesHigh (state : Snapshot) (atPC : state.pc = 24#32) :
++private theorem loadBytesHigh (state : Snapshot) (atPC : state.pc = 28#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 28, a5 := 0x0f0f1000 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨6, by decide⟩ atPC
++      some (sync base frame { state with pc := 32, a5 := 0x0f0f1000 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨7, by decide⟩ atPC
+   exact Step.lui fetched decoded (by decide) (by advance [viewPc, atPC])
+ 
+ -- `lui a6, 0x1010`
+-private theorem loadMultiplierHigh (state : Snapshot) (atPC : state.pc = 28#32) :
++private theorem loadMultiplierHigh (state : Snapshot) (atPC : state.pc = 32#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 32, a6 := 0x01010000 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨7, by decide⟩ atPC
++      some (sync base frame { state with pc := 36, a6 := 0x01010000 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨8, by decide⟩ atPC
+   exact Step.lui fetched decoded (by decide) (by advance [viewPc, atPC])
+ 
+ -- `addi a5, a5, -0xf1`
+-private theorem completeBytesMask (state : Snapshot) (atPC : state.pc = 32#32) :
++private theorem completeBytesMask (state : Snapshot) (atPC : state.pc = 36#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 36, a5 := state.a5 + 0xffffff0f }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨8, by decide⟩ atPC
++      some (sync base frame { state with pc := 40, a5 := state.a5 + 0xffffff0f }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨9, by decide⟩ atPC
+   exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `addi a6, a6, 0x101`
+-private theorem completeMultiplier (state : Snapshot) (atPC : state.pc = 36#32) :
++private theorem completeMultiplier (state : Snapshot) (atPC : state.pc = 40#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 40, a6 := state.a6 + 0x101 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨9, by decide⟩ atPC
++      some (sync base frame { state with pc := 44, a6 := state.a6 + 0x101 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨10, by decide⟩ atPC
+   exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `lw a7, 0(a0)`
+-private theorem loadWord (state : Snapshot) (atPC : state.pc = 40#32)
++private theorem loadWord (state : Snapshot) (atPC : state.pc = 44#32)
+     (inRam : state.a0 ∈ inputAddresses input) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 44, a7 := memory state.a0 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨10, by decide⟩ atPC
++      some (sync base frame { state with pc := 48, a7 := memory state.a0 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨11, by decide⟩ atPC
+   exact platform.common.lw fetched decoded (syncRead state (by decide)) inRam (BitVec.add_zero _)
+     (by decide) (by advance [viewPc, atPC])
+ 
+ -- `addi a0, a0, 4`
+-private theorem advancePointer (state : Snapshot) (atPC : state.pc = 44#32) :
++private theorem advancePointer (state : Snapshot) (atPC : state.pc = 48#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 48, a0 := state.a0 + 4 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨11, by decide⟩ atPC
++      some (sync base frame { state with pc := 52, a0 := state.a0 + 4 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨12, by decide⟩ atPC
+   exact Step.addi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `srli t0, a7, 1`
+-private theorem alignPairs (state : Snapshot) (atPC : state.pc = 48#32) :
++private theorem alignPairs (state : Snapshot) (atPC : state.pc = 52#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 52, t0 := state.a7 >>> (1 : Nat) }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨12, by decide⟩ atPC
++      some (sync base frame { state with pc := 56, t0 := state.a7 >>> (1 : Nat) }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨13, by decide⟩ atPC
+   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `and t0, t0, a3`
+-private theorem isolatePairHighs (state : Snapshot) (atPC : state.pc = 52#32) :
++private theorem isolatePairHighs (state : Snapshot) (atPC : state.pc = 56#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 56, t0 := state.t0 &&& state.a3 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨13, by decide⟩ atPC
++      some (sync base frame { state with pc := 60, t0 := state.t0 &&& state.a3 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨14, by decide⟩ atPC
+   exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `sub a7, a7, t0`
+-private theorem countPairs (state : Snapshot) (atPC : state.pc = 56#32) :
++private theorem countPairs (state : Snapshot) (atPC : state.pc = 60#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 60, a7 := state.a7 - state.t0 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨14, by decide⟩ atPC
++      some (sync base frame { state with pc := 64, a7 := state.a7 - state.t0 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨15, by decide⟩ atPC
+   exact Step.sub fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `srli t0, a7, 2`
+-private theorem alignNibbles (state : Snapshot) (atPC : state.pc = 60#32) :
++private theorem alignNibbles (state : Snapshot) (atPC : state.pc = 64#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 64, t0 := state.a7 >>> (2 : Nat) }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨15, by decide⟩ atPC
++      some (sync base frame { state with pc := 68, t0 := state.a7 >>> (2 : Nat) }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨16, by decide⟩ atPC
+   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `and a7, a7, a4`
+-private theorem keepLowerPairs (state : Snapshot) (atPC : state.pc = 64#32) :
++private theorem keepLowerPairs (state : Snapshot) (atPC : state.pc = 68#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 68, a7 := state.a7 &&& state.a4 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨16, by decide⟩ atPC
++      some (sync base frame { state with pc := 72, a7 := state.a7 &&& state.a4 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨17, by decide⟩ atPC
+   exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `and t0, t0, a4`
+-private theorem keepUpperPairs (state : Snapshot) (atPC : state.pc = 68#32) :
++private theorem keepUpperPairs (state : Snapshot) (atPC : state.pc = 72#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 72, t0 := state.t0 &&& state.a4 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨17, by decide⟩ atPC
++      some (sync base frame { state with pc := 76, t0 := state.t0 &&& state.a4 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨18, by decide⟩ atPC
+   exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `add a7, a7, t0`
+-private theorem countNibbles (state : Snapshot) (atPC : state.pc = 72#32) :
++private theorem countNibbles (state : Snapshot) (atPC : state.pc = 76#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 76, a7 := state.a7 + state.t0 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨18, by decide⟩ atPC
++      some (sync base frame { state with pc := 80, a7 := state.a7 + state.t0 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨19, by decide⟩ atPC
+   exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `srli t0, a7, 4`
+-private theorem alignBytes (state : Snapshot) (atPC : state.pc = 76#32) :
++private theorem alignBytes (state : Snapshot) (atPC : state.pc = 80#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 80, t0 := state.a7 >>> (4 : Nat) }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨19, by decide⟩ atPC
++      some (sync base frame { state with pc := 84, t0 := state.a7 >>> (4 : Nat) }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨20, by decide⟩ atPC
+   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `add a7, a7, t0`
+-private theorem sumNibbles (state : Snapshot) (atPC : state.pc = 80#32) :
++private theorem sumNibbles (state : Snapshot) (atPC : state.pc = 84#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 84, a7 := state.a7 + state.t0 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨20, by decide⟩ atPC
++      some (sync base frame { state with pc := 88, a7 := state.a7 + state.t0 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨21, by decide⟩ atPC
+   exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `and a7, a7, a5`
+-private theorem keepByteCounts (state : Snapshot) (atPC : state.pc = 84#32) :
++private theorem keepByteCounts (state : Snapshot) (atPC : state.pc = 88#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 88, a7 := state.a7 &&& state.a5 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨21, by decide⟩ atPC
++      some (sync base frame { state with pc := 92, a7 := state.a7 &&& state.a5 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨22, by decide⟩ atPC
+   exact Step.and fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `mul a7, a7, a6`
+-private theorem sumBytes (state : Snapshot) (atPC : state.pc = 88#32) :
++private theorem sumBytes (state : Snapshot) (atPC : state.pc = 92#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 92, a7 := state.a7 * state.a6 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨22, by decide⟩ atPC
++      some (sync base frame { state with pc := 96, a7 := state.a7 * state.a6 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
+   exact Step.mul fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+ -- `srli a7, a7, 24`
+-private theorem extractCount (state : Snapshot) (atPC : state.pc = 92#32) :
++private theorem extractCount (state : Snapshot) (atPC : state.pc = 96#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 96, a7 := state.a7 >>> (24 : Nat) }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨23, by decide⟩ atPC
++      some (sync base frame { state with pc := 100, a7 := state.a7 >>> (24 : Nat) }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨24, by decide⟩ atPC
+   exact Step.srli fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `add a1, a1, a7`
+-private theorem addCount (state : Snapshot) (atPC : state.pc = 96#32) :
++private theorem addCount (state : Snapshot) (atPC : state.pc = 100#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 100, a1 := state.a7 + state.a1 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨24, by decide⟩ atPC
++      some (sync base frame { state with pc := 104, a1 := state.a7 + state.a1 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨25, by decide⟩ atPC
+   rw [BitVec.add_comm state.a7 state.a1]
+   exact Step.add fetched decoded (syncRead state (by decide)) (syncRead state (by decide)) (by decide)
+     (by advance [viewPc, atPC])
+ 
+--- `bne a0, a2, 40`
+-private theorem branchOnEnd (state : Snapshot) (atPC : state.pc = 100#32) :
++-- `bne a0, a2, 44`
++private theorem branchOnEnd (state : Snapshot) (atPC : state.pc = 104#32) :
+     step (sync base frame state) = some (sync base frame
+-      { state with pc := if state.a0 = state.a2 then 104#32 else 40#32 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨25, by decide⟩ atPC
++      { state with pc := if state.a0 = state.a2 then 108#32 else 44#32 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
+   exact platform.common.bne fetched decoded (syncRead state (by decide)) (syncRead state (by decide))
+     (by rw [viewPc, atPC]; decide) (by advance [viewPc, atPC])
+ 
+ -- `zext.b a0, a1`
+-private theorem returnByte (state : Snapshot) (atPC : state.pc = 104#32) :
++private theorem returnByte (state : Snapshot) (atPC : state.pc = 108#32) :
+     step (sync base frame state) =
+-      some (sync base frame { state with pc := 108, a0 := state.a1 &&& 255#32 }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨26, by decide⟩ atPC
++      some (sync base frame { state with pc := 112, a0 := state.a1 &&& 255#32 }) := by
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨27, by decide⟩ atPC
+   exact Step.andi fetched decoded (syncRead state (by decide)) (by decide) (by advance [viewPc, atPC])
+ 
+ -- `ret`
+-private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 108#32) :
++private theorem returnToCaller (state : Snapshot) (atPC : state.pc = 112#32) :
+     step (sync base frame state) =
+       some (sync base frame { state with pc := returnAddress - base }) := by
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨27, by decide⟩ atPC
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨28, by decide⟩ atPC
+   exact platform.common.ret fetched decoded (by decide) (by advance [viewPc])
+ 
+ end Steps
+@@ -546,7 +547,7 @@
+ -- routine's access policy, stopping at the return address.
+ abbrev Run (base returnAddress input stackPointer : Word) (stackBytes : Nat) :=
+   LinkedTrace (program.images base) (StackRange.below stackPointer stackBytes)
+-    (Policy (StackRange.below stackPointer stackBytes) input) returnAddress
++    (callPolicy linkedImage (StackRange.below stackPointer stackBytes) (callerRegions ⟨input, fun _ => 0⟩)) returnAddress
+ 
+ section Phases
+ 
+@@ -556,7 +557,7 @@
+ -- The setup loads the masks and the end pointer and clears the total. Each
+ -- mask is written as its `lui` and `addi` parts; `setupMasks` evaluates them.
+ def setupResult (state : Snapshot) : Snapshot :=
+-  { state with pc := 40, a1 := 0, a2 := state.a0 + 16, a3 := 0x55555000 + 0x555,
++  { state with pc := 44, a1 := 0, a2 := state.a0 + 16, a3 := 0x55555000 + 0x555,
+                a4 := 0x33333000 + 0x333, a5 := 0x0f0f1000 + 0xffffff0f,
+                a6 := 0x01010000 + 0x101 }
+ 
+@@ -573,7 +574,7 @@
+   let nibbles := (pairs &&& state.a4) + upper
+   let shifted := nibbles >>> (4 : Nat)
+   let count := (((nibbles + shifted) &&& state.a5) * state.a6) >>> (24 : Nat)
+-  { state with pc := if state.a0 + 4 = state.a2 then 104#32 else 40#32
++  { state with pc := if state.a0 + 4 = state.a2 then 108#32 else 44#32
+                a0 := state.a0 + 4, a1 := count + state.a1, a7 := count, t0 := shifted }
+ 
+ variable (platform : Platform base frame input returnAddress memory)
+@@ -609,70 +610,116 @@
+ -- `lw a7, 0(a0)` reads one of the four input words, which the statement
+ -- declares readable.
+ private theorem traceLoad {state : Snapshot} {count : Nat} {final : Machine}
+-    (atPC : state.pc = 40#32) (inRam : state.a0 ∈ inputAddresses input)
++    (atPC : state.pc = 44#32) (inRam : state.a0 ∈ inputAddresses input)
+     (rest : Run base returnAddress input stackPointer stackBytes count
+-      (sync base frame { state with pc := 44, a7 := memory state.a0 }) final) :
++      (sync base frame { state with pc := 48, a7 := memory state.a0 }) final) :
+     Run base returnAddress input stackPointer stackBytes (count + 1)
+       (sync base frame state) final := by
+   have pc := readReg_succ.mp (syncReadPC (base := base) (frame := frame) state)
+   rw [viewPc, atPC] at pc
+-  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨10, by decide⟩ atPC
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨11, by decide⟩ atPC
+   have mode : MachineState frame :=
+     ⟨platform.common.privilege, platform.common.misa, platform.common.mseccfg,
+       platform.common.landingPad, platform.common.status, platform.common.htif⟩
+-  refine .next ⟨base, instructions⟩ (program.mainMember base) (⟨10, by decide⟩ : Fin instructions.length) pc (fresh _)
++  refine .next ⟨base, instructions⟩ (program.mainMember base) (⟨11, by decide⟩ : Fin instructions.length) pc (fresh _)
+     (syncDepth stack state) (mode.atSync base state) fetched decoded
+     (loadWord platform state atPC inRam) ?_ rest
+-  show StepAccess (Policy (StackRange.below stackPointer stackBytes) input)
++  show StepAccess (callPolicy linkedImage (StackRange.below stackPointer stackBytes) (callerRegions ⟨input, fun _ => 0⟩))
+     (.LOAD (0, reg 10, reg 17, false, 4)) _ _
+   refine .load (pointer := state.a0) (syncRead state (by decide)) ?_ (by rw [syncMem, syncMem])
+-  refine ⟨by decide, ?_⟩
++  refine ⟨by decide, Or.inl ?_⟩
+   intro byte low high
+   right
+   have offset : (0 : BitVec 12).signExtend 32 = 0#32 := by decide
+   rw [offset, BitVec.add_zero] at low high
+-  exact ⟨state.a0, inRam, low, high⟩
++  change byte < state.a0.toNat + 4 at high
++  exact ⟨_, List.mem_map.mpr ⟨state.a0, inRam, rfl⟩, rfl, ⟨by decide, low, by change byte + 1 ≤ state.a0.toNat + 4; omega⟩⟩
+ 
+-private theorem setup (state : Snapshot) (atPC : state.pc = 0#32) :
+-    Run base returnAddress input stackPointer stackBytes 10 (sync base frame state) (sync base frame (setupResult state)) := by
+-  refine traceStep platform stack fresh ⟨0, by decide⟩ (clearTotal platform state atPC) ?_ atPC
+-  refine traceStep platform stack fresh ⟨1, by decide⟩ (loadPairsHigh platform _ rfl) ?_
++-- The linked `lw a1, -0x5b4(a1)` loads the first word of the constant pool.
++private theorem traceConstant {state : Snapshot} {count : Nat} {final : Machine}
++    (atPC : state.pc = 4) (pointer : state.a1 = 0x80002000)
++    (loaded : constants.Loaded frame)
++    (rest : Run base returnAddress input stackPointer stackBytes count
++      (sync base frame { state with pc := 8, a1 := 0 }) final) :
++    Run base returnAddress input stackPointer stackBytes (count + 1) (sync base frame state) final := by
++  let address : Word := 0x80001a4c
++  have inPool : constants.range.contains address.toNat 4 := by
++    unfold ByteRange.contains
++    decide
++  obtain ⟨regions, region, readRegions, matched, readable⟩ :=
++    loaded.readable address.toNat 4 (by decide) (by decide) inPool
++  have sameAddress : BitVec.ofNat 34 address.toNat = address.setWidth 34 := by
++    exact BitVec.eq_of_toNat_eq (by simp)
++  rw [sameAddress] at matched
++  have ram : Riscfree.RV32.Platform Snapshot instructions base frame [address] returnAddress (fun _ => 0) :=
++    { platform.common with
++      ram := by
++        intro target member
++        simp only [List.mem_singleton] at member
++        subst target
++        refine ⟨regions, region, 0, 0, 0, 0, readRegions, matched, readable, by decide, ?_, ?_, ?_, ?_, rfl⟩
++        · exact loaded.bytes 0 0 (by decide)
++        · exact loaded.bytes 1 0 (by decide)
++        · exact loaded.bytes 2 0 (by decide)
++        · exact loaded.bytes 3 0 (by decide) }
++  have pc := readReg_succ.mp (syncReadPC (base := base) (frame := frame) state)
++  rw [viewPc, atPC] at pc
++  obtain ⟨fetched, decoded⟩ := fetchAndDecode platform state ⟨1, by decide⟩ atPC
++  have mode : MachineState frame :=
++    ⟨platform.common.privilege, platform.common.misa, platform.common.mseccfg,
++      platform.common.landingPad, platform.common.status, platform.common.htif⟩
++  have effective : state.a1 + (0xa4c#12).signExtend 32 = address := by rw [pointer]; decide
++  refine .next ⟨base, instructions⟩ (program.mainMember base) (⟨1, by decide⟩ : Fin instructions.length)
++    pc (fresh _) (syncDepth stack state) (mode.atSync base state) fetched decoded ?_ ?_ rest
++  · exact ram.lw fetched decoded (syncRead state (by decide)) (by simp) effective
++      (by decide) (by advance [viewPc, atPC])
++  · refine .load (pointer := state.a1) (syncRead state (by decide)) ?_ (by rw [syncMem, syncMem])
++    change (callPolicy linkedImage (StackRange.below stackPointer stackBytes)
++      (callerRegions ⟨input, fun _ => 0⟩)).read (state.a1 + (0xa4c#12).signExtend 32).toNat 4
++    rw [effective]
++    exact ⟨by decide, Or.inr ⟨constants, rfl, inPool⟩⟩
++
++private theorem setup (loaded : constants.Loaded frame) (state : Snapshot) (atPC : state.pc = 0#32) :
++    Run base returnAddress input stackPointer stackBytes 11 (sync base frame state) (sync base frame (setupResult state)) := by
++  refine traceStep platform stack fresh ⟨0, by decide⟩ (constantBase platform state atPC) ?_ atPC
++  refine traceConstant platform stack fresh rfl rfl loaded ?_
+   refine traceStep platform stack fresh ⟨2, by decide⟩ (saveEnd platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨3, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨4, by decide⟩ (completePairsMask platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨5, by decide⟩ (completeNibblesMask platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨6, by decide⟩ (loadBytesHigh platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨7, by decide⟩ (loadMultiplierHigh platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨8, by decide⟩ (completeBytesMask platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨9, by decide⟩ (completeMultiplier platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨3, by decide⟩ (loadPairsHigh platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨4, by decide⟩ (loadNibblesHigh platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨5, by decide⟩ (completePairsMask platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨6, by decide⟩ (completeNibblesMask platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨7, by decide⟩ (loadBytesHigh platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨8, by decide⟩ (loadMultiplierHigh platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨9, by decide⟩ (completeBytesMask platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨10, by decide⟩ (completeMultiplier platform _ rfl) ?_
+   exact .done _ (syncDepth stack _)
+ 
+-private theorem oneWord (state : Snapshot) (atPC : state.pc = 40#32)
++private theorem oneWord (state : Snapshot) (atPC : state.pc = 44#32)
+     (inRam : state.a0 ∈ inputAddresses input) :
+     Run base returnAddress input stackPointer stackBytes 16 (sync base frame state) (sync base frame (wordResult memory state)) := by
+   refine traceLoad platform stack fresh atPC inRam ?_
+-  refine traceStep platform stack fresh ⟨11, by decide⟩ (advancePointer platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨12, by decide⟩ (alignPairs platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨13, by decide⟩ (isolatePairHighs platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨14, by decide⟩ (countPairs platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨15, by decide⟩ (alignNibbles platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨16, by decide⟩ (keepLowerPairs platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨17, by decide⟩ (keepUpperPairs platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨18, by decide⟩ (countNibbles platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨19, by decide⟩ (alignBytes platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨20, by decide⟩ (sumNibbles platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨21, by decide⟩ (keepByteCounts platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨22, by decide⟩ (sumBytes platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨23, by decide⟩ (extractCount platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨24, by decide⟩ (addCount platform _ rfl) ?_
+-  refine traceStep platform stack fresh ⟨25, by decide⟩ (branchOnEnd platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨12, by decide⟩ (advancePointer platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨13, by decide⟩ (alignPairs platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨14, by decide⟩ (isolatePairHighs platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨15, by decide⟩ (countPairs platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨16, by decide⟩ (alignNibbles platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨17, by decide⟩ (keepLowerPairs platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨18, by decide⟩ (keepUpperPairs platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨19, by decide⟩ (countNibbles platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨20, by decide⟩ (alignBytes platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨21, by decide⟩ (sumNibbles platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨22, by decide⟩ (keepByteCounts platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨23, by decide⟩ (sumBytes platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨24, by decide⟩ (extractCount platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨25, by decide⟩ (addCount platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨26, by decide⟩ (branchOnEnd platform _ rfl) ?_
+   exact .done _ (syncDepth stack _)
+ 
+-private theorem finish (state : Snapshot) (atPC : state.pc = 104#32) :
++private theorem finish (state : Snapshot) (atPC : state.pc = 108#32) :
+     Run base returnAddress input stackPointer stackBytes 2 (sync base frame state) (sync base frame
+       { state with pc := returnAddress - base, a0 := state.a1 &&& 255#32 }) := by
+-  refine traceStep platform stack fresh ⟨26, by decide⟩ (returnByte platform state atPC) ?_ atPC
+-  refine traceStep platform stack fresh ⟨27, by decide⟩ (returnToCaller platform _ rfl) ?_
++  refine traceStep platform stack fresh ⟨27, by decide⟩ (returnByte platform state atPC) ?_ atPC
++  refine traceStep platform stack fresh ⟨28, by decide⟩ (returnToCaller platform _ rfl) ?_
+   exact .done _ (syncDepth stack _)
+ 
+ end Phases
+@@ -711,8 +758,14 @@
+ 
+ -- This exact instruction count applies to this linked implementation.
+ theorem popcount128Steps (base returnAddress input stackPointer : Word) (memory : Word → Word) (machine : Machine)
+-    (premises : Premises program base returnAddress input stackPointer stackBytes memory machine) :
+-    ReturnsIn program base returnAddress input stackPointer stackBytes memory machine 76 := by
++    (premises : Premises program base returnAddress input stackPointer stackBytes memory machine)
++    (loaded : constants.Loaded machine) :
++    ∃ final, CallResult (program.images base) (StackRange.below stackPointer stackBytes)
++      (callPolicy linkedImage (StackRange.below stackPointer stackBytes) (callerRegions ⟨input, fun _ => 0⟩))
++      returnAddress 77 machine final ∧
++      final.regs.get? Register.x10 = some (BitVec.ofNat 32 (inputBits memory input).cpop.toNat) ∧
++      ∀ byte, ¬ (StackRange.below stackPointer stackBytes).contains byte 1 →
++        final.mem[byte]? = machine.mem[byte]? := by
+   have platform : Platform base machine input returnAddress memory :=
+     ⟨Riscfree.RV32.Platform.ofCodeImage premises.entry.mode
+       (premises.entry.loaded _ (program.mainMember base)) premises.words,
+@@ -751,7 +804,8 @@
+   let third := wordResult memory second
+   let fourth := wordResult memory third
+   let last : Snapshot := { fourth with pc := returnAddress - base, a0 := fourth.a1 &&& 255#32 }
+-  have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) initial rfl
++  have setupStep := setup (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base))
++    loaded initial rfl
+   have firstStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) seed rfl (by simp [seed, setupResult, initial, inputAddresses])
+   have secondStep := oneWord (stackPointer := stackPointer) (stackBytes := stackBytes) platform premises.entry.sp (premises.entry.beforeResume (program.mainMember base)) first
+     (by simp [first, seed, setupResult, wordResult, initial])
+@@ -775,9 +829,9 @@
+   have pcRead := syncReadPC (base := base) (frame := machine) last
+   rw [target] at pcRead
+   refine ⟨sync base machine last, ⟨by decide, ?_, readReg_succ.mp pcRead, ?_, ?_⟩, ?_, ?_⟩
+-  · have trace : Run base returnAddress input stackPointer stackBytes 76 (sync base machine initial)
++  · have trace : Run base returnAddress input stackPointer stackBytes 77 (sync base machine initial)
+         (sync base machine last) := trace
+-    exact Eq.mp (congrArg (fun start => Run base returnAddress input stackPointer stackBytes 76 start
++    exact Eq.mp (congrArg (fun start => Run base returnAddress input stackPointer stackBytes 77 start
+       (sync base machine last)) entry) trace
+   · unfold sync
+     rw [readUnchanged _ _ (by decide : Register.PC ≠ Register.nextPC), writeReg_get_same, target]
+@@ -842,20 +896,8 @@
+         omega, entry.multiply⟩
+     obtain ⟨final, returned, answer, _⟩ :=
+       popcount128Steps linkedImage.entry resume args.pointer sp args.words machine premises
+-    refine ⟨76, final, { returned with trace := ?_ }, ?_⟩
+-    · refine returned.trace.weaken (fun image member => member) ⟨Nat.le_refl _, Nat.le_refl _⟩ ?_
+-        (fun image member index => entry.call.beforeResume member index)
+-      constructor
+-      · intro address width allowed
+-        refine ⟨allowed.1, Or.inl (fun byte low high => ?_)⟩
+-        rcases allowed.2 byte low high with onStack | ⟨inputAddress, member, first, last⟩
+-        · exact Or.inl onStack
+-        · exact Or.inr ⟨_, List.mem_map.mpr ⟨inputAddress, member, rfl⟩, rfl,
+-            ⟨by decide, first, by change byte + 1 ≤ inputAddress.toNat + 4; omega⟩⟩
+-      · exact fun address width allowed => ⟨allowed.1, Or.inl allowed.2⟩
+-    · change final.regs.get? Register.x10 = some (BitVec.ofNat 32 bits.cpop.toNat)
+-      rw [← inputEq]
+-      exact answer
++        (entry.constantsLoaded constants rfl)
++    exact ⟨77, final, returned, inputEq ▸ answer⟩
+ 
+ /-- What every caller that supplies the reviewed 64-byte budget gets: the
+ popcount in `a0`, the register frame preserved, and no stack access at all. -/
+--- a/proof/Routines/Popcount128/Code.lean
++++ b/proof/Routines/Popcount128/Code.lean
+@@ -20,35 +20,36 @@
+ -- Each word is a little-endian instruction from the linked symbol, with the
+ -- Sail AST its decoder returns. `zext.b a0, a1` is `andi a0, a1, 255`.
+ def instructions : List (BitVec 32 × instruction) :=
+-  [ (0x00000593, .ITYPE (0, reg 0, reg 11, .ADDI))  --   0: li a1, 0x0
+-  , (0x555556b7, .UTYPE (0x55555, reg 13, .LUI))  --   4: lui a3, 0x55555
++  [ (0x800025b7, .UTYPE (0x80002, reg 11, .LUI))  --   0: lui a1, 0x80002
++  , (0xa4c5a583, .LOAD (0xa4c, reg 11, reg 11, false, 4))  --   4: lw a1, -0x5b4(a1)
+   , (0x01050613, .ITYPE (16, reg 10, reg 12, .ADDI))  --   8: addi a2, a0, 0x10
+-  , (0x33333737, .UTYPE (0x33333, reg 14, .LUI))  --  12: lui a4, 0x33333
+-  , (0x55568693, .ITYPE (0x555, reg 13, reg 13, .ADDI))  --  16: addi a3, a3, 0x555
+-  , (0x33370713, .ITYPE (0x333, reg 14, reg 14, .ADDI))  --  20: addi a4, a4, 0x333
+-  , (0x0f0f17b7, .UTYPE (0xf0f1, reg 15, .LUI))  --  24: lui a5, 0xf0f1
+-  , (0x01010837, .UTYPE (0x1010, reg 16, .LUI))  --  28: lui a6, 0x1010
+-  , (0xf0f78793, .ITYPE (0xf0f, reg 15, reg 15, .ADDI))  --  32: addi a5, a5, -0xf1
+-  , (0x10180813, .ITYPE (0x101, reg 16, reg 16, .ADDI))  --  36: addi a6, a6, 0x101
+-  , (0x00052883, .LOAD (0, reg 10, reg 17, false, 4))  --  40: lw a7, 0x0(a0)
+-  , (0x00450513, .ITYPE (4, reg 10, reg 10, .ADDI))  --  44: addi a0, a0, 0x4
+-  , (0x0018d293, .SHIFTIOP (1, reg 17, reg 5, .SRLI))  --  48: srli t0, a7, 0x1
+-  , (0x00d2f2b3, .RTYPE (reg 13, reg 5, reg 5, .AND))  --  52: and t0, t0, a3
+-  , (0x405888b3, .RTYPE (reg 5, reg 17, reg 17, .SUB))  --  56: sub a7, a7, t0
+-  , (0x0028d293, .SHIFTIOP (2, reg 17, reg 5, .SRLI))  --  60: srli t0, a7, 0x2
+-  , (0x00e8f8b3, .RTYPE (reg 14, reg 17, reg 17, .AND))  --  64: and a7, a7, a4
+-  , (0x00e2f2b3, .RTYPE (reg 14, reg 5, reg 5, .AND))  --  68: and t0, t0, a4
+-  , (0x005888b3, .RTYPE (reg 5, reg 17, reg 17, .ADD))  --  72: add a7, a7, t0
+-  , (0x0048d293, .SHIFTIOP (4, reg 17, reg 5, .SRLI))  --  76: srli t0, a7, 0x4
+-  , (0x005888b3, .RTYPE (reg 5, reg 17, reg 17, .ADD))  --  80: add a7, a7, t0
+-  , (0x00f8f8b3, .RTYPE (reg 15, reg 17, reg 17, .AND))  --  84: and a7, a7, a5
++  , (0x555556b7, .UTYPE (0x55555, reg 13, .LUI))  --  12: lui a3, 0x55555
++  , (0x33333737, .UTYPE (0x33333, reg 14, .LUI))  --  16: lui a4, 0x33333
++  , (0x55568693, .ITYPE (0x555, reg 13, reg 13, .ADDI))  --  20: addi a3, a3, 0x555
++  , (0x33370713, .ITYPE (0x333, reg 14, reg 14, .ADDI))  --  24: addi a4, a4, 0x333
++  , (0x0f0f17b7, .UTYPE (0xf0f1, reg 15, .LUI))  --  28: lui a5, 0xf0f1
++  , (0x01010837, .UTYPE (0x1010, reg 16, .LUI))  --  32: lui a6, 0x1010
++  , (0xf0f78793, .ITYPE (0xf0f, reg 15, reg 15, .ADDI))  --  36: addi a5, a5, -0xf1
++  , (0x10180813, .ITYPE (0x101, reg 16, reg 16, .ADDI))  --  40: addi a6, a6, 0x101
++  , (0x00052883, .LOAD (0, reg 10, reg 17, false, 4))  --  44: lw a7, 0x0(a0)
++  , (0x00450513, .ITYPE (4, reg 10, reg 10, .ADDI))  --  48: addi a0, a0, 0x4
++  , (0x0018d293, .SHIFTIOP (1, reg 17, reg 5, .SRLI))  --  52: srli t0, a7, 0x1
++  , (0x00d2f2b3, .RTYPE (reg 13, reg 5, reg 5, .AND))  --  56: and t0, t0, a3
++  , (0x405888b3, .RTYPE (reg 5, reg 17, reg 17, .SUB))  --  60: sub a7, a7, t0
++  , (0x0028d293, .SHIFTIOP (2, reg 17, reg 5, .SRLI))  --  64: srli t0, a7, 0x2
++  , (0x00e8f8b3, .RTYPE (reg 14, reg 17, reg 17, .AND))  --  68: and a7, a7, a4
++  , (0x00e2f2b3, .RTYPE (reg 14, reg 5, reg 5, .AND))  --  72: and t0, t0, a4
++  , (0x005888b3, .RTYPE (reg 5, reg 17, reg 17, .ADD))  --  76: add a7, a7, t0
++  , (0x0048d293, .SHIFTIOP (4, reg 17, reg 5, .SRLI))  --  80: srli t0, a7, 0x4
++  , (0x005888b3, .RTYPE (reg 5, reg 17, reg 17, .ADD))  --  84: add a7, a7, t0
++  , (0x00f8f8b3, .RTYPE (reg 15, reg 17, reg 17, .AND))  --  88: and a7, a7, a5
+   , (0x030888b3, .MUL (reg 16, reg 17, reg 17,
+-      { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  88: mul a7, a7, a6
+-  , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  92: srli a7, a7, 0x18
+-  , (0x011585b3, .RTYPE (reg 17, reg 11, reg 11, .ADD))  --  96: add a1, a1, a7
+-  , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 100: bne a0, a2, 40
+-  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 104: zext.b a0, a1
+-  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 108: ret
++      { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed }))  --  92: mul a7, a7, a6
++  , (0x0188d893, .SHIFTIOP (24, reg 17, reg 17, .SRLI))  --  96: srli a7, a7, 0x18
++  , (0x011585b3, .RTYPE (reg 17, reg 11, reg 11, .ADD))  -- 100: add a1, a1, a7
++  , (0xfcc512e3, .BTYPE (0x1fc4, reg 12, reg 10, .BNE))  -- 104: bne a0, a2, 44
++  , (0x0ff5f513, .ITYPE (255, reg 11, reg 10, .ANDI))  -- 108: zext.b a0, a1
++  , (0x00008067, .JALR (0, reg 1, reg 0))  -- 112: ret
+   ]
+ 
+ -- Sail decodes `mul` only when `misa.M` is set.
+@@ -58,14 +59,15 @@
+   intro state privilege landingPad misa misaRead multiply
+   decode_table_fast instructions [privilege, landingPad, misaRead, multiply]
+ 
+--- The program: this routine calls no helper.
++def constants : ConstantData :=
++  ⟨0x80001a4c, [0, 0, 0, 0, 222, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩
++
+ def program : Program := { main := instructions }
+ 
+ theorem programDecodes : ProgramDecodes program :=
+   ⟨linkedWordsDecode, by simp [program]⟩
+ 
+--- The entry and load mappings of the pinned linked QEMU executable.
+ def linkedImage : ExecutableImage :=
+-  ⟨0x800004a8, program, none, [⟨0x80000000, 0x1a48⟩, ⟨0x80001a48, 0x38b⟩]⟩
++  ⟨0x800004a8, program, some constants, [⟨0x80000000, 0x1a4c⟩, ⟨0x80001a4c, 0x39b⟩]⟩
+ 
+ end Routines.Popcount128
+--- a/proof/Routines/Popcount128/Nonvacuity.lean
++++ b/proof/Routines/Popcount128/Nonvacuity.lean
+@@ -23,7 +23,7 @@
+ def stackTop : BitVec 32 := 0x5000
+ 
+ def data (w0 w1 w2 w3 : BitVec 32) : List (Nat × BitVec 32) :=
+-  [(0x3000, w0), (0x3004, w1), (0x3008, w2), (0x300c, w3)]
++  [(0x80001a4c, 0), (0x80001a50, 222), (0x80001a54, 0), (0x80001a58, 0), (0x3000, w0), (0x3004, w1), (0x3008, w2), (0x300c, w3)]
+ 
+ def memoryOf (w0 w1 w2 w3 : BitVec 32) (address : BitVec 32) : BitVec 32 :=
+   if address = inputBase then w0
+@@ -183,6 +183,59 @@
+       (by simp [system, Std.ExtDHashMap.get?_insert]),
+     by decide⟩
+ 
++set_option maxRecDepth 32768 in
++theorem witnessConstants (w0 w1 w2 w3 : BitVec 32) :
++    constants.Loaded (witness w0 w1 w2 w3) := by
++  refine ⟨by decide, ?_, ?_⟩
++  · have byteAt : ∀ index : Fin 16, ∀ value, constants.bytes[index.val]? = some value →
++        (witness w0 w1 w2 w3).mem[constants.address + index.val]? = some (BitVec.ofNat 8 value.toNat) := by
++      intro index
++      have bytes0 := dataWord (base := linkedImage.entry) (arguments := arguments)
++        instructions (data w0 w1 w2 w3) 0x80001a4c 0
++        (by decide) (by decide) (by simp [data])
++      have bytes1 := dataWord (base := linkedImage.entry) (arguments := arguments)
++        instructions (data w0 w1 w2 w3) 0x80001a50 222
++        (by decide) (by decide) (by simp [data])
++      have bytes2 := dataWord (base := linkedImage.entry) (arguments := arguments)
++        instructions (data w0 w1 w2 w3) 0x80001a54 0
++        (by decide) (by decide) (by simp [data])
++      have bytes3 := dataWord (base := linkedImage.entry) (arguments := arguments)
++        instructions (data w0 w1 w2 w3) 0x80001a58 0
++        (by decide) (by decide) (by simp [data])
++      fin_cases index <;> intro value selected <;>
++        simp [constants] at selected <;> subst value
++      · exact bytes0 0
++      · exact bytes0 1
++      · exact bytes0 2
++      · exact bytes0 3
++      · exact bytes1 0
++      · exact bytes1 1
++      · exact bytes1 2
++      · exact bytes1 3
++      · exact bytes2 0
++      · exact bytes2 1
++      · exact bytes2 2
++      · exact bytes2 3
++      · exact bytes3 0
++      · exact bytes3 1
++      · exact bytes3 2
++      · exact bytes3 3
++    intro index value selected
++    have bound := (List.getElem?_eq_some_iff.mp selected).1
++    exact byteAt ⟨index, bound⟩ value selected
++  · intro address width supported _ inside
++    refine ⟨[wholeSpaceRegion], wholeSpaceRegion,
++      systemRead _ _ argumentsValid (by decide) (by simp [system]), ?_, rfl⟩
++    have small : width ≤ 4 := by simp at supported; omega
++    change 0 < width ∧ 0x80001a4c ≤ address ∧ address + width ≤ 0x80001a5c at inside
++    let pointer := BitVec.ofNat 32 address
++    have value : pointer.toNat = address := Nat.mod_eq_of_lt (by omega)
++    have wide : pointer.setWidth 34 = BitVec.ofNat 34 address := by
++      apply BitVec.eq_of_toNat_eq
++      simp [value]
++    rw [← wide]
++    exact wholeSpaceMatches pointer width small (by rw [value]; omega)
++
+ -- Split an arbitrary 128-bit value into the words at the four input addresses.
+ -- The stack `[0x5000 - stackBytes, 0x5000)` lies above the input words and
+ -- below every reserved load range of the image.
+@@ -205,7 +258,10 @@
+     ⟨callEntry stackBytes smallStack word0 word1 word2 word3, multiply word0 word1 word2 word3,
+       ?_, ?_, ?_, allocations.1, allocations.2⟩⟩
+   rotate_left
+-  · simp [linkedImage]
++  · intro data member
++    have same : constants = data := by simpa [linkedImage] using member
++    subst data
++    exact witnessConstants word0 word1 word2 word3
+   · intro reserved member
+     simp only [linkedImage, List.mem_cons, List.not_mem_nil, or_false] at member
+     rcases member with rfl | rfl <;> simp only [ByteRange.disjoint, top] <;> omega

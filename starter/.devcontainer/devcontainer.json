@@ -1,0 +1,19 @@
+{
+  // The prebuilt riscfree starter environment: pinned Rust and Lean, `just`,
+  // QEMU, and the starter's Lean build. This checkout is mounted into it, so
+  // your edits stay in your files. See docs/assurance.md for what the image
+  // contains and how to rebuild it yourself.
+  "name": "riscfree starter",
+  "image": "ghcr.io/carlkcarlk/riscfree-starter:0.1.10",
+  "remoteUser": "ubuntu",
+  // Give the container user your user ID, so files it creates are yours.
+  "updateRemoteUserUID": true,
+  // Copy the prebuilt Lean build into the checkout's `.lake` on first use.
+  "postCreateCommand": "riscfree-prepare true",
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  "customizations": {
+    "vscode": {
+      "extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]
+    }
+  }
+}

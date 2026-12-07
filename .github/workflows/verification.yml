@@ -12,6 +12,10 @@ on:
         description: Full verification without GitHub Actions caches, plus kernel replay
         type: boolean
         default: false
+      fresh_starter:
+        description: Verify and replay a fresh starter export
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,8 +25,13 @@ defaults:
     shell: bash
 
 jobs:
+  fresh_starter:
+    if: ${{ inputs.fresh_starter }}
+    uses: ./.github/workflows/starter-fresh.yml
+
   changes:
     name: Classify changed files
+    if: ${{ !inputs.fresh_starter }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -47,7 +56,8 @@ jobs:
               ':(exclude)README.md' ':(exclude)AGENTS.md' \
               ':(exclude)LICENSE-APACHE' ':(exclude)LICENSE-MIT' \
               ':(glob,exclude)docs/**/*.md' ':(glob,exclude)specs/**/*.md' \
-              ':(exclude)research/vec-ffi/README.md' ':(exclude)research/vec-ffi/REPORT.md'; then
+              ':(exclude)research/vec-ffi/README.md' ':(exclude)research/vec-ffi/REPORT.md' \
+              ':(glob,exclude)starter/**/*.md'; then
             echo 'docs-only=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -65,13 +75,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends binutils qemu-system-misc
-          rustup toolchain install --profile minimal --no-self-update
-          rustc --version
-          archive="$RUNNER_TEMP/just-1.58.0.tar.gz"
-          curl -fsSL -o "$archive" https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-unknown-linux-musl.tar.gz
-          echo "4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d  $archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP" just
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          scripts/ci/install-tools.sh
       - name: Restore Cargo downloads
         if: ${{ !inputs.full }}
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -86,13 +90,41 @@ jobs:
           just emulate
           just emulate swar
           just test-range-insert-exhaustion
+      - name: Check that the starter export is repeatable, then run its QEMU cases
+        run: |
+          just check-starter-export
+          just test-experiment-packages
+          python3 -B scripts/test_reader_workflow.py
+          python3 -B scripts/test_container_launch.py
+          just export-starter "$RUNNER_TEMP/starter"
+          (cd "$RUNNER_TEMP/starter" && just emulate)
+          (
+            method=$(mktemp -d "$RUNNER_TEMP/starter-rust-method.XXXXXXXX")
+            trap 'rm -rf -- "$method"' EXIT
+            just export-starter "$method"
+            bash scripts/starter-cargo-regressions.sh "$method"
+          )
+          if [[ -f "$RUNNER_TEMP/starter/infrastructure/examples/boundedvec.patch" ]]; then
+            (
+              example=$(mktemp -d "$RUNNER_TEMP/bounded-vec-source.XXXXXXXX")
+              trap 'rm -rf -- "$example"' EXIT
+              just export-starter "$example"
+              cd "$example" || exit 1
+              git init -q
+              git add -A
+              just example boundedvec
+              git diff --exit-code -- proof
+              just test
+              just emulate
+            )
+          fi
 
   proof:
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
-    name: Lean proofs and linked ELFs${{ inputs.full && ', with kernel replay' || '' }}
+    name: Lean proofs and linked ELFs
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.full && 180 || 120 }}
+    timeout-minutes: 150
     env:
       LEAN_NUM_THREADS: 2
     steps:
@@ -102,16 +134,8 @@ jobs:
       - name: Install proof tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils time
-          rustup toolchain install --profile minimal --no-self-update
-          rustc --version
-          archive="$RUNNER_TEMP/just-1.58.0.tar.gz"
-          curl -fsSL -o "$archive" https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-unknown-linux-musl.tar.gz
-          echo "4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d  $archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP" just
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none --no-modify-path
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends binutils time qemu-system-misc zstd
+          scripts/ci/install-tools.sh --lean
       - name: Record runner resources
         run: |
           nproc
@@ -126,7 +150,7 @@ jobs:
         run: |
           mathlib=$(git ls-tree -z HEAD -- lean-toolchain lake-manifest.json | git hash-object --stdin)
           config=$(git ls-tree -z HEAD -- lean-toolchain lake-manifest.json lakefile.toml lakefile.lean \
-            justfile .github/workflows/verification.yml | git hash-object --stdin)
+            justfile verify.just .github/workflows/verification.yml | git hash-object --stdin)
           # A removed or renamed module can leave an orphan .olean on Lean's search path.
           # Share incremental builds only when the source paths match.
           paths=$(git ls-tree -rz --name-only HEAD -- proof | git hash-object --stdin)
@@ -166,12 +190,132 @@ jobs:
       # The cache actions save only after this job succeeds. Always run the verifier.
       - name: Elaborate proofs, audit axioms, and check the linked ELFs
         run: /usr/bin/time -v just prove
-      - name: Replay declarations through Lean's kernel
-        if: ${{ inputs.full }}
-        run: /usr/bin/time -v just kernel-check 2
+      # The dependent jobs use this run's exact build, including in full mode.
+      - name: Archive the verified Lean build
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/verification-source"
+          tar -I 'zstd -T2 -1' -cf "$RUNNER_TEMP/verification-lake.tar.zst" .lake
+      - name: Share the verified Lean build with dependent jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-lean-build
+          path: |
+            ${{ runner.temp }}/verification-source
+            ${{ runner.temp }}/verification-lake.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
       - name: Record disk usage
         if: always()
         run: |
           df -h .
           du -sh ~/.elan/toolchains
           du -sh .lake target emulator/target ~/.cache/mathlib 2>/dev/null || true
+
+  fixtures:
+    needs: proof
+    name: Linked fixtures and source kernel replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.full && 100 || 60 }}
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/restore-verification-build
+      - name: Check linked helper calls and cumulative stack depth
+        run: bash scripts/check-starter-linked-call.sh "$RUNNER_TEMP/linked-call"
+      - name: Check registered concrete counterexamples and rejection cases
+        run: bash scripts/build-concrete-fixtures.sh "$RUNNER_TEMP/concrete-fixtures"
+      - name: Replay declarations through Lean's kernel
+        if: ${{ inputs.full }}
+        run: /usr/bin/time -v just kernel-check 2
+      - name: Check the exhaustive decoding regression
+        if: ${{ inputs.full }}
+        run: /usr/bin/time -v just full-acceptance-decode
+
+  experiments:
+    needs: proof
+    name: Experiment package verdicts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/restore-verification-build
+      - name: Check this version's experiment packages against their verdicts
+        run: |
+          just package-release-experiments "$RUNNER_TEMP/experiments"
+          bash scripts/check-experiment-packages.sh "$RUNNER_TEMP/experiments" --native
+          rm -rf "$RUNNER_TEMP/experiments"
+
+  starter:
+    needs: proof
+    name: Starter verification and regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.full && 105 || 90 }}
+    env:
+      LEAN_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/restore-verification-build
+      # The export reuses riscfree's Lake packages and shared-module artifacts,
+      # copied rather than linked so the saved caches stay riscfree's own.
+      # Lake's traces decide what is reused; the starter's own modules build.
+      - name: Verify the exported starter with riscfree's build artifacts
+        run: |
+          just export-starter "$RUNNER_TEMP/starter"
+          python3 scripts/seed_starter_artifacts.py "$RUNNER_TEMP/starter"
+          cd "$RUNNER_TEMP/starter"
+          /usr/bin/time -v just verify
+      - name: Check which Rust exports require verification
+        run: |
+          source_directory=$PWD
+          cd "$RUNNER_TEMP/starter"
+          bash "$source_directory/scripts/check-starter-export-intent.sh" "$RUNNER_TEMP/export-intent"
+      - name: Replay the exported starter through Lean's kernel
+        if: ${{ inputs.full }}
+        run: |
+          cd "$RUNNER_TEMP/starter"
+          /usr/bin/time -v just kernel-check 2
+      - name: Verify fixed-address constant data and reject an incorrect implementation
+        run: |
+          bash scripts/starter-fixed-regressions.sh "$RUNNER_TEMP/starter" "$RUNNER_TEMP/fixed-regressions"
+      # The guardrails must reject a missing or stale approval, and a routine
+      # whose proof `just reset-proof` removed.
+      - name: Check that the starter rejects unapproved and unproved routines
+        run: |
+          cd "$RUNNER_TEMP/starter"
+          approvals=proof/Routines/approved-statements.txt
+          cp "$approvals" "$RUNNER_TEMP/approvals"
+          expect_rejection() {
+            if just prove > "$RUNNER_TEMP/rejection.log" 2>&1; then
+              cat "$RUNNER_TEMP/rejection.log"
+              echo "just prove accepted $2" >&2
+              exit 1
+            fi
+            grep -F "$1" "$RUNNER_TEMP/rejection.log" || { cat "$RUNNER_TEMP/rejection.log"; exit 1; }
+            echo "just prove rejected $2"
+          }
+          grep -v '^popcount128 ' "$RUNNER_TEMP/approvals" > "$approvals"
+          expect_rejection 'has no approved digest' 'a statement without an approval'
+          stale_digest=$(printf '%064d' 0)
+          sed "s/^popcount128 Routines.Popcount128.Spec .*/popcount128 Routines.Popcount128.Spec $stale_digest/" \
+            "$RUNNER_TEMP/approvals" > "$approvals"
+          expect_rejection 'approved statement or digest differs' 'a statement whose digest differs'
+          cp "$RUNNER_TEMP/approvals" "$approvals"
+          bash infrastructure/scripts/check_statement_edit.sh
+          git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -q -m export
+          bash infrastructure/scripts/check_statement_review.sh "$RUNNER_TEMP/statement-review"
+          just reset-proof popcount128
+          just setup 2>&1 | tee "$RUNNER_TEMP/setup.log"
+          grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
+          expect_rejection '`popcount128` is not verified yet' 'a routine without a proof'
+          git restore proof

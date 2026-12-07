@@ -1,0 +1,6 @@
+{
+  // Lean's and Rust's editor support. VS Code offers to install these when you
+  // open the folder, including in the starter's container. Add your own coding
+  // agent's extension separately, if you use one.
+  "recommendations": ["leanprover.lean4", "rust-lang.rust-analyzer"]
+}

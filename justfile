@@ -1,3 +1,7 @@
+# Recipes shared with the starter project: proof dependencies, the proof
+# build, the source scan and axiom audit, and kernel replay.
+import 'verify.just'
+
 emulator_release := "emulator/target/riscv32im-unknown-none-elf/release"
 firmware_release := "target/riscv32imc-unknown-none-elf/release"
 # The popcount variants share one output path, so each build is copied here.
@@ -52,14 +56,10 @@ emulate-raw-vec: build-emulator-raw-vec
 prove:
     #!/usr/bin/env bash
     set -euo pipefail
-    just fetch-proof-deps
-    python3 scripts/check_proof_sources.py
-    just build-proofs
-    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
-    # Lean module names are whitespace-free. Pass them as separate arguments.
-    mapfile -t dependency_modules < <(printf '%s' "$dependency_modules")
-    lake env lean --run scripts/AxiomAudit.lean "${dependency_modules[@]}"
+    just audit-proofs
+    just --no-deps instruction-agreement
     just axiom-paths
+    just instruction-axiom-paths
     just build-linked
     just corrupt-linked
     { cat scripts/LinkedBytes.lean; printf '%s\n' '#eval linkedBytes [' \
@@ -96,6 +96,23 @@ prove:
         '"reject-uncompressed", "{{linked}}/negative/emulator-rvc.elf"' \
         ']'; } | lake env lean -DwarningAsError=true --stdin
 
+# Full acceptance only: build the exhaustive decoding regression, audit its
+# axioms, and replay it through Lean's kernel. Not part of `prove`.
+full-acceptance-decode:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lake build FullAcceptance
+    lake env lean --run scripts/AxiomAudit.lean FullAcceptance.SupportedDecode
+    lake env lean --run scripts/KernelCheck.lean FullAcceptance.SupportedDecode
+
+# Compare the drafter and Lean allowlist against the RV32IM decoder in LLVM.
+instruction-agreement: build-proofs
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sysroot=$(rustc --print sysroot)
+    host=$(rustc -vV | awk '/^host:/ { print $2 }')
+    python3 scripts/check_instruction_agreement.py "$sysroot/lib/rustlib/$host/bin/llvm-objdump"
+
 # Explain each axiom the verified routines' theorems reach, and fail unless the executed instructions reach only the expected ones.
 # One process imports every module once and runs each `--module` check with its own flags.
 axiom-paths:
@@ -117,6 +134,17 @@ axiom-paths:
         --module RangeInsert.Bounded.Unified Riscfree.RangeInsert.Bounded.Unified.Premises.run --root LeanRV32D.Functions.execute_JAL {{ axiom-path-flags }} \
         --module RangeInsert.Bounded.Theorem Riscfree.RangeInsert.Bounded.Unified.InsertionPremises.run --root LeanRV32D.Functions.execute_JAL {{ axiom-path-flags }}
 
+# Check the reachable axioms of the new step theorems and their Sail executors.
+instruction-axiom-paths:
+    lake env lean --run scripts/AxiomPaths.lean \
+        --module Riscfree.RV32.Instructions {{ prepend("Riscfree.RV32.Step.", "or ori sll srl sra srai slt slti blt bge mulh mulhsu mulhu div divu rem remu lb lbu lh lhu sb sh nop jalLink") }} \
+        --block LeanRV32D.Functions.execute \
+        {{ prepend("--root LeanRV32D.Functions.execute_", "RTYPE ITYPE SHIFTIOP BTYPE MUL DIV REM LOAD STORE JAL") }} \
+        {{ prepend("--allow ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions") }} \
+        --module Riscfree.RV32.Trap Riscfree.RV32.trapStops \
+        --block LeanRV32D.Functions.execute \
+        {{ prepend("--allow ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions") }}
+
 axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
     prepend("--root LeanRV32D.Functions.execute_", "LOAD STORE BTYPE ITYPE RTYPE SHIFTIOP JALR UTYPE") + " " + \
     prepend("--expect ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions")
@@ -124,64 +152,11 @@ empty-range-axiom-path-flags := "--block LeanRV32D.Functions.execute " + \
     prepend("--root LeanRV32D.Functions.execute_", "LOAD STORE BTYPE ITYPE JALR") + " " + \
     prepend("--expect ", "propext Quot.sound Classical.choice load_reservation match_reservation plat_term_write sys_enable_experimental_extensions")
 
-# Optional: replay every proof module through Lean's kernel with leanchecker's replay. Not part of `prove`.
-# Each replay reports 6–7 GB resident, but that is mostly the memory-mapped Sail `.olean` files, which
-# all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
-# 16 jobs was the fastest of 12, 16, 24, and 32 (docs/build-performance.md).
-kernel-check jobs="16":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    just build-proofs
-    dependency_modules=$(python3 scripts/check_proof_sources.py --dependency-modules)
-    { printf '%s\n' {{ slowest-replays }}; \
-        { find proof -name '*.lean' | sed -e 's|^proof/||' -e 's|\.lean$||' -e 's|/|.|g'; \
-        printf '%s\n' "$dependency_modules"; } | sort | \
-        grep -vxF -e '' {{ prepend("-e ", slowest-replays) }}; } | \
-        xargs -P {{ jobs }} -I {} sh -c '/usr/bin/time -f "replayed $1 in %e s, peak %M KB" lake env lean --run scripts/KernelCheck.lean "$1" > /dev/null' sh {}
-
-# The longest replays (about 210, 180, and 150 s with 16 jobs), which `kernel-check` starts first so that none of
-# them starts late and finishes last. The rest follow alphabetically, so every module still
+# The longest replay (about 145 s alone), which `kernel-check` starts first so that it does not
+# start late and finish last. The rest follow alphabetically, so every module still
 # replays exactly once; a module listed here that no longer exists fails its replay.
-slowest-replays := "Riscfree.RV32.DecoderNormalForm RangeInsert.DeleteTable RangeInsert.InsertTable RangeInsert.Bounded.DeleteTable RangeInsert.Bounded.InsertTable"
-
-# Fetch the locked sources before restoring artifacts or scanning proof sources.
-[private]
-fetch-proof-deps:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if diagnostics=$(lake --no-ansi env true 2>&1); then
-        if [[ -n "$diagnostics" ]]; then
-            printf '%s\n' "$diagnostics" >&2
-        fi
-        # The pinned Lake can warn and exit successfully using the old lockfile.
-        [[ "$diagnostics" != *"warning: manifest out of date:"* ]]
-    else
-        printf '%s\n' "$diagnostics" >&2
-        exit 1
-    fi
-
-# Fetch Mathlib's official artifacts when needed, then build the project proofs.
-[private]
-build-proofs:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }
-    if ! mathlib_ready; then
-        # Individual downloads can fail transiently, and the cache client can report
-        # success with files missing. Each retry fetches only the missing files.
-        for attempt in 1 2 3; do
-            # The pinned cache client predates the current official endpoint.
-            if MATHLIB_CACHE_GET_URL="${MATHLIB_CACHE_GET_URL:-https://cache.mathlib.org/mathlib4}" lake exe cache get Mathlib && mathlib_ready; then
-                break
-            fi
-            echo "Mathlib cache download or completeness check failed (attempt $attempt)" >&2
-            if [[ "$attempt" == 3 ]]; then
-                lake -q build --rehash --no-build +Mathlib
-                exit 1
-            fi
-        done
-    fi
-    lake build --rehash
+# The RangeInsert tables left this list when they moved to `decode_table_fast` (about 4 s each).
+slowest-replays := "Riscfree.RV32.DecoderNormalForm"
 
 # Build every firmware and QEMU ELF file that `prove` checks.
 [private]
@@ -221,3 +196,152 @@ corrupt-linked:
 
 # The shared cases assert OOM returns and exercise exact-fit and zero capacities.
 test-range-insert-exhaustion: emulate-raw-vec
+
+# Write the standalone starter project to `dir` from committed files (see scripts/export_starter.py).
+export-starter dir:
+    python3 scripts/export_starter.py "{{dir}}"
+
+# Export the starter with a routine's proof removed, for the fresh-agent
+# experiment: the copy has no Git history, so the proof cannot be recovered from it.
+export-starter-unproved dir symbol="popcount128":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    python3 scripts/export_starter.py "{{dir}}"
+    cd "{{dir}}" || exit 1
+    python3 infrastructure/scripts/reset_proof.py --force "{{symbol}}"
+    if grep -rqI "SailCorrect" proof; then
+        echo "export-starter-unproved: a proof remains in {{dir}}" >&2
+        exit 1
+    fi
+
+# Write one variant (proof-free or solved) of a starter experiment to `dir`
+# (see starter-experiments/README.md).
+export-experiment name variant dir:
+    python3 scripts/export_starter.py --experiment "{{name}}" --variant "{{variant}}" "{{dir}}"
+
+# Package an experiment variant in `dir` as a one-commit Git repository and the
+# bundle that a starter release publishes.
+package-experiment name variant dir:
+    python3 scripts/package_experiment.py "{{name}}" "{{variant}}" "{{dir}}"
+
+# Package every experiment in the catalog for a starter release: bundles whose
+# commits match the catalog, and SHA256SUMS, in the empty directory `dir`.
+package-release-experiments dir:
+    python3 scripts/package_experiment.py --release "{{dir}}"
+
+# Check every bundle in a release directory in disposable volumes on a local
+# image: proof-free variants verify only as unproved, solved ones reach their verdict.
+check-release-experiments dir image verdicts="":
+    bash scripts/check-experiment-packages.sh "{{dir}}" "{{image}}" {{verdicts}}
+
+# Print the committed experiments' verdicts as JSON, for checking bundles on a
+# host without riscfree's history. Never publish this output.
+experiment-verdicts:
+    @git ls-tree -r --name-only HEAD starter-experiments | grep '/experiment.json$' | \
+        python3 -c 'import json, subprocess, sys; print(json.dumps({path.split("/")[1]: json.loads(subprocess.check_output(["git", "show", "HEAD:" + path.strip()]))["verdict"] for path in sys.stdin}, indent=2, sort_keys=True))'
+
+# Test experiment generation, leak checks, and reproducible packaging.
+test-experiment-packages:
+    python3 scripts/test_experiment_packages.py
+
+# Local container development with WSL Containers (`wslc.exe`, run through
+# Windows interop). Local images are named `riscfree-starter-local:<tag>`, never
+# the published `ghcr.io/carlkcarlk/riscfree-starter`. See AGENTS.md.
+wslc := "/mnt/c/Program Files/WSL/wslc.exe"
+local-images := env("HOME") / ".cache/riscfree-starter/local"
+
+# Layer the current startup script and experiment catalog onto a downloaded
+# image, in seconds.
+[doc("Layer the current startup script and experiment catalog onto an image (local, seconds)")]
+starter-image-patch tag="patch" base="ghcr.io/carlkcarlk/riscfree-starter:dev-amd64" bundles="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    context="{{local-images}}/patch-context"
+    rm -rf "$context" && mkdir -p "$context"
+    just export-starter-repository "{{local-images}}/export"
+    cp "{{local-images}}"/export/infrastructure/container/{riscfree-prepare,prompt.sh} \
+        "{{local-images}}"/export/infrastructure/experiments.json \
+        "{{local-images}}"/export/infrastructure/scripts/select_experiment.py "$context/"
+    printf '%s\n' "FROM {{base}}" "USER root" \
+        "COPY --chmod=755 riscfree-prepare /usr/local/bin/riscfree-prepare" \
+        "COPY experiments.json /opt/riscfree-starter/experiments.json" \
+        "COPY --chmod=755 select_experiment.py /usr/local/bin/riscfree-experiment" \
+        "COPY prompt.sh /etc/riscfree-prompt.sh" \
+        "RUN grep -q riscfree-prompt /etc/bash.bashrc || echo '. /etc/riscfree-prompt.sh' >> /etc/bash.bashrc" \
+        "RUN mkdir -p /workspace && chown ubuntu:ubuntu /workspace" "USER ubuntu" \
+        > "$context/Dockerfile"
+    # Optionally add proof-free experiment bundles (never solved ones) for offline use.
+    if [[ -n "{{bundles}}" ]]; then
+        mkdir "$context/experiments"
+        cp "{{bundles}}"/*-proof-free-*.bundle "$context/experiments/"
+        printf '%s\n' "USER root" "COPY experiments /opt/riscfree-starter/experiments" \
+            "RUN chmod 755 /opt/riscfree-starter/experiments && chmod 644 /opt/riscfree-starter/experiments/*" "USER ubuntu" >> "$context/Dockerfile"
+    fi
+    start=$(date +%s)
+    "{{wslc}}" build -t "riscfree-starter-local:{{tag}}" "$(wslpath -w "$context")"
+    echo "starter-image-patch: riscfree-starter-local:{{tag}} in $(( $(date +%s) - start )) s"
+
+# Build a local image from the current starter export; WSL Containers' build
+# cache makes rebuilds of a changed final stage take seconds.
+[doc("Build a local starter image with WSL Containers")]
+starter-image-build tag="full":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export="{{local-images}}/export"
+    just export-starter-repository "$export"
+    start=$(date +%s)
+    "{{wslc}}" build -t "riscfree-starter-local:{{tag}}" \
+        -f "$(wslpath -w "$export/infrastructure/container/Dockerfile")" "$(wslpath -w "$export")"
+    echo "starter-image-build: riscfree-starter-local:{{tag}} in $(( $(date +%s) - start )) s"
+
+# Run the starter's acceptance tests against a local image with WSL Containers.
+[doc("Test a local image as WSL Containers readers use it: clone into a volume, verify")]
+starter-image-test tag="full":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export="{{local-images}}/export"
+    just export-starter-repository "$export"
+    image="riscfree-starter-local:{{tag}}"
+    export RISCFREE_WSLC="{{wslc}}"
+    starter/infrastructure/container/wslc.sh test-volume "$export" "$image" bash -ec '
+        start=$(date +%s)
+        just verify
+        echo "starter-image-test: first just verify after cache seeding in $(( $(date +%s) - start )) s"
+        start=$(date +%s)
+        just verify > /dev/null
+        echo "starter-image-test: second just verify in $(( $(date +%s) - start )) s"
+    '
+
+# Export the starter into `dir` and commit it there as a one-commit Git
+# repository (replacing an earlier one), as the acceptance tests need.
+[private]
+export-starter-repository dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf "{{dir}}"
+    python3 scripts/export_starter.py "{{dir}}" > /dev/null
+    git -C "{{dir}}" init -q -b main
+    git -C "{{dir}}" add -A
+    git -C "{{dir}}" -c user.name=export -c user.email=export@localhost commit -q -m "Starter export"
+
+# Export the starter twice into fresh directories and require identical trees.
+check-starter-export:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    python3 scripts/export_starter.py "$scratch/first"
+    python3 scripts/export_starter.py "$scratch/second"
+    diff -r "$scratch/first" "$scratch/second"
+    echo "check-starter-export: two exports are identical"
+
+# Run hosted checks locally with reusable caches, or build and test a local image.
+[doc("Run local verification, fresh-clone checks, image acceptance, or a detached reader container")]
+[positional-arguments]
+local-ci *args:
+    @python3 scripts/ci/local.py "$@"
+
+# Send a committed Git revision to the laptop and stream its local CI results.
+[positional-arguments]
+laptop-ci *args:
+    @python3 -B scripts/ci/remote.py "$@"

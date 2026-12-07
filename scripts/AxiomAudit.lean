@@ -8,7 +8,7 @@ Run after `lake build`:
 ```bash
 lake env lean --run scripts/AxiomAudit.lean
 lake env lean --run scripts/AxiomAudit.lean --reference  # also cross-check the selection
-lake env lean --run scripts/AxiomAudit.lean RangeSetBlaze.Basic  # also audit dependency modules
+lake env lean --run scripts/AxiomAudit.lean Dependency.Module  # also audit dependency modules
 ```
 
 The audit imports every module under `proof/` from its built `.olean`, so a
