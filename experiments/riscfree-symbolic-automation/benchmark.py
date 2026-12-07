@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 import csv
+import os
 from pathlib import Path
 import random
 import statistics
@@ -82,6 +83,9 @@ def main():
     for origin in [ROOT / "lean-toolchain", PILOT / "Timing.lean", HERE / "Blocks.lean",
                    HERE / "Witnesses.lean"]:
         (work / origin.name).write_text(origin.read_text())
+    run(["lake", "build", "--rehash", "+Riscfree.RV32.SymbolicContinuation",
+         "+Riscfree.RV32.Address", "+Riscfree.RV32.Decode"], ROOT, os.environ,
+        logs / "imports.log")
     env = environment(work, ROOT)
     run(["lean", "--version"], work, env, logs / "version.log")
     for name in ["Timing", "Blocks"]:

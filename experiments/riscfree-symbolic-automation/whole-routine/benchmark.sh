@@ -21,6 +21,9 @@ patch --batch --fuzz=0 -p1 -d "$work/symbolic" < "$patch_file"
 for variant in manual symbolic; do
     cp lean-toolchain "$work/$variant/"
 done
+imports=$(sed -n 's/^import /+/p' "$work/symbolic/PopcountSwar.lean")
+mapfile -t imports <<< "$imports"
+lake build --rehash "${imports[@]}" > "$logs/imports.log" 2>&1
 common_path=$(lake env printenv LEAN_PATH)
 lean --version > "$logs/version.log"
 sha256sum "$work"/{manual,symbolic}/PopcountSwar.lean > "$logs/source-sha256.txt"

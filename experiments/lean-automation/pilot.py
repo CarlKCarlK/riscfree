@@ -108,7 +108,11 @@ def main():
 
     output = []
     raw = []
-    for group in IMPORTS:
+    for group, imports in IMPORTS.items():
+        targets = ["+" + line.removeprefix("import ") for line in imports.splitlines()
+                   if line.startswith("import ")]
+        run(["lake", "build", "--rehash", *targets], caches[group], os.environ,
+            logs / f"Imports_{group}.log")
         env = environment(work, caches[group])
         attempts = {}
         for goal, (family, _, _, _) in CASES.items():

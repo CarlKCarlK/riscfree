@@ -3,16 +3,21 @@ set -euo pipefail
 
 experiment="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 worktree="$(git -C "$experiment" rev-parse --show-toplevel)"
-cache="$HOME/.cache/riscfree-decoding-scalability/rv32im"
-logs="$HOME/deldir/riscfree-decoding-scalability/rv32im"
-priority=(nice -n 19 ionice -c3 taskset -c 16-23)
+cache="${RISCFREE_DECODING_CACHE:-$HOME/.cache/riscfree-decoding-scalability}/rv32im"
+logs="${RISCFREE_DECODING_LOGS:-$HOME/deldir/riscfree-decoding-scalability}/rv32im"
+priority=(nice -n 19 ionice -c3 taskset -c "${RISCFREE_BENCHMARK_CPUS:-16-23}")
 mkdir -p "$cache" "$logs"
+cache=$(realpath -- "$cache")
+logs=$(realpath -- "$logs")
 exec {lock}>"$cache/mixed.lock"
 flock -n "$lock"
 cd "$worktree"
 export ELAN_TOOLCHAIN LEAN_PATH
 ELAN_TOOLCHAIN="$(cat lean-toolchain)"
-LEAN_PATH="$cache:$(lake env printenv LEAN_PATH)"
+project_imports=$(lake env printenv LEAN_PATH)
+"${priority[@]}" lake build --rehash +Riscfree.RV32.Decode +Riscfree.RV32.DecodeFast \
+    +Riscfree.RV32.DecodeClasses > "$logs/imports.log" 2>&1
+LEAN_PATH="$project_imports:$cache"
 cd "$cache"
 
 measure() {
@@ -34,52 +39,63 @@ replay() {
 }
 
 draft() {
-    local module="$1" imports="$2"
+    local module="$1" imports="$2" word_tactic=${3:-}
     {
         printf 'import %s\n\n' "$imports"
         printf '%s\n' 'open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32'
         printf 'namespace %s\n' "$module"
-        sed -n '/^def instructions /,/^end Riscfree/p' "$worktree/proof/RangeInsert/DeleteTable.lean" |
-            sed -e '/^end Riscfree/d' -e 's/List (Word × instruction)/List (BitVec 32 × instruction)/'
+        # Take the current table and theorem statement. The proof body below
+        # selects the tactic being measured, independent of the maintained proof.
+        sed -n '/^def instructions /,/^      ext_decode .* := by$/p' \
+            "$worktree/proof/RangeInsert/DeleteTable.lean" |
+            sed 's/List (Word × instruction)/List (BitVec 32 × instruction)/'
+        if [[ -z "$word_tactic" ]]; then
+            printf '%s\n' '  decode_table_fast_without_traps instructions [privilege, landingPad]'
+        else
+            cat <<LEAN
+  unfold instructions
+  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+  repeat' apply And.intro
+  all_goals
+    intro notTrap
+    first
+    | exact False.elim (notTrap rfl)
+    | (show encdec_backwards _ _ = _; $word_tactic [privilege, landingPad])
+LEAN
+        fi
         printf 'end %s\n' "$module"
     } > "$module.lean"
 }
 
-incremental() {
-    local label="$1" module="$2"
+edit_table() {
+    local module="$1"
     # Change one immediate and its independently written AST in the scratch
     # table. Only the table is rebuilt. These edited bytes are a timing input.
     sed -i 's/(0xfd010113, .ITYPE (0xfd0, reg 2, reg 2, .ADDI))/(0xfd110113, .ITYPE (0xfd1, reg 2, reg 2, .ADDI))/' "$module.lean"
     rg -q '(0xfd110113' --fixed-strings "$module.lean"
+}
+
+incremental() {
+    local label="$1" module="$2"
+    edit_table "$module"
     build "$label.incremental" "$module"
     replay "$label.incremental-replay" "$module"
 }
 
 case "${1:-}" in
     baseline)
-        draft MixedBaseline Riscfree.RV32.Decode
+        draft MixedBaseline Riscfree.RV32.Decode decode_word_normal_form
         build baseline.build MixedBaseline
         replay baseline.replay MixedBaseline
         incremental baseline MixedBaseline
         ;;
     baseline-edit)
-        # Reuse the already measured clean baseline artifact.
-        draft MixedBaseline Riscfree.RV32.Decode
+        # Time the edited table directly.
+        draft MixedBaseline Riscfree.RV32.Decode decode_word_normal_form
         incremental baseline MixedBaseline
         ;;
     fast)
         draft MixedFast Riscfree.RV32.DecodeFast
-        # The trap premise and table statement match the baseline verbatim.
-        python3 - <<'PY'
-from pathlib import Path
-
-table = Path("MixedFast.lean")
-source = table.read_text(encoding="utf-8")
-start = source.index("  unfold instructions\n", source.index("theorem linkedWordsDecode"))
-end = source.index("\nend MixedFast", start)
-proof = "  decode_table_fast_without_traps instructions [privilege, landingPad]\n"
-table.write_text(source[:start] + proof + source[end:], encoding="utf-8")
-PY
         build fast.build MixedFast
         replay fast.replay MixedFast
         incremental fast MixedFast
@@ -93,22 +109,15 @@ PY
                 "$worktree/proof/InstructionTests/Supported.lean"
             printf '%s\n' 'end InstructionTests.Supported'
         } > MixedAgreement.lean
-        # Drop the original decoder's regression theorem, which takes minutes;
-        # `encodingsDecodeByClass` checks the same table with the class theorems.
-        python3 - <<'PY'
-from pathlib import Path
-
-module = Path("MixedAgreement.lean")
-source = module.read_text(encoding="utf-8")
-start = source.index("set_option maxRecDepth 32768 in\nset_option maxHeartbeats 16000000 in\ntheorem encodingsDecode (")
-finish = "  decode_table encodings [privilege, landingPad, misaRead, multiply]\n"
-end = source.index(finish, start) + len(finish)
-module.write_text(source[:start] + source[end:], encoding="utf-8")
-PY
         build agreement.build MixedAgreement
-        draft MixedStrict Riscfree.RV32.DecodeFast
-        sed -i 's/decode_word_normal_form/decode_word_class/' MixedStrict.lean
+        draft MixedStrict Riscfree.RV32.DecodeFast decode_word_class
         build strict.build MixedStrict
+        draft MixedBaseline Riscfree.RV32.Decode decode_word_normal_form
+        edit_table MixedBaseline
+        build checks.baseline.build MixedBaseline
+        draft MixedFast Riscfree.RV32.DecodeFast
+        edit_table MixedFast
+        build checks.fast.build MixedFast
         for module in Riscfree.RV32.DecodeClasses Riscfree.RV32.DecodeFast MixedAgreement MixedStrict; do
             replay "$module.replay" "$module"
         done
