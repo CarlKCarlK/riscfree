@@ -47,7 +47,7 @@ owner's approval.
 | Chat 3 symbolic automation (`symbolic_alu`, `symbolic_regs`) | Integrated | `2fe3658`, `f647597` |
 | Chat 2 decoding scalability (class theorems, `decode_table_fast`) | Integrated | `52fcd19`, `e0bb3fd`, `98191b4` |
 | Combined desktop alpha (all of the above) | Delivered (smoke passed) | `riscfree-starter-local:alpha-cargo-98191b4` |
-| Candidate `080cb6a` (`98191b4` plus the recursive-64 counterexample fix `4b88712` and the fixed-constants patch rebase) | Acceptance running | laptop `all --full`; hosted push 47733331994, full 47733454430, fresh starter 47733457442 |
+| Candidate `080cb6a` (`98191b4` plus the recursive-64 counterexample fix `4b88712` and the fixed-constants patch rebase) | Hosted source gates passed; laptop and standalone gates running | hosted push `47733331994`, full `47733454430`, fresh starter `47733457442` passed; identical standalone export `77f0752` (`candidate-0.1.10-080cb6a`); laptop `all --full` (`image-acceptance`), standalone Verify `47753995638`, Container image `47753995012` running |
 | Third BoundedVec trial | Running (CChat, started December 6) | `riscfree-starter-local:boundedvec-r3-98191b4` |
 
 Known-good hosted checkpoint without allocation ownership: `3a04580`
@@ -103,11 +103,14 @@ published 0.1.9 release pinned.
 
 ## Priority 2: production acceptance and Paper 1
 
-- [ ] Accept candidate `080cb6a`: laptop `all --full` (log
-  `~/deldir/riscfree-starter-cargo-linking/laptop-080cb6a.log`), hosted push
-  (`47733331994`), full (`47733454430`), and fresh starter (`47733457442`),
-  then standalone export, standalone verification, and both image
-  architectures. Confirm the [required migration regressions](history.md#required-migration-regressions)
+- [ ] Accept candidate `080cb6a`: hosted push (`47733331994`), full
+  (`47733454430`), and fresh starter (`47733457442`) passed; two identical
+  standalone exports verified (`77f0752` on `candidate-0.1.10-080cb6a`).
+  Still running: laptop `all --full` (`build-image` passed in 3,265.64 s,
+  `image-acceptance` running; log
+  `~/deldir/riscfree-starter-cargo-linking/laptop-080cb6a.log`), standalone
+  Verify (`47753995638`), and both image architectures (`47753995012`,
+  no-publish). Confirm the [required migration regressions](history.md#required-migration-regressions)
   for Cargo linking: artifact selection, the checked constant pool
   (archive-member selector), the exact-ELF handoff, fresh and warm caches,
   and two identical exports with the experiment package matrix. Full mode
@@ -182,10 +185,21 @@ published 0.1.9 release pinned.
   - Coverage is limited to ranges at or above `0x10000`. Some aligned
     inputs leave no free frame, so they have no admissible state at all.
     Both points are to be documented as limitations.
-  - Next: step 4 (closure-exclusion self-test, helper registry and
-    resolver; these are trusted checker code, so report before they
-    land), then step 5 (a synthetic caller under a root-only
-    `HelperExperiments` glob).
+  - Step 4 (`7926b86..c57b891`) and Step 5 Part 1 (`29fb6a3`) are done and
+    reviewed (`~/deldir/riscfree-compiler-helpers/maintainer-review-29fb6a3.md`).
+    Step 4 adds approval-closure exclusion (`StatementDigest`, 3 end-to-end
+    rejections), the standalone `Helpers.Resolve` checker (6 negative tests,
+    not yet wired into `RoutineChecks`), and local unexported starter wiring.
+    Step 5 Part 1 proves `CallResult` for a 7-instruction synthetic caller
+    `move_words` over three linked images (1,080 lines total: 517
+    routine-specific, 358 generic caller glue, 205 `Helpers.Memmove.call`
+    adaptation; 0 lines of `memmove` proof; 28.06 s elab / 14.75 s replay,
+    caller-only 20.03 s / 10.07 s).
+  - Next: AG 2 prototypes a `CallSite`-shaped `Helpers.Memmove` corollary
+    inside `proof/Helpers/Memmove/` and measures it against `29fb6a3`.
+    Shared `proof/Riscfree/RV32/` promotions, Step 5 Part 2, and Step 6
+    (`RoutineChecks` wiring, owner review) are held pending AG 3's C2–C4
+    results.
 
 ## Priority 5: full-domain coverage and symbolic boilerplate
 
@@ -250,8 +264,10 @@ published 0.1.9 release pinned.
   Started: the permanent archive is done and the coverage plan is in
   [bounded-vec-fixture-retirement.md](bounded-vec-fixture-retirement.md).
   - Archive first under `/mnt/d/` and in Git (tag the last revision that
-    verifies it, approved by the owner), with specifications, proofs,
-    approvals, snapshots, and reproduction instructions.
+    verifies it, approved by the owner; deferred after `4b88712`'s hosted
+    run `47727563786` failed before the fixed-constants rebase in `080cb6a`),
+    with specifications, proofs, approvals, snapshots, and reproduction
+    instructions.
   - Preserve its unique coverage as small separate regressions where the
     new experiment lacks it: trap-aware `OutcomeBehavior` statements and
     QEMU expected-trap tests; a linked compiler-builtin callee (`memmove`)
