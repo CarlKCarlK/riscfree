@@ -197,11 +197,18 @@ published 0.1.9 release pinned.
     routine-specific, 358 generic caller glue, 205 `Helpers.Memmove.call`
     adaptation; 0 lines of `memmove` proof; 28.06 s elab / 14.75 s replay,
     caller-only 20.03 s / 10.07 s).
-  - Next: AG 2 prototypes a `CallSite`-shaped `Helpers.Memmove` corollary
-    inside `proof/Helpers/Memmove/` and measures it against `29fb6a3`.
-    Shared `proof/Riscfree/RV32/` promotions, Step 5 Part 2, and Step 6
-    (`RoutineChecks` wiring, owner review) are held pending AG 3's C2–C4
-    results.
+  - Step 5 Part 1b (`c39ce70`, `Helpers.Memmove.Compose`, 291 lines, one-time
+    11.03 s elab / 5.44 s replay) is done and measured against `29fb6a3`:
+    certificate adaptation in `MoveWords/Call.lean` dropped from 205 to 72
+    lines (-133, -64.9%; `callAtSite` itself is 20 lines, `InProgram`/policy/
+    `CallSite` setup 52 lines), caller total (`Code` + `Call`) dropped from
+    777 to 633 lines (-144, -18.5%), and 48 lines of `subprogramCallEntry`
+    are no longer needed; per-caller elab/replay stayed flat (22.34 s /
+    10.35 s). All checks passed (72 axioms, 3 closure-exclusion rejections,
+    6 helper-resolver rejections).
+  - Ready for owner review alongside AG 3's C2–C4 results: shared
+    `proof/Riscfree/RV32/` caller-glue promotions, Step 5 Part 2, and
+    Step 6 (`RoutineChecks` wiring).
 
 ## Priority 5: full-domain coverage and symbolic boilerplate
 
@@ -219,14 +226,21 @@ published 0.1.9 release pinned.
   Findings reported in local commit `8683424`. The owner approved the
   direction of C1–C4, subject to the maintainer's technical review
   (`~/deldir/riscfree-full-domain-coverage/maintainer-review-8683424.md`).
-  - [ ] Chat 3: prototype C2 (`Initial.readRegister`), C3
-    (`Initial.validOfSegments`, which must also cover constant pools and
-    non-word byte blocks), and C4 (`ImageLayout` and `RegionLayout`, with
-    `Initial.Layout` kept through a compatibility theorem). Then measure
-    the new BoundedVec `new`/`insert` coverage proof before and after.
-    Keep the maintainer re-derivation's source outside the repository,
-    since it is the next reader's solution. Local only; no push during
-    the trial.
+  - [x] Chat 3 / AG 3: prototyped C2 (`Initial.readRegister` +
+    `initial_register`), C3 (`Initial.validOfSegments` covering text,
+    non-word constant pools, caller data, stack), and C4 (`ImageLayout`,
+    `image_layout`, `RegionLayout`, `Initial.Layout.ofParts` compatibility)
+    in local commit `fabe2b1` (+562 / -3 lines, report
+    `~/deldir/riscfree-full-domain-coverage/c2-c4-report.md`). Measured on
+    the outside-repo BoundedVec coverage re-derivation (cores 24–31):
+    `BoundedVecNew.Coverage` 93 → 85 lines (-8.6%, elab 9.8 → 9.6 s, replay
+    5.41 → 4.88 s); `BoundedVecInsert.Coverage` 287 → 146 lines (-49.1%,
+    elab 13.1 → 11.3 s, replay 5.42 → 4.91 s; byte-map consistency 134 → 26
+    lines, layout 74 → 55, register helpers 14 → 0). All compatibility checks
+    (`InstructionTests`, starter `Popcount128`, `popcount-four-222`), axiom
+    audits (72 axioms), and independent kernel replays passed. Ready for
+    owner review alongside AG 2 (`c39ce70`); local only, no push during the
+    trial.
   - [ ] After the third trial ends, adopt P0/C1 as the starter's
     `popcount128` coverage example (186 lines, 12.6 s elaboration and 7.6 s
     replay, down from 239 lines and 130 s / 80 s), and add the "one tactic
