@@ -760,3 +760,82 @@ add rejections; none can make a check pass that failed before.
   - axiom audit OK (211 modules, the same 72 axioms);
   - `Helpers.Resolve` replays in 4.5 s;
   - closure exclusion: 3 expected rejections; resolver: 6.
+
+### Step 5, Part 1: synthetic caller `move_words` (`CallResult` only)
+
+Per Chat 1's narrowing instruction, Step 5 Part 1 proves `CallResult` for
+the 7-instruction synthetic caller `move_words` over its three linked
+images (`caller`, `Memmove.shimAt 0 0x278` at `+0x1c`, `Memmove.body` at
+`+0x294`), with a literal stack of 48 bytes (16 caller + 32 `memmove`),
+`a0 = dst`, and `Mem.move` outside the 48-byte stack, using only non-trap
+`proof/Riscfree` building blocks. No shared infrastructure was added to
+`proof/Riscfree/`, and Part 2 (`VerifiedCall` / `CoversDomain`) is deferred
+pending Chat 1's decision alongside Chat 3's C2–C4 results.
+
+- **Files added/changed (root-only, outside `starter/` and every export):**
+  - `lakefile.toml`: added `"HelperExperiments.+"` to root library `globs`.
+  - `proof/HelperExperiments/CallerGlue.lean` (303 lines): generic
+    caller-side lemmas, all marked as promotion candidates for
+    `proof/Riscfree/RV32/`.
+  - `proof/HelperExperiments/MoveWords/Code.lean` (44 lines): the 7-word
+    `move_words` table (matching `~/.cache/riscfree-compiler-helpers/caller/caller-table.lean`),
+    `callerDecodes` via `decode_table_fast`, and 3-image `program`.
+  - `proof/HelperExperiments/MoveWords/Call.lean` (733 lines): `move_words`
+    `CallResult` proof composing `Helpers.Memmove.call` via
+    `CallSite.compose`.
+- **Three-way line-count breakdown (1,080 lines total):**
+  1. **Routine-specific lines a reader would write:** **517 lines**
+     (`Code.lean` 44 + `Call.lean` header 24, setup/context 119, prologue +
+     `jalr` 158, epilogue + `CallSite.compose` + `CallResult` assembly 172;
+     ~75 of the 172 epilogue lines are post-call `sync`/`withRa` and
+     `RegisterFrame` boilerplate that would also disappear with the
+     shared-infrastructure fixes below).
+  2. **Generic caller-side glue belonging in shared infrastructure:**
+     **358 lines** (`CallerGlue.lean` 303 + `callerToRet` in `Call.lean` 55).
+     Promotion candidates for `proof/Riscfree/RV32/`:
+     - `WordCalls.lean`: decouple `WordContext` from `MachineMode.ra`
+       (only `WordContext.ret` reads `x1`), or allow `1 ∈ tracked S` in
+       `WordContext.ret`, plus `wordContextAfterCall` — this eliminates
+       `withRa`, `RetView`, `callerToRet`, and post-call `e0Eq` re-sync.
+     - `Fetch.lean` / `ABI.lean`: `machineStateOfRegisterFrame`,
+       `codeImageAfterCall`, `childAtBelow`, `subprogramCallEntry`.
+     - `LinkedTrace.lean` / `Store.lean`: `weakenImage`,
+       `wordAtAfterMemoryFrame`.
+     - `Snapshot.lean`: `syncNextPC`, `syncRegistersPresent`,
+       `machineEqOfRegs`.
+  3. **Lines spent adapting to `Helpers.Memmove.call`'s shape:** **205 lines**
+     in `Call.lean` (image/disjointness/policy helpers 90 + `entered`
+     `CallEntry`/premise transport 93 + merging `Memmove.call`'s `Mem.move`
+     postcondition with the caller's spill 22).
+- **Certificate-interface recommendation:**
+  Adding a `CallSite`-shaped corollary in `Helpers.Memmove.Certificate` (or
+  a small `Helpers.Memmove.Compose` companion) that accepts the caller's
+  `CallEntry`, a `CallSite`/prologue memory-frame hypothesis, and the
+  caller's range permissions on entry — and returns the weakened
+  `CallResult` with `Mem.move` already stated against the caller's entry
+  memory outside the combined stack — would cut the 205-line per-call-site
+  adaptation cost to roughly 15–25 lines.
+- **Elaboration and independent kernel replay times** (each module cleaned
+  and built/replayed alone on cores 16–23, `nice -n 19 ionice -c3`; logs in
+  `~/deldir/riscfree-compiler-helpers/step5-part1/`):
+
+  | Module | Lines | Elaboration | Peak RSS (elab) | Kernel replay | Peak RSS (replay) |
+  |---|---:|---:|---:|---:|---:|
+  | `HelperExperiments.CallerGlue` | 303 | 8.03 s | 7.03 GB | 4.68 s | 6.85 GB |
+  | `HelperExperiments.MoveWords.Code` | 44 | 7.51 s | 6.94 GB | 4.30 s | 6.86 GB |
+  | `HelperExperiments.MoveWords.Call` | 733 | 12.52 s | 7.16 GB | 5.77 s | 6.86 GB |
+  | **Total (all 3)** | **1,080** | **28.06 s** | — | **14.75 s** | — |
+  | **Caller only (`Code` + `Call`)** | **777** | **20.03 s** | — | **10.07 s** | — |
+
+  (Each module pays ~5 s to load imports; `MoveWords.Call` adds ~7.5 s of
+  elaboration and ~1.5 s of replay beyond import loading, vs. 200.7 s build
+  and 93.0 s replay for the archived fixture's `memmove`.)
+- **Checks (`check-step.sh`, `just closure-exclusion`, `just helper-resolver`, logs in `step5-part1/`):**
+  - proof sources OK (214 Lean files, no forbidden shortcuts);
+  - helper tables OK (1 table matches SHA-256);
+  - full `lake build` OK (8,282 jobs);
+  - `ModelImports.lean` OK (`-DwarningAsError=true`);
+  - axiom audit OK (12,346 declarations in 214 modules, the same 72 axioms);
+  - independent kernel replay OK for all 3 new modules;
+  - `just closure-exclusion` OK (3 expected rejections; approved spec digest unchanged);
+  - `just helper-resolver` OK (6 expected rejections).
