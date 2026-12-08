@@ -167,7 +167,7 @@ example name="":
     git status --short --untracked-files=no >/dev/null
     git apply --check --index -- "$patch"
     git apply -- "$patch"
-    printf 'Applied %s Rust sources, tests, and emulator harness.\n' "$name"
+    printf 'Applied %s Rust sources and tests.\n' "$name"
 
 # Remove a routine's statement, proof, nonvacuity, table, registry entry, and
 # approval, keeping its Rust code and test cases, to reconstruct the proof.

@@ -78,6 +78,7 @@ DROPPED_PACKAGES = {"range-set-blaze-vibe-validation"}
 STARTER_PACKAGE = "riscfree_starter"
 EXPERIMENTS = "starter-experiments"
 EXPERIMENT_KEYS = {"title", "description", "starter_version", "verdict", "publish", "remove", "solution"}
+SOURCE_EXAMPLES_DIR = "starter-source-examples"
 SOURCE_EXAMPLES = "infrastructure/examples"
 EXAMPLE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 VARIANTS = ("proof-free", "solved")
@@ -167,7 +168,9 @@ def main() -> int:
         else:
             catalog_data = catalog(files, allow_dirty, commit, dirty, project_versions)
             check_catalog(catalog_data)
-            files.update(source_examples(files, allow_dirty, project_versions[0]))
+            example_patches, examples_dirty = source_examples(files, allow_dirty)
+            dirty = dirty or examples_dirty
+            files.update(example_patches)
             check_contents(files)
             check_image_references(files, project_versions[0])
             files[CATALOG] = ((json.dumps(catalog_data, indent=2) + "\n").encode(), False)
@@ -497,35 +500,67 @@ def check_catalog(catalog_data: dict) -> None:
         raise ExportError("rejected catalog:\n  " + "\n  ".join(problems))
 
 
-def source_examples(base: dict[str, tuple[bytes, bool]], allow_dirty: bool,
-                    version: str) -> dict[str, tuple[bytes, bool]]:
-    """Build offline source-only patches from experiments matching this starter version."""
+def source_example_names(allow_dirty: bool) -> list[str]:
+    """The source-only example directories under `starter-source-examples/`."""
+    if allow_dirty:
+        listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", f"{SOURCE_EXAMPLES_DIR}/")
+        paths = [path for path in listed.split("\0") if path and (ROOT / path).is_file()]
+    else:
+        paths = [path for path in git("ls-tree", "-r", "-z", "--name-only", "HEAD", "--",
+                                      f"{SOURCE_EXAMPLES_DIR}/").split("\0") if path]
+    return sorted({path.split("/")[1] for path in paths if path.count("/") >= 2})
+
+
+def source_example_files(name: str, allow_dirty: bool) -> tuple[dict[str, tuple[bytes, bool]], bool]:
+    """Read `starter-source-examples/<name>/`, allowing only `src/` and `tests/` files."""
+    if not EXAMPLE_NAME.fullmatch(name):
+        raise ExportError(f"source example {name!r} must be lowercase words joined by hyphens")
+    prefix = f"{SOURCE_EXAMPLES_DIR}/{name}/"
+    changed = git("status", "--porcelain", "--untracked-files=all", "--", prefix).splitlines()
+    if changed and not allow_dirty:
+        raise ExportError(f"uncommitted changes in {prefix} (commit them, or use --allow-dirty "
+                          "while developing): " + ", ".join(line[3:] for line in changed))
+    sources: dict[str, tuple[bytes, bool]] = {}
+    if allow_dirty:
+        listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", prefix).split("\0")
+        for path in sorted(path for path in listed if path and (ROOT / path).is_file()):
+            if (ROOT / path).is_symlink():
+                raise ExportError(f"{path} is a symbolic link")
+            rel = path[len(prefix):]
+            sources[rel] = ((ROOT / path).read_bytes(), os.access(ROOT / path, os.X_OK))
+    else:
+        for line in git("ls-tree", "-r", "-z", "HEAD", "--", prefix).split("\0"):
+            if line:
+                meta, path = line.split("\t", 1)
+                mode, _, blob = meta.split()
+                if mode not in ("100644", "100755"):
+                    raise ExportError(f"{path} has Git mode {mode}; only regular files are exported")
+                sources[path[len(prefix):]] = (git("cat-file", "blob", blob, binary=True), mode == "100755")
+    for rel in sorted(sources):
+        if not rel.startswith(("src/", "tests/")):
+            raise ExportError(f"{prefix}{rel}: source-only examples may only contain src/ and tests/ files")
+    if not sources:
+        raise ExportError(f"{prefix}: source-only example has no files")
+    return sources, bool(changed)
+
+
+def source_examples(base: dict[str, tuple[bytes, bool]], allow_dirty: bool
+                    ) -> tuple[dict[str, tuple[bytes, bool]], bool]:
+    """Build offline source-only patches from `starter-source-examples/`."""
     patches = {}
-    for name in experiment_names(allow_dirty):
-        manifest, solved, _, _ = experiment_sources(name, allow_dirty)
-        if manifest.get("starter_version") != version:
-            continue
-        if "source_example" not in manifest:
-            continue
-        example = manifest["source_example"]
-        if not isinstance(example, str) or not EXAMPLE_NAME.fullmatch(example):
-            raise ExportError(f"{name}: source_example must be lowercase words joined by hyphens")
+    any_dirty = False
+    for example in source_example_names(allow_dirty):
+        sources, dirty = source_example_files(example, allow_dirty)
+        any_dirty = any_dirty or dirty
         patch_path = f"{SOURCE_EXAMPLES}/{example}.patch"
         if patch_path in base or patch_path in patches:
-            raise ExportError(f"{name}: duplicate source example {example!r}")
-        def example_source(path: str) -> bool:
-            return (path.startswith(("src/", "tests/", "infrastructure/emulator/"))
-                    or path == "infrastructure/scripts/run_panic_cases.py")
-
-        sources = {path: entry for path, entry in solved.items() if example_source(path)}
-        removed = {path for path in base if example_source(path)
-                   and any(matches(pattern, path) for pattern in manifest["remove"])}
+            raise ExportError(f"duplicate source example {example!r}")
         with tempfile.TemporaryDirectory() as temporary:
             checkout = Path(temporary, "base")
             example_tree = Path(temporary, "example")
             checkout.mkdir()
             example_tree.mkdir()
-            write(checkout, {path: base[path] for path in sources.keys() | removed if path in base})
+            write(checkout, {path: base[path] for path in base if path.startswith(("src/", "tests/"))})
             write(example_tree, sources)
             package_git(checkout, "init", "-q")
             package_git(checkout, "add", "-A")
@@ -534,9 +569,9 @@ def source_examples(base: dict[str, tuple[bytes, bool]], allow_dirty: bool,
             after = package_git(checkout, "write-tree").strip()
             patch = package_git(checkout, "diff", "--binary", "--no-renames", before, after)
         if not patch:
-            raise ExportError(f"{name}: source example {example!r} changes no source files")
+            raise ExportError(f"source example {example!r} changes no source files")
         patches[patch_path] = (patch.encode(), False)
-    return patches
+    return patches, any_dirty
 
 
 def package_name(name: str, variant: str, version: str) -> str:

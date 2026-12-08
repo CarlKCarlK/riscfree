@@ -50,6 +50,5 @@
     "proof/Routines/BoundedVecU32Insert/Trap.lean",
     "proof/Routines/BoundedVecU32New.lean",
     "proof/Routines/BoundedVecU32New/Code.lean"
-  ],
-  "source_example": "boundedvec"
+  ]
 }

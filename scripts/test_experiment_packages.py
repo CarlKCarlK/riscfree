@@ -231,9 +231,10 @@ class ExportTests(unittest.TestCase):
         checkout = self.directory / "source-example"
         baseline = export(checkout)
         patch = f"{export_starter.SOURCE_EXAMPLES}/boundedvec.patch"
-        if patch not in baseline:
-            self.skipTest("BoundedVec source example is tied to its starter version")
-        solved = export(self.directory / "bounded-solved", "--experiment", "bounded-vec", "--variant", "solved")
+        self.assertIn(patch, baseline)
+        expected_dir = ROOT / "starter-source-examples/boundedvec"
+        expected = {path.relative_to(expected_dir).as_posix(): path.read_bytes()
+                    for path in expected_dir.rglob("*") if path.is_file()}
         export_starter.package_git(checkout, "init", "-q", "-b", "main")
         export_starter.package_git(checkout, "add", "-A")
         index = export_starter.package_git(checkout, "write-tree")
@@ -242,26 +243,22 @@ class ExportTests(unittest.TestCase):
         rejected = subprocess.run(["just", "example", "boundedvec"], cwd=checkout, capture_output=True)
         self.assertNotEqual(rejected.returncode, 0)
         self.assertTrue(rust.read_bytes().endswith(b"// Local reader change.\n"))
-        self.assertFalse((checkout / "src/bounded_vec.rs").exists())
         rust.write_bytes(baseline["src/lib.rs"])
         subprocess.run(["just", "example", "boundedvec"], cwd=checkout, check=True, capture_output=True)
         repeated = subprocess.check_output(["just", "example", "boundedvec"], cwd=checkout, text=True)
         self.assertIn("already applied", repeated)
         changes = export_starter.package_git(checkout, "diff", "--name-only").splitlines()
         changes += export_starter.package_git(checkout, "ls-files", "--others", "--exclude-standard").splitlines()
-        self.assertIn("src/lib.rs", changes)
-        self.assertIn("tests/integration.rs", changes)
-        self.assertIn("infrastructure/scripts/run_panic_cases.py", changes)
+        self.assertEqual(sorted(changes), ["src/lib.rs", "tests/integration.rs"])
         self.assertEqual(export_starter.package_git(checkout, "write-tree"), index)
+        for obsolete in ("src/bounded_vec.rs", "src/pair.rs", "tests/ownership.rs",
+                         "infrastructure/scripts/run_panic_cases.py"):
+            self.assertFalse((checkout / obsolete).exists(), obsolete)
         for path in changes:
-            self.assertTrue(path.startswith(("src/", "tests/"))
-                            or path == "infrastructure/scripts/run_panic_cases.py", path)
-            self.assertEqual((checkout / path).read_bytes(), solved[path], path)
+            self.assertEqual((checkout / path).read_bytes(), expected[path], path)
         for path, content in baseline.items():
             if path.startswith(("proof/", "infrastructure/emulator/")):
                 self.assertEqual((checkout / path).read_bytes(), content, path)
-            if path.startswith("infrastructure/emulator/"):
-                self.assertEqual(solved[path], content, path)
 
     def test_unknown_experiment_is_refused(self) -> None:
         result = subprocess.run([sys.executable, str(ROOT / "scripts/export_starter.py"), "--experiment",
