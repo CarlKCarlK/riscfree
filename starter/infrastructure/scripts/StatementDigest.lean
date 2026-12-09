@@ -154,8 +154,8 @@ own module are not. Throws on any disagreement. -/
 def exclusionSelfTest : IO Unit := do
   let rejected := [`Helpers.Memmove.Certificate, `Helpers.Memmove.Code, `Memory.Move,
     `Memory.RV32Words, `HelperExperiments.ClosureProbe]
-  let accepted := [`Riscfree.Memory.Model, `Riscfree.RV32.CallContract, `Routines.Popcount128.Spec,
-    `HelpersExtra, `MemoryLayout]
+  let accepted := [`Riscfree.Memory.Model, `Riscfree.RV32.CallContract, `Riscfree.Spec.Shared,
+    `Routines.Popcount128.Spec, `HelpersExtra, `MemoryLayout]
   for moduleName in rejected do
     if (excludedPrefix? moduleName).isNone then
       throw (IO.userError s!"self-test: {moduleName} entered an approval closure, but must be excluded")
@@ -264,8 +264,12 @@ def reviewNames (statement : Name) : CoreM (Array (Name × Array Name)) := do
         | some ranges => ranges.range.pos.line
         | none => 0
       listed := listed.push (moduleName, line, constant)
-  -- The specification's module first, then the shared modules by name.
-  let rank := fun (moduleName : Name) => if moduleName == specModule then 0 else 1
+  -- The specification's module first, then domain-specific shared specifications
+  -- (`Riscfree.Spec.*`), then the shared machine contract modules by name.
+  let rank := fun (moduleName : Name) =>
+    if moduleName == specModule then 0
+    else if (`Riscfree.Spec).isPrefixOf moduleName then 1
+    else 2
   let sorted := listed.qsort fun (leftModule, leftLine, _) (rightModule, rightLine, _) =>
     rank leftModule < rank rightModule ||
       (rank leftModule == rank rightModule &&

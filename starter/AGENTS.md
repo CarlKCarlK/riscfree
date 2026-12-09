@@ -54,8 +54,10 @@ Keep them apart, in what you run and in what you report:
 
 | Piece | Where |
 | --- | --- |
+| Shared specification definitions (multi-routine, optional) | `proof/Riscfree/Spec/<Topic>.lean` |
 | The instruction table and its decoding theorem | `proof/Routines/<Name>/Code.lean`, drafted by `just draft-table` |
 | The statement to be reviewed | `proof/Routines/<Name>/Spec.lean` |
+| Specification composition theorems (multi-routine, optional) | `proof/Routines/Composition/<Topic>.lean` |
 | The proof | `proof/Routines/<Name>.lean` |
 | Input coverage and domain satisfiability | `proof/Routines/<Name>/` (existing examples use `Nonvacuity.lean`) |
 | The registry entry | `proof/Routines.lean` |
@@ -125,10 +127,19 @@ implementation is already verified and stop. Reuse the existing proof.
    `lake build Routines.<Name>.Code`.
 5. **Write the statement** as a `Behavior Arguments Input` in `Spec.lean`.
    State the abstract input domain, ABI and memory binding, caller memory
-   roles, output and memory effects, and stack budget. The shared
+   roles, output and memory effects, and stack budget. Put definitions shared
+   by multiple routines' specifications in `proof/Riscfree/Spec/<Topic>.lean`,
+   and put spec-to-spec composition theorems in
+   `proof/Routines/Composition/<Topic>.lean` (proving that prior postconditions
+   establish subsequent preconditions rather than re-assuming them). The shared
    `MachineEntry` and `CallResult` govern execution for the concrete image.
-6. **Stop for review.** Show the person the output of
-   `just review-statement <symbol> proof/Routines/<Name>/Spec.lean`.
+6. **Check specs and stop for review.** Run `just check-specs` to audit and
+   typecheck specifications, shared definitions, and composition theorems
+   independently of machine-code proofs (this works even after replacing Rust
+   code and before reconciling obsolete registrations or approvals). Show the
+   person the output of
+   `just review-statement <symbol> proof/Routines/<Name>/Spec.lean` (plus any
+   composition theorem types).
    A buildable registry entry allows `just review-statement <symbol>` and
    `just approve-statement <symbol>`. For an unregistered specification,
    the person passes its file path or Lean module name after the symbol.

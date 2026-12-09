@@ -173,11 +173,13 @@ def audit (env : Environment) (modules : Array Name) (audited : List Name)
 
 def main (args : List String) : IO UInt32 := do
   let reference := args.contains "--reference"
-  let extra := (args.filter (· != "--reference")).map String.toName
-  if extra.any (·.isAnonymous) then
-    IO.eprintln "usage: AxiomAudit.lean [--reference] [module ...]"
+  let only := args.contains "--only"
+  let extra := (args.filter fun arg => arg != "--reference" && arg != "--only").map String.toName
+  if extra.any (·.isAnonymous) || (only && extra.isEmpty) then
+    IO.eprintln "usage: AxiomAudit.lean [--reference] [--only] [module ...]"
     return 2
-  let modules := ((← proofModules) ++ extra.toArray).qsort Name.lt
+  let base ← if only then pure #[] else proofModules
+  let modules := (base ++ extra.toArray).qsort Name.lt
   if modules.isEmpty then
     IO.eprintln s!"axiom audit: no Lean files under {proofDir}"
     return 2

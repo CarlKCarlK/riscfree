@@ -82,6 +82,14 @@ helper-bindings caller="" elf="":
         } | lake env lean --stdin
     fi
 
+# Check specifications, shared specification definitions (`proof/Riscfree/Spec/`),
+# and composition theorems (`proof/Routines/Composition/`) without needing
+# machine-code proofs, `proof/Routines.lean`, approvals, Cargo, or QEMU.
+[doc("Check specifications, shared spec definitions, and composition theorems")]
+[positional-arguments]
+check-specs *args: fetch-proof-deps
+    @python3 -B infrastructure/scripts/check_specs.py "$@"
+
 # Print the behavior and the coverage obligation before review.
 # Prints every riscfree definition and structure that the approval digest
 # covers: the specification's module first, then the shared machine contract.

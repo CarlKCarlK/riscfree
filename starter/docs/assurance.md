@@ -91,8 +91,11 @@ Lean module name or `.lean` path after the symbol.
 
 The record binds the symbol to the specification. SHA-256 covers a versioned
 structural encoding of the elaborated specification and its transitive dependencies, including
-coverage and the shared call contract, plus the Lean toolchain and Lake
-dependency pins.
+any shared specification definitions under `proof/Riscfree/Spec/`, coverage and the shared call contract, plus the Lean toolchain and Lake
+dependency pins. Formal specification composition theorems under
+`proof/Routines/Composition/` are kernel-checked consequences of the
+specifications and stay outside the approval digest; `just check-specs` and
+`just kernel-check` audit and replay them independently of machine-code proofs.
 `just statement-digest SYMBOL` computes the same digest for review and
 accepts the same optional module or path. The source diff is a reading aid.
 Lean's elaborated digest determines whether the recorded approval applies.

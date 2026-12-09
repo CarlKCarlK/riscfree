@@ -319,3 +319,9 @@ jobs:
           grep -qF 'setup: not verified yet: popcount128.' "$RUNNER_TEMP/setup.log"
           expect_rejection '`popcount128` is not verified yet' 'a routine without a proof'
           git restore proof
+      - name: Check shared specifications and formal specification composition
+        run: |
+          source_directory=$PWD
+          cd "$RUNNER_TEMP/starter"
+          bash "$source_directory/scripts/check-spec-composition.sh" \
+            "$source_directory/scripts/fixtures/spec-composition"

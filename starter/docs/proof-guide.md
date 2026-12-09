@@ -98,6 +98,29 @@ requirements, and `WordAt` for the stored bytes. `LinkedTrace.frame` derives
 preservation outside the authorized write regions. An unchanged memory value alone cannot
 establish that the instruction had no write.
 
+### Shared specification definitions (`proof/Riscfree/Spec/`)
+
+When multiple routines share abstract types, memory-layout predicates, or
+representation invariants, place those shared definitions under
+`proof/Riscfree/Spec/<Topic>.lean` (namespace `Riscfree.Spec.<Topic>`).
+
+- **Permitted imports:** `Riscfree.Spec.*` modules may import Lean/Mathlib/Sail
+  libraries, `Riscfree.RV32.*`, `Riscfree.Memory.Model`, and other
+  `Riscfree.Spec.*` modules. `StatementDigest` rejects any import of
+  `Routines.*`, `Memory.*`, or `Helpers.*` anywhere in a specification's
+  transitive closure.
+- **Digests and re-approval:** Every definition in `Riscfree.Spec.*` that a
+  routine's `Spec` depends on enters that routine's SHA-256 approval digest and
+  review snapshot. `just statement` and `just review-statement` print the
+  routine's `Spec` first, then `Riscfree.Spec.*`, then the shared machine
+  contract (`Riscfree.RV32.*`). Editing a shared definition invalidates the
+  approval of every routine that uses it and requires human re-approval.
+- **Reset behavior:** `just reset-proof <symbol>` removes only that single
+  routine's files, registry entry, and approval, leaving `proof/Riscfree/Spec/`
+  intact so sibling routines are not broken. Remove an obsolete shared
+  specification file explicitly (or restore the baseline with
+  `just reset-experiment`).
+
 ### Specification review
 
 Review the routine's specification together with the shared machine contract.
@@ -137,6 +160,47 @@ Review the routine's specification together with the shared machine contract.
   subsequent operations require, including valid metadata, backing
   storage, and the initialized portion of the object. Check that each
   successful constructor outcome satisfies the next operation's premises.
+
+### Specification composition (`proof/Routines/Composition/`)
+
+Keep three layers distinct when specifying related routines (for example, a
+constructor and a mutator or observer):
+
+1. **Shared representation invariants** (`proof/Riscfree/Spec/<Topic>.lean`):
+   definitions shared across multiple `Spec.lean` files; part of each routine's
+   approval digest.
+2. **Formal specification composition** (`proof/Routines/Composition/<Topic>.lean`):
+   machine-image-independent Lean theorems importing both routines' `Spec.lean`
+   modules and proving that one operation's postcondition and `CallResult`
+   **establish** the relevant preconditions (`domain`, `bind`, preserved
+   ownership/accessibility) of the subsequent operation, subject to explicit
+   caller-supplied obligations between calls (such as a fresh return address,
+   stack space, and any new arguments for the next call).
+3. **Machine-code correctness** (`proof/Routines/<Name>.lean`): `VerifiedCall`
+   proofs binding each routine's `Spec` to its exact linked ELF bytes.
+
+Place composition theorems in `proof/Routines/Composition/<Topic>.lean`, outside
+`proof/Riscfree/Spec/` and outside any individual routine's `Spec.lean` (so they
+do not alter either routine's approval digest and are not deleted by
+`just reset-proof <symbol>`).
+
+Reviewers should inspect each composition theorem's type alongside
+`just review-statement` before approving the constituent specifications:
+
+- Confirm that the theorem **establishes** the subsequent operation's required
+  representation invariants and memory preconditions from the prior operation's
+  `post` and `CallResult`, rather than merely re-assuming them as hypotheses.
+- Challenge vacuous or unnecessarily restrictive composition hypotheses (check
+  that the hypotheses are jointly satisfiable for intended states and that
+  caller obligations between calls are realistic and minimal).
+- Cover both successful chains and, where failure preserves invariants,
+  post-failure chains.
+
+Run `just check-specs` to typecheck, source-audit, axiom-audit, and
+closure-check `proof/Riscfree/Spec/`, `proof/Routines/*/Spec.lean`, and
+`proof/Routines/Composition/` **independently of machine-code proofs**,
+`proof/Routines.lean`, approvals, Cargo, and QEMU (including right after
+replacing Rust code, before reconciling obsolete registrations or approvals).
 
 From the starter root, review and approve an existing routine with these
 commands.

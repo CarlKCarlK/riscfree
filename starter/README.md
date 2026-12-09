@@ -170,6 +170,7 @@ agent learned earlier does not carry over.
 | `just setup` | Build and check the infrastructure; verifies no routine |
 | `just disasm popcount128` | Show a routine's linked machine code |
 | `just draft-table popcount128` | Draft a routine's Lean instruction table |
+| `just check-specs` | Check specifications, `proof/Riscfree/Spec/`, and `proof/Routines/Composition/` without machine-code proofs |
 | `just review-statement popcount128` | Show specification and shared contract changes since approval |
 | `just statement NAME_OR_PATH` | Print the specification and shared contract for review |
 | `just approve-statement popcount128` | Reviewers only: approve behavior and input coverage |

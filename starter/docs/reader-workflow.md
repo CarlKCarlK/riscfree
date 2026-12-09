@@ -37,8 +37,10 @@ just export-advice ../review.zip \
 ```
 
 Use `--include docs/requirements.md` to add an English specification at that
-path. Repeat `--include` for the specific Lean statements, proof excerpts,
-or diagnostics the advisor needs. By default the ZIP includes the Rust
+path. Repeat `--include` for shared specification definitions
+(`proof/Riscfree/Spec/...`), routine specifications, composition theorems
+(`proof/Routines/Composition/...`), proof excerpts, or diagnostics the advisor
+needs. By default the ZIP includes the Rust
 sources, tests, Cargo manifest, and Rust and Lean toolchain pins. Save
 editor buffers first.
 
