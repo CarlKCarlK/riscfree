@@ -389,4 +389,73 @@ theorem elfFlagsRWEIsRejected :
 theorem elfFlagsWEIsRejected :
     isWritableExecutable (parseLoadFlags ["WE"]) = true := by decide
 
+theorem elfRejectsGnuRelro :
+    isForbiddenProgramHeader "GNU_RELRO" = true := by decide
+
+theorem elfRejectsDynamic :
+    isForbiddenProgramHeader "DYNAMIC" = true := by decide
+
+theorem elfRejectsInterp :
+    isForbiddenProgramHeader "INTERP" = true := by decide
+
+private def cleanLoads : List LoadSegment :=
+  [ { address := 0x80000000, size := 0x1000, offset := 0x1000, fileSize := 0x1000, flags := ['R', 'E'] }
+  , { address := 0x80001000, size := 0x0400, offset := 0x2000, fileSize := 0x0400, flags := ['R'] }
+  , { address := 0x80002000, size := 0x0200, offset := 0x2400, fileSize := 0x0080, flags := ['R', 'W'] } ]
+
+private def cleanSections : List AllocSection :=
+  [ { name := ".text", range := ⟨0x80000000, 0x1000⟩, writable := false, executable := true }
+  , { name := ".rodata", range := ⟨0x80001000, 0x0400⟩, writable := false, executable := false }
+  , { name := ".data", range := ⟨0x80002000, 0x0080⟩, writable := true, executable := false }
+  , { name := ".bss", range := ⟨0x80002080, 0x0180⟩, writable := true, executable := false } ]
+
+theorem elfAcceptsCleanStaticLayout :
+    validateLoadLayout cleanLoads cleanSections =
+      .ok ([⟨0x80000000, 0x1000⟩, ⟨0x80001000, 0x0400⟩], [⟨0x80002000, 0x0200⟩]) := rfl
+
+theorem elfRejectsRodataInWritableLoad :
+    (validateLoadLayout cleanLoads
+      (cleanSections ++
+        [{ name := ".rodata.str", range := ⟨0x80002040, 0x20⟩, writable := false, executable := false }])).isOk = false := by
+  decide
+
+theorem elfRejectsOverlappingProtectedAndWritableLoad :
+    (validateLoadLayout
+      [ { address := 0x80001000, size := 0x1000, offset := 0x1000, fileSize := 0x1000, flags := ['R'] }
+      , { address := 0x80001800, size := 0x1000, offset := 0x2000, fileSize := 0x0800, flags := ['R', 'W'] } ]
+      []).isOk = false := by
+  decide
+
+theorem elfRejectsIdenticalProtectedAndWritableLoad :
+    (validateLoadLayout
+      [ { address := 0x80000000, size := 0x1000, offset := 0x1000, fileSize := 0x1000, flags := ['R', 'E'] }
+      , { address := 0x80000000, size := 0x1000, offset := 0x1000, fileSize := 0x1000, flags := ['R', 'W'] } ]
+      []).isOk = false := by
+  decide
+
+theorem elfRejectsOverlappingWritableLoads :
+    (validateLoadLayout
+      [ { address := 0x80002000, size := 0x0200, offset := 0x2000, fileSize := 0x0100, flags := ['R', 'W'] }
+      , { address := 0x80002100, size := 0x0200, offset := 0x2100, fileSize := 0x0100, flags := ['R', 'W'] } ]
+      []).isOk = false := by
+  decide
+
+theorem elfRejectsWritableExecutableLoad :
+    (validateLoadLayout
+      [{ address := 0x80000000, size := 0x1000, offset := 0x1000, fileSize := 0x1000, flags := ['R', 'W', 'E'] }]
+      []).isOk = false := by
+  decide
+
+theorem elfRejectsUnsupportedLoadFlags :
+    (validateLoadLayout
+      [{ address := 0x80002000, size := 0x0200, offset := 0x2000, fileSize := 0x0100, flags := ['W'] }]
+      []).isOk = false := by
+  decide
+
+theorem elfRejectsWritableExecutableSection :
+    (validateLoadLayout cleanLoads
+      (cleanSections ++
+        [{ name := ".text.rw", range := ⟨0x80002040, 0x20⟩, writable := true, executable := true }])).isOk = false := by
+  decide
+
 end Riscfree.RV32.StaticStorage

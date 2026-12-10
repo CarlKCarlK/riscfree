@@ -21,12 +21,18 @@ def FixedRoutine.linked (routine : FixedRoutine) : Routine where
   statement := routine.statement
   nonvacuity := []
 
-private structure LoadSegment where
+structure LoadSegment where
   address : Nat
   size : Nat
   offset : Nat
   fileSize : Nat
   flags : List Char
+
+structure AllocSection where
+  name : String
+  range : ByteRange
+  writable : Bool
+  executable : Bool
 
 private def loadField (value : String) : IO Nat := do
   unless value.startsWith "0x" do
@@ -42,12 +48,51 @@ def isWritableExecutable (flags : List Char) : Bool :=
 def isWritableStaticFlags (flags : List Char) : Bool :=
   flags == ['R', 'W']
 
+def isSupportedLoadFlags (flags : List Char) : Bool :=
+  flags == ['R', 'E'] || flags == ['R'] || flags == ['R', 'W']
+
+def isForbiddenProgramHeader (headerType : String) : Bool :=
+  headerType == "DYNAMIC" || headerType == "INTERP" || headerType == "GNU_RELRO"
+
+def rangesOverlap (a b : ByteRange) : Bool :=
+  0 < a.size && 0 < b.size && a.start < b.start + b.size && b.start < a.start + a.size
+
+def loadSegmentsDisjoint : List LoadSegment → Bool
+  | [] => true
+  | head :: tail =>
+    tail.all (fun other => !rangesOverlap ⟨head.address, head.size⟩ ⟨other.address, other.size⟩) &&
+      loadSegmentsDisjoint tail
+
+def validateLoadLayout (loads : List LoadSegment) (sections : List AllocSection) :
+    Except String (List ByteRange × List ByteRange) := do
+  if loads.isEmpty then
+    throw "no ELF LOAD headers"
+  for load in loads do
+    if isWritableExecutable load.flags then
+      throw "ELF LOAD segment is both writable and executable"
+    unless isSupportedLoadFlags load.flags do
+      throw s!"unsupported ELF LOAD segment flags {String.ofList load.flags}"
+  unless loadSegmentsDisjoint loads do
+    throw "overlapping ELF LOAD segments"
+  let protectedRanges := (loads.filter (!isWritableStaticFlags ·.flags)).map fun load =>
+    (⟨load.address, load.size⟩ : ByteRange)
+  let writableStatic := (loads.filter (isWritableStaticFlags ·.flags)).map fun load =>
+    (⟨load.address, load.size⟩ : ByteRange)
+  for sec in sections do
+    if sec.writable && sec.executable then
+      throw s!"allocated section {sec.name} is both writable and executable"
+    if !sec.writable && writableStatic.any (rangesOverlap sec.range) then
+      throw s!"non-writable allocated section {sec.name} overlaps writable static LOAD segment"
+  return (protectedRanges, writableStatic)
+
 private def loadSegments (path : String) (fileSize : Nat) : IO (List LoadSegment) := do
   let output ← IO.Process.run { cmd := "readelf", args := #["-lW", path] }
   let rows := (output.splitOn "\n").map columns
   unless rows.any (fun row => row.take 5 == ["Elf", "file", "type", "is", "EXEC"]) &&
-      !rows.any (fun row => row.head? == some "DYNAMIC" || row.head? == some "INTERP") do
-    throw (IO.userError "expected a static ELF executable")
+      !rows.any (fun row => match row.head? with
+        | some header => isForbiddenProgramHeader header
+        | none => false) do
+    throw (IO.userError "expected a static ELF executable without dynamic or RELRO segments")
   let segments ← (rows.filter (fun row => row.head? == some "LOAD")).mapM fun row => do
     let _ :: offset :: virtual :: physical :: files :: memory :: tail := row
       | throw (IO.userError "malformed ELF LOAD header")
@@ -82,6 +127,34 @@ private structure Section where
   offset : Nat
   size : Nat
 
+private def readAllocSections (path : String) : IO (List AllocSection) := do
+  let output ← IO.Process.run { cmd := "readelf", args := #["-SW", path] }
+  let rows := (output.splitOn "\n").filterMap fun line =>
+    match line.splitOn "]" with
+    | [_, fields] => some (columns fields)
+    | _ => none
+  let mut result : List AllocSection := []
+  for row in rows do
+    match row with
+    | [name, _, address, _, size, _, flags, _, _, _] =>
+      if name != "Name" && flags.contains 'A' then
+        result := result ++ [{
+          name := name
+          range := ⟨← hex address, ← hex size⟩
+          writable := flags.contains 'W'
+          executable := flags.contains 'X'
+        }]
+    | [_, address, _, size, _, flags, _, _, _] =>
+      if flags.contains 'A' then
+        result := result ++ [{
+          name := "<unnamed>"
+          range := ⟨← hex address, ← hex size⟩
+          writable := flags.contains 'W'
+          executable := flags.contains 'X'
+        }]
+    | _ => pure ()
+  return result
+
 private def readSection (path name : String) (required forbidden : List Char) :
     IO (Option Section) := do
   let output ← IO.Process.run { cmd := "readelf", args := #["-SW", path] }
@@ -101,14 +174,15 @@ def constantSection (path : String) : IO (Option (Nat × Nat × Nat)) := do
   return (← readSection path ".riscfree_constants" ['A'] ['W', 'X', 'T']).map fun pool =>
     (pool.address, pool.offset, pool.size)
 
-private def isWritableStatic (load : LoadSegment) : Bool :=
-  isWritableStaticFlags load.flags
-
 def verifyFixedRoutine (path : String) (routine : FixedRoutine) : IO Unit := do
   unless routine.helperSymbols.length == routine.image.program.helpers.length do
     throw (IO.userError "every helper image must name exactly one linked symbol")
   let elf ← IO.FS.readBinFile path
   let loads ← loadSegments path elf.size
+  let allocSections ← readAllocSections path
+  let (protectedRanges, writableStatic) ← match validateLoadLayout loads allocSections with
+    | .ok layout => pure layout
+    | .error message => throw (IO.userError message)
   let address ← symbolAddress path routine.symbol
   unless address == routine.image.entry.toNat do
     throw (IO.userError s!"{routine.symbol}: fixed entry address differs from the proof")
@@ -135,8 +209,6 @@ def verifyFixedRoutine (path : String) (routine : FixedRoutine) : IO Unit := do
       throw (IO.userError "linked constant bytes differ from the proof")
     IO.println s!"constant pool: verified all {size} linked bytes at {address}"
   | _, _ => throw (IO.userError "ELF and proof disagree on the presence of a constant pool")
-  let protectedRanges := (loads.filter (!isWritableStatic ·)).map fun load => (⟨load.address, load.size⟩ : ByteRange)
-  let writableStatic := (loads.filter isWritableStatic).map fun load => (⟨load.address, load.size⟩ : ByteRange)
   unless protectedRanges == routine.image.reserved do
     throw (IO.userError "ELF protected load ranges differ from the proof")
   unless writableStatic == routine.image.writableStatic do
