@@ -33,7 +33,7 @@ structure Initial.Layout (initial : Initial) (stackBytes : Nat) (regions : List 
     decide (text.base.toNat % 4 = 0 ∧ text.base.toNat + 4 * text.code.length ≤ 2 ^ 32 ∧
       (initial.resume.toNat < text.base.toNat ∨ text.base.toNat + 4 * text.code.length ≤ initial.resume.toNat)) &&
       disjoint (textRange text) (stackRange initial stackBytes)) = true
-  stackOwned : initial.image.reserved.all (fun reserved => disjoint reserved (stackRange initial stackBytes)) = true
+  stackOwned : initial.image.allLoadRanges.all (fun load => disjoint load (stackRange initial stackBytes)) = true
   callerOwned : regions.all (fun region =>
     decide (region.range.start + region.range.size ≤ 2 ^ 32) &&
       disjoint region.range (stackRange initial stackBytes) &&
@@ -224,8 +224,8 @@ structure ImageLayout (image : ExecutableImage) (resume stackTop : BitVec 32) (s
     decide (text.base.toNat % 4 = 0 ∧ text.base.toNat + 4 * text.code.length ≤ 2 ^ 32 ∧
       (resume.toNat < text.base.toNat ∨ text.base.toNat + 4 * text.code.length ≤ resume.toNat)) &&
       disjoint (textRange text) ⟨stackTop.toNat - stackBytes, stackBytes⟩) = true
-  stackOwned : image.reserved.all (fun reserved =>
-    disjoint reserved ⟨stackTop.toNat - stackBytes, stackBytes⟩) = true
+  stackOwned : image.allLoadRanges.all (fun load =>
+    disjoint load ⟨stackTop.toNat - stackBytes, stackBytes⟩) = true
 
 /-- Decide the image checks of a concrete image, return address and stack. -/
 macro "image_layout" : tactic => `(tactic| constructor <;> decide +kernel)

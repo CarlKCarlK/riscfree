@@ -52,13 +52,21 @@ structure ConstantData.Loaded (data : ConstantData) (machine : Machine) : Prop w
       matching_pma regions (.Physaddr (BitVec.ofNat 34 address)) width = some region ∧
       region.attributes.readable = true
 
-/-- Absolute entry, exact code and constant data, and all reserved ELF load
-ranges. The checker independently binds each field to the executable. -/
+/-- Absolute entry, exact code and constant data, protected (read-only or
+executable) ELF load ranges, and writable non-executable static ELF load ranges
+(`.data` and `.bss`). The checker independently binds each field to the
+executable and its ELF segment flags. -/
 structure ExecutableImage where
   entry : BitVec 32
   program : Program
   constants : Option ConstantData
   reserved : List ByteRange
+  writableStatic : List ByteRange := []
+
+/-- Every ELF load range of the image: both protected (read-only or executable)
+and writable static (`.data` and `.bss`) segments. -/
+def ExecutableImage.allLoadRanges (image : ExecutableImage) : List ByteRange :=
+  image.reserved ++ image.writableStatic
 
 /-- A caller-supplied byte range with the routine's access grants. `read` and
 `write` are the only permissions; `callPolicy` derives the routine's accesses
@@ -66,11 +74,13 @@ from them alone.
 
 `owned` says that the caller holds the range as one exclusively held, valid
 mutable allocation under the supported machine model: it lies outside the
-stack and every ELF load range, it is disjoint from every other owned range,
-and every naturally aligned access of width 1, 2 or 4 within it matches a
-readable and writable PMA region (`MachineEntry.allocations`). Ownership alone
-permits no read or write. Express an allocation as one owned entry and its
-grants as further entries, owned or not, that may overlap it. -/
+stack and every protected (executable or read-only) ELF load range (it may
+reside in writable static storage such as `.data` or `.bss`), it is disjoint
+from every other owned range, and every naturally aligned access of width 1, 2
+or 4 within it matches a readable and writable PMA region
+(`MachineEntry.allocations`). Ownership alone permits no read or write. Express
+an allocation as one owned entry and its grants as further entries, owned or
+not, that may overlap it. -/
 structure CallerRegion where
   range : ByteRange
   read : Bool
@@ -106,12 +116,19 @@ structure MachineEntry (image : ExecutableImage) (resume sp : BitVec 32) (stackB
   call : CallEntry image.program image.entry resume sp stackBytes machine
   multiply : ∃ misa, Sail.readReg Register.misa machine = .ok misa machine ∧ _get_Misa_M misa = 1#1
   constantsLoaded : ∀ data ∈ image.constants, data.Loaded machine
-  stackOwned : ∀ reserved ∈ image.reserved, reserved.disjoint ⟨sp.toNat - stackBytes, stackBytes⟩
+  /-- The stack is disjoint from every ELF load range, including protected
+  segments and writable static storage (`.data` and `.bss`). -/
+  stackOwned : ∀ load ∈ image.allLoadRanges, load.disjoint ⟨sp.toNat - stackBytes, stackBytes⟩
+  /-- Every caller region fits in 32-bit space and is disjoint from the stack;
+  every writable caller region is disjoint from protected (executable or
+  read-only) image memory. Writable caller regions may lie in writable static
+  storage (`.data` or `.bss`). -/
   callerOwned : ∀ region ∈ regions, region.range.start + region.range.size ≤ 2 ^ 32 ∧
     region.range.disjoint ⟨sp.toNat - stackBytes, stackBytes⟩ ∧
     (region.write = true → ∀ reserved ∈ image.reserved, reserved.disjoint region.range)
-  /-- Each owned allocation lies outside every ELF load range and is valid
-  memory at every supported access width. -/
+  /-- Each owned allocation lies outside every protected (executable or
+  read-only) ELF load range and is valid memory at every supported access
+  width. It may reside in writable static storage (`.data` or `.bss`). -/
   allocations : ∀ region ∈ regions, region.owned = true →
     (∀ reserved ∈ image.reserved, reserved.disjoint region.range) ∧ region.range.Accessible machine
   /-- Distinct owned allocations do not overlap. -/
@@ -188,8 +205,8 @@ theorem MachineEntry.shrink {image : ExecutableImage} {resume sp : BitVec 32}
   call := entry.call.shrink le
   multiply := entry.multiply
   constantsLoaded := entry.constantsLoaded
-  stackOwned := fun reserved member =>
-    ByteRange.disjointBelow le entry.call.stackFits (entry.stackOwned reserved member)
+  stackOwned := fun load member =>
+    ByteRange.disjointBelow le entry.call.stackFits (entry.stackOwned load member)
   callerOwned := fun region member =>
     have owned := entry.callerOwned region member
     ⟨owned.1, ByteRange.disjointBelow le entry.call.stackFits owned.2.1, owned.2.2⟩

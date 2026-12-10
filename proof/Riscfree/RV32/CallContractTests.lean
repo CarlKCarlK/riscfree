@@ -8,7 +8,7 @@ open LeanRV32D LeanRV32D.Functions RV32IM
 private def pool : ConstantData := ⟨0x80001c70, [0, 0, 0, 0]⟩
 
 private def testImage : ExecutableImage :=
-  ⟨0x80001bfc, { main := [] }, some pool, [pool.range]⟩
+  ⟨0x80001bfc, { main := [] }, some pool, [pool.range], []⟩
 
 private def testStack : StackRange := StackRange.below 0x5000 64
 
@@ -51,13 +51,13 @@ example : ¬ policy.write 0x80001c70 4 :=
 
 private def canaryRange : ByteRange := ⟨0x80001f58, 4⟩
 
-private def canaryImage : ExecutableImage := { testImage with reserved := [canaryRange] }
+private def canaryImage : ExecutableImage := { testImage with writableStatic := [canaryRange] }
 
--- A small stack whose raw address range contains CANARY is inadmissible.
+-- A small stack whose raw address range contains a writable static global (CANARY) is inadmissible.
 example (resume : BitVec 32) (machine : Machine) :
     ¬ MachineEntry canaryImage resume 0x80001f60 64 [] machine := by
   intro entry
-  have disjoint := entry.stackOwned canaryRange (by simp [canaryImage])
+  have disjoint := entry.stackOwned canaryRange (by simp [canaryImage, ExecutableImage.allLoadRanges])
   exact (by unfold ByteRange.disjoint; decide :
     ¬ canaryRange.disjoint ⟨(0x80001f60#32).toNat - 64, 64⟩) disjoint
 
@@ -98,13 +98,21 @@ example : ¬ ownedPolicy.read 0x9000 4 := by
     subst data
     exact (by unfold ByteRange.contains; decide : ¬ pool.range.contains 0x9000 4) inside
 
--- Owning an ELF load range is inadmissible even without a write grant.
+-- Owning a protected (read-only / executable) ELF load range is inadmissible even without a write grant.
 example (resume : BitVec 32) (machine : Machine) :
     ¬ MachineEntry canaryImage resume 0x5000 64
-      [{ range := canaryRange, read := false, write := false, owned := true }] machine := by
+      [{ range := pool.range, read := false, write := false, owned := true }] machine := by
   intro entry
-  have apart := (entry.allocations _ (List.mem_singleton_self _) rfl).1 canaryRange (by simp [canaryImage])
-  exact (by unfold ByteRange.disjoint canaryRange; decide : ¬ canaryRange.disjoint canaryRange) apart
+  have apart := (entry.allocations _ (List.mem_singleton_self _) rfl).1 pool.range (by simp [canaryImage, testImage])
+  exact (by unfold ByteRange.disjoint pool ConstantData.range; decide : ¬ pool.range.disjoint pool.range) apart
+
+-- Writing to a protected (read-only / executable) ELF load range is inadmissible even when unowned.
+example (resume : BitVec 32) (machine : Machine) :
+    ¬ MachineEntry canaryImage resume 0x5000 64
+      [{ range := pool.range, read := true, write := true, owned := false }] machine := by
+  intro entry
+  have apart := (entry.callerOwned _ (List.mem_singleton_self _)).2.2 rfl pool.range (by simp [canaryImage, testImage])
+  exact (by unfold ByteRange.disjoint pool ConstantData.range; decide : ¬ pool.range.disjoint pool.range) apart
 
 -- Overlapping owned allocations are inadmissible.
 example (resume : BitVec 32) (machine : Machine) :

@@ -77,7 +77,7 @@ GitHub's **Use this template** button and clone that instead.
 Still on the host, in the `riscfree-starter` folder:
 
 ```bash
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.11
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.13
 ```
 
 The first time, Docker downloads the image (about 4 GB), and the container
@@ -114,12 +114,12 @@ the end. Use `just verify verbose` for the full terminal output. See the
 
   ```bash
   git pull
-  docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.11
+  docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13
   rm -rf .lake   # so the next start copies the new compiled libraries
   ```
 
   Then start the container as before.
-- **Remove** the image to free its disk space: `docker image rm ghcr.io/carlkcarlk/riscfree-starter:0.1.11`.
+- **Remove** the image to free its disk space: `docker image rm ghcr.io/carlkcarlk/riscfree-starter:0.1.13`.
 
 ## VS Code
 

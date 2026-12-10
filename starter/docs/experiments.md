@@ -57,8 +57,8 @@ find the solution there. For an independent attempt, give the experiment its
 own workspace and home volumes. With WSL Containers, in PowerShell:
 
 ```powershell
-wslc run --rm --network none -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.11 riscfree-experiment popcount --destination /workspace/riscfree-starter
-wslc run -d --network bridge --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.11 sleep infinity
+wslc run --rm --network none -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.13 riscfree-experiment popcount --destination /workspace/riscfree-starter
+wslc run -d --network bridge --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.13 sleep infinity
 ```
 
 The first command creates the proof-free checkout in the new volume at the

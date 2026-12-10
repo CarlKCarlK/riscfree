@@ -26,12 +26,21 @@ private structure LoadSegment where
   size : Nat
   offset : Nat
   fileSize : Nat
-  flags : List String
+  flags : List Char
 
 private def loadField (value : String) : IO Nat := do
   unless value.startsWith "0x" do
     throw (IO.userError s!"malformed ELF load field {value}")
   hex (value.drop 2).toString
+
+def parseLoadFlags (tokens : List String) : List Char :=
+  (String.join tokens).toList
+
+def isWritableExecutable (flags : List Char) : Bool :=
+  flags.contains 'W' && flags.contains 'E'
+
+def isWritableStaticFlags (flags : List Char) : Bool :=
+  flags == ['R', 'W']
 
 private def loadSegments (path : String) (fileSize : Nat) : IO (List LoadSegment) := do
   let output ← IO.Process.run { cmd := "readelf", args := #["-lW", path] }
@@ -50,12 +59,15 @@ private def loadSegments (path : String) (fileSize : Nat) : IO (List LoadSegment
     unless address == physical && address + size ≤ 2^32 && files ≤ size &&
         offset + files ≤ fileSize do
       throw (IO.userError "ELF LOAD header disagrees with the fixed physical loader")
-    return { address, size, offset, fileSize := files, flags := tail.dropLast }
+    let flags := parseLoadFlags tail.dropLast
+    if isWritableExecutable flags then
+      throw (IO.userError "ELF LOAD segment is both writable and executable")
+    return { address, size, offset, fileSize := files, flags }
   if segments.isEmpty then throw (IO.userError "no ELF LOAD headers")
   return segments
 
 private def checkMapping (loads : List LoadSegment) (address size offset : Nat)
-    (flags : List String) : IO Unit := do
+    (flags : List Char) : IO Unit := do
   let hits := loads.filter fun load =>
     load.size != 0 && load.address < address + size && address < load.address + load.size
   let [load] := hits
@@ -89,6 +101,9 @@ def constantSection (path : String) : IO (Option (Nat × Nat × Nat)) := do
   return (← readSection path ".riscfree_constants" ['A'] ['W', 'X', 'T']).map fun pool =>
     (pool.address, pool.offset, pool.size)
 
+private def isWritableStatic (load : LoadSegment) : Bool :=
+  isWritableStaticFlags load.flags
+
 def verifyFixedRoutine (path : String) (routine : FixedRoutine) : IO Unit := do
   unless routine.helperSymbols.length == routine.image.program.helpers.length do
     throw (IO.userError "every helper image must name exactly one linked symbol")
@@ -106,7 +121,7 @@ def verifyFixedRoutine (path : String) (routine : FixedRoutine) : IO Unit := do
       throw (IO.userError s!"{symbol}: fixed text range differs from the proof")
     let size := code.length * 4
     let offset := text.offset + (actual - text.address)
-    checkMapping loads actual size offset ["R", "E"]
+    checkMapping loads actual size offset ['R', 'E']
     unless (elf.extract offset (offset + size)).data.toList == instructionBytes (code.map Prod.fst) do
       throw (IO.userError s!"The linked {symbol} bytes differ from the Lean proof")
   match ← constantSection path, routine.image.constants with
@@ -114,15 +129,18 @@ def verifyFixedRoutine (path : String) (routine : FixedRoutine) : IO Unit := do
   | some (address, offset, size), some data =>
     unless address == data.address do
       throw (IO.userError "fixed constant address differs from the proof")
-    checkMapping loads address size offset ["R"]
+    checkMapping loads address size offset ['R']
     unless size == data.bytes.length &&
         (elf.extract offset (offset + size)).data.toList == data.bytes do
       throw (IO.userError "linked constant bytes differ from the proof")
     IO.println s!"constant pool: verified all {size} linked bytes at {address}"
   | _, _ => throw (IO.userError "ELF and proof disagree on the presence of a constant pool")
-  let reserved := loads.map fun load => (⟨load.address, load.size⟩ : ByteRange)
-  unless reserved == routine.image.reserved do
-    throw (IO.userError "ELF reserved load ranges differ from the proof")
+  let protectedRanges := (loads.filter (!isWritableStatic ·)).map fun load => (⟨load.address, load.size⟩ : ByteRange)
+  let writableStatic := (loads.filter isWritableStatic).map fun load => (⟨load.address, load.size⟩ : ByteRange)
+  unless protectedRanges == routine.image.reserved do
+    throw (IO.userError "ELF protected load ranges differ from the proof")
+  unless writableStatic == routine.image.writableStatic do
+    throw (IO.userError "ELF writable static load ranges differ from the proof")
   verifyRoutine path routine.linked
 
 end Riscfree

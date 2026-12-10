@@ -185,6 +185,7 @@ class ExportTests(unittest.TestCase):
         files = export(self.directory / "default")
         self.assertFalse(any(path.startswith("starter-experiments") for path in files))
         self.assertNotIn("docs/worked-counterexample.md", files)
+        self.assertIn("docs/specification-metaprompter.md", files)
         self.assertFalse(any(path.startswith("proof/Riscfree/Spec/") for path in files))
         self.assertFalse(any(path.startswith("proof/Routines/Composition/") for path in files))
         self.assertFalse(any("CellInit" in path or "CellInc" in path for path in files))

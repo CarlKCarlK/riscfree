@@ -51,7 +51,7 @@ theorem programDecodes : ProgramDecodes program :=
   ⟨linkedWordsDecode, by simp [program]⟩
 
 def linkedImage : ExecutableImage :=
-  ⟨entryAddress, program, constantPool, reservedLoadRanges⟩
+  ⟨entryAddress, program, constantPool, protectedLoadRanges, writableStaticLoadRanges⟩
 
 end Routines.<Name>
 ```
@@ -76,6 +76,12 @@ that each reached entry is ordinary. `trapStops` describes what happens if
 execution reaches the trap word.
 
 ## `Spec.lean`: the statement
+
+To develop a new specification interactively, give
+[docs/specification-metaprompter.md](specification-metaprompter.md) to a
+conversational AI; it will interview you on intended behavior, guide you
+through English and Lean specification development, and generate prompts for
+your coding agents.
 
 Read an approved `Spec.lean` under `proof/Routines/`, such as the default
 starter's `proof/Routines/Popcount128/Spec.lean`, for a working example.
@@ -136,14 +142,19 @@ Review the routine's specification together with the shared machine contract.
   holds exclusively as one region with `owned := true`, and list the routine's
   grants as further regions that may overlap it. `owned` describes exclusively
   held, valid mutable memory under the supported machine model: the shared
-  entry separates the allocation from the stack, every ELF load range, and
-  every other owned allocation, and requires every naturally aligned access
-  of width 1, 2 or 4 within it to be readable and writable memory
-  (`ByteRange.Accessible`). Ownership grants no access. Keep `read` and
-  `write` as narrow as the routine needs on each input, including failure
-  inputs, so ownership never widens what a routine may touch. A zero-size
-  allocation needs no mapping. Do not mark read-only views owned: they may
-  point into image-owned memory.
+  entry separates the allocation from the stack, every protected (executable or
+  read-only) ELF load range (`ExecutableImage.reserved`), and every other owned
+  allocation, and requires every naturally aligned access of width 1, 2 or 4
+  within it to be readable and writable memory (`ByteRange.Accessible`). Owned
+  and writable caller allocations **may** reside in writable static ELF
+  segments (`.data` and `.bss`, `ExecutableImage.writableStatic`), including
+  storage whose contents have changed since program initialization; unrelated
+  static bytes outside write grants stay protected by `MemoryFrame`, and the
+  stack remains disjoint from every ELF load segment (`allLoadRanges`).
+  Ownership grants no access. Keep `read` and `write` as narrow as the routine
+  needs on each input, including failure inputs, so ownership never widens what
+  a routine may touch. A zero-size allocation needs no mapping. Do not mark
+  read-only views owned: they may point into protected read-only image memory.
 - **Address arithmetic.** Bound scaled indexes and sums in natural numbers
   before using machine addresses. A mathematical range may end at
   `2 ^ 32`. A one-past-end pointer that the RV32 code constructs or returns

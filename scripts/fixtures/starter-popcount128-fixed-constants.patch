@@ -651,8 +651,8 @@
  
 --- The entry and load mappings of the pinned linked QEMU executable.
  def linkedImage : ExecutableImage :=
--  ⟨0x800004a8, program, none, [⟨0x80000000, 0x1a48⟩, ⟨0x80001a48, 0x38b⟩]⟩
-+  ⟨0x800004a8, program, some constants, [⟨0x80000000, 0x1a4c⟩, ⟨0x80001a4c, 0x39b⟩]⟩
+-  ⟨0x800004a8, program, none, [⟨0x80000000, 0x1a48⟩, ⟨0x80001a48, 0x38b⟩], []⟩
++  ⟨0x800004a8, program, some constants, [⟨0x80000000, 0x1a4c⟩, ⟨0x80001a4c, 0x39b⟩], []⟩
  
  end Routines.Popcount128
 --- a/proof/Routines/Popcount128/Nonvacuity.lean
@@ -747,5 +747,5 @@
 +    subst data
 +    exact witnessConstants w0 w1 w2 w3
    · intro reserved member
-     simp only [linkedImage, List.mem_cons, List.not_mem_nil, or_false] at member
-     rcases member with rfl | rfl <;> simp only [ByteRange.disjoint, top] <;> omega
+     simp only [ExecutableImage.allLoadRanges, linkedImage, List.append_nil, List.mem_cons,
+       List.not_mem_nil, or_false] at member

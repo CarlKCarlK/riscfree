@@ -23,6 +23,7 @@ proof/Riscfree/**
 # outside every approval closure.
 proof/Memory/**
 proof/Helpers/**
+docs/specification-metaprompter.md
 docs/supported-instructions.md
 verify.just -> infrastructure/verify.just
 emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml

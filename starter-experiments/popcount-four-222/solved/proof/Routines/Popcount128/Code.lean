@@ -111,6 +111,6 @@ def constantPool : ConstantData :=
 
 -- The entry and load mappings of the pinned linked QEMU executable.
 def linkedImage : ExecutableImage :=
-  ⟨0x800004a8, program, some constantPool, [⟨0x80000000, 0x1aac⟩, ⟨0x80001aac, 0x39b⟩]⟩
+  ⟨0x800004a8, program, some constantPool, [⟨0x80000000, 0x1aac⟩, ⟨0x80001aac, 0x39b⟩], []⟩
 
 end Routines.Popcount128

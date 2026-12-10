@@ -59,7 +59,7 @@ From strongest convenience to strongest independence:
    With the GitHub CLI:
 
    ```bash
-   gh attestation verify oci://ghcr.io/carlkcarlk/riscfree-starter:0.1.11 --owner CarlKCarlK
+   gh attestation verify oci://ghcr.io/carlkcarlk/riscfree-starter:0.1.13 --owner CarlKCarlK
    ```
 
 2. **Kernel replay.** `just kernel-check` replays every declaration of every
@@ -136,44 +136,54 @@ stores that leave the bytes unchanged and those a later store undoes.
 For `popcount128`, the caller grants read-only input, the image may grant
 reads from its dedicated constant pool, and only the stack is writable.
 
-ELF program headers determine the reserved physical load ranges, including
-zero-filled data. Stack and mutable argument regions must be disjoint from
-these ranges. The ELF check compares the exact instruction and constant
-bytes and their absolute addresses to the file-backed load mappings.
-Sail still checks actual memory permissions. The model assumes the stated
-loader and machine mode, exclusive control of granted memory during the
-call, and a valid caller continuation after return.
+ELF program headers determine the image's physical load ranges, classified by
+their ELF segment flags (`R E` and `R` as protected `reserved` segments;
+non-executable `R W` `.data`/`.bss` segments as `writableStatic`; writable
+executable segments are rejected). The stack must be disjoint from every load
+range (both `reserved` and `writableStatic`). Writable and owned caller regions
+must be disjoint from protected `reserved` memory (code and read-only data),
+and may reside in `writableStatic` (`.data` or `.bss`), including static
+storage whose contents changed since program initialization. The ELF check
+compares the exact instruction and constant bytes and their absolute addresses
+to the file-backed load mappings. Sail still checks actual memory permissions.
+The model assumes the stated loader and machine mode, exclusive control of
+granted memory during the call, and a valid caller continuation after return.
 
 ### Image-owned and other memory
 
-The contract sorts memory into three kinds.
+The contract classifies memory into overlapping roles:
 
-- **Image-owned memory** is every byte of every ELF load range: code,
-  constants, initialized data, zero-filled data and the statics in them.
-  `MachineEntry.stackOwned` requires the stack to be disjoint from all of
-  it, and `callerOwned` requires every writable caller region to be disjoint
-  from it. A routine may fetch its own code and read its own constant pool,
-  but it can never be authorized to store to image-owned memory, because
-  no admissible call makes such an address stack or writable. This is what
-  stops a routine from writing a global, such as a canary, that happens to
-  lie inside a large stack region.
+- **Protected image memory (`ExecutableImage.reserved`)** is every byte of
+  every executable or read-only ELF load segment: code, constants, and
+  read-only data. `MachineEntry.stackOwned` requires the stack to be disjoint
+  from all ELF load ranges (`allLoadRanges`), and `callerOwned` / `allocations`
+  require every writable or owned caller region to be disjoint from protected
+  image memory. A routine may fetch its own code and read its own constant
+  pool, but it can never be authorized to store to protected image memory.
+- **Writable static storage (`ExecutableImage.writableStatic`)** is every byte
+  of every non-executable `R W` ELF load segment (`.data` and `.bss`).
+  `MachineEntry.stackOwned` still keeps the stack disjoint from it—preventing a
+  routine from writing a global such as a canary by treating it as stack—while
+  permitting callers to pass owned or writable references to statically
+  allocated buffers. Any static bytes outside the routine's write grants stay
+  unchanged under `MemoryFrame`.
 - **Caller-granted memory** is the regions the specification lists, with the
-  read and write permissions it states. A read-only region may lie in
-  image-owned memory, for example a caller's pointer to a static constant.
+  read and write permissions it states. A read-only region (`owned = false`,
+  `write = false`) may overlap protected image memory, for example a caller's
+  pointer to a static constant.
 - **Caller-owned allocations** are the listed regions marked `owned`: memory
   the caller holds exclusively as valid mutable storage under the supported
-  machine model. `MachineEntry.allocations` requires each to be disjoint
-  from every ELF load range and to be readable and writable memory at
-  every naturally aligned access of width 1, 2 or 4
+  machine model. `MachineEntry.allocations` requires each to be disjoint from
+  every protected ELF load range (`reserved`) and to be readable and writable
+  memory at every naturally aligned access of width 1, 2 or 4
   (`ByteRange.Accessible`), and `allocationsSeparate` keeps them pairwise
-  disjoint. `callerOwned` also separates them from the stack. Ownership
-  grants no access: `callPolicy` reads only `read` and `write`, so a routine
-  may touch an owned byte only through a grant, and `MemoryFrame` keeps
-  every owned byte outside the write grants unchanged. Validity is stated
-  at each access width because a word whose bytes are each mapped can
-  still span two PMA regions. A specification with no owned region means
-  exactly what it meant before the field existed; the source tests prove
-  this equivalence against a frozen copy of the earlier contract.
+  disjoint. `callerOwned` also separates them from the stack. Ownership grants
+  no access: `callPolicy` reads only `read` and `write`, so a routine may touch
+  an owned byte only through a grant, and `MemoryFrame` keeps every byte
+  outside the write grants unchanged. Validity is stated at each access width
+  because a word whose bytes are each mapped can still span two PMA regions.
+  A specification with no owned region and no writable static segment means
+  exactly what it meant before those fields existed (`LegacyContract.lean`).
 - **Other memory** is everything else: RAM outside the image, the caller's
   frames at and above the stack pointer, and device registers. The only
   part a routine may use is the stack the caller supplies below the stack

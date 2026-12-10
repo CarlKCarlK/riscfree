@@ -103,75 +103,83 @@ theorem callPolicy_lift (stack : StackRange) (regions : List CallerRegion) :
       callPolicy image stack regions := by
   simp [Riscfree.RV32.callPolicy, callPolicy, CallerRegion.lift]
 
-theorem machineEntry_lift {resume sp : BitVec 32} {stackBytes : Nat}
+theorem machineEntry_lift (noStatic : image.writableStatic = [])
+    {resume sp : BitVec 32} {stackBytes : Nat}
     {regions : List CallerRegion} {machine : Machine} :
     Riscfree.RV32.MachineEntry image resume sp stackBytes (regions.map CallerRegion.lift) machine ↔
       MachineEntry image resume sp stackBytes regions machine := by
+  have allEq : image.allLoadRanges = image.reserved := by
+    simp [ExecutableImage.allLoadRanges, noStatic]
   constructor
   · intro entry
-    exact ⟨entry.call, entry.multiply, entry.constantsLoaded, entry.stackOwned,
+    exact ⟨entry.call, entry.multiply, entry.constantsLoaded, by simpa [allEq] using entry.stackOwned,
       fun region member => entry.callerOwned region.lift (List.mem_map_of_mem member)⟩
   · intro entry
     have unowned : ∀ region ∈ regions.map CallerRegion.lift, region.owned = false := by
       simp [CallerRegion.lift]
     have allocations :=
       Riscfree.RV32.MachineEntry.allocations_of_unowned (image := image) (machine := machine) unowned
-    refine ⟨entry.call, entry.multiply, entry.constantsLoaded, entry.stackOwned, ?_,
+    refine ⟨entry.call, entry.multiply, entry.constantsLoaded, by simpa [allEq] using entry.stackOwned, ?_,
       allocations.1, allocations.2⟩
     intro region member
     obtain ⟨original, listed, rfl⟩ := List.mem_map.mp member
     exact entry.callerOwned original listed
 
-theorem admissible_lift {behavior : Behavior Arguments Input} {stackBytes : Nat}
+theorem admissible_lift (noStatic : image.writableStatic = [])
+    {behavior : Behavior Arguments Input} {stackBytes : Nat}
     {args : Arguments} {input : Input} {resume sp : BitVec 32} {machine : Machine} :
     Riscfree.RV32.Admissible behavior.lift image stackBytes args input resume sp machine ↔
       Admissible behavior image stackBytes args input resume sp machine :=
-  and_congr Iff.rfl (and_congr Iff.rfl machineEntry_lift)
+  and_congr Iff.rfl (and_congr Iff.rfl (machineEntry_lift noStatic))
 
-theorem correctCall_lift {behavior : Behavior Arguments Input} {stackBytes : Nat} :
+theorem correctCall_lift (noStatic : image.writableStatic = [])
+    {behavior : Behavior Arguments Input} {stackBytes : Nat} :
     Riscfree.RV32.CorrectCall behavior.lift image stackBytes ↔
       CorrectCall behavior image stackBytes := by
   constructor
   · intro correct args input resume sp machine admissible
     obtain ⟨count, final, result, post⟩ :=
-      correct args input resume sp machine (admissible_lift.mpr admissible)
+      correct args input resume sp machine ((admissible_lift noStatic).mpr admissible)
     refine ⟨count, final, ?_, post⟩
     rw [← callPolicy_lift]
     exact result
   · intro correct args input resume sp machine admissible
     obtain ⟨count, final, result, post⟩ :=
-      correct args input resume sp machine (admissible_lift.mp admissible)
+      correct args input resume sp machine ((admissible_lift noStatic).mp admissible)
     refine ⟨count, final, ?_, post⟩
     change CallResult _ _ (Riscfree.RV32.callPolicy image _ ((behavior.regions args).map CallerRegion.lift))
       _ _ _ _
     rw [callPolicy_lift]
     exact result
 
-theorem coversDomain_lift {behavior : Behavior Arguments Input} {stackBytes : Nat} :
+theorem coversDomain_lift (noStatic : image.writableStatic = [])
+    {behavior : Behavior Arguments Input} {stackBytes : Nat} :
     Riscfree.RV32.CoversDomain behavior.lift image stackBytes ↔
       CoversDomain behavior image stackBytes := by
   constructor
   · intro covers input domain
     obtain ⟨args, resume, sp, machine, admissible⟩ := covers input domain
-    exact ⟨args, resume, sp, machine, admissible_lift.mp admissible⟩
+    exact ⟨args, resume, sp, machine, (admissible_lift noStatic).mp admissible⟩
   · intro covers input domain
     obtain ⟨args, resume, sp, machine, admissible⟩ := covers input domain
-    exact ⟨args, resume, sp, machine, admissible_lift.mpr admissible⟩
+    exact ⟨args, resume, sp, machine, (admissible_lift noStatic).mpr admissible⟩
 
-theorem verifiedCall_lift {behavior : Behavior Arguments Input} {stackBytes : Nat} :
+theorem verifiedCall_lift (noStatic : image.writableStatic = [])
+    {behavior : Behavior Arguments Input} {stackBytes : Nat} :
     Riscfree.RV32.VerifiedCall behavior.lift image stackBytes ↔
       VerifiedCall behavior image stackBytes := by
   constructor
   · intro verified
-    exact ⟨verified.budget, verified.boundedBudget, correctCall_lift.mp verified.correct,
-      verified.inhabited, coversDomain_lift.mp verified.coverage⟩
+    exact ⟨verified.budget, verified.boundedBudget, (correctCall_lift noStatic).mp verified.correct,
+      verified.inhabited, (coversDomain_lift noStatic).mp verified.coverage⟩
   · intro verified
-    exact ⟨verified.budget, verified.boundedBudget, correctCall_lift.mpr verified.correct,
-      verified.inhabited, coversDomain_lift.mpr verified.coverage⟩
+    exact ⟨verified.budget, verified.boundedBudget, (correctCall_lift noStatic).mpr verified.correct,
+      verified.inhabited, (coversDomain_lift noStatic).mpr verified.coverage⟩
 
-theorem incorrectCall_lift {behavior : Behavior Arguments Input} :
+theorem incorrectCall_lift (noStatic : image.writableStatic = [])
+    {behavior : Behavior Arguments Input} :
     Riscfree.RV32.IncorrectCall behavior.lift image ↔ IncorrectCall behavior image :=
-  forall_congr' fun _ => not_congr verifiedCall_lift
+  forall_congr' fun _ => not_congr (verifiedCall_lift noStatic)
 
 /-! ## Every unowned behavior is a lifted legacy behavior
 
@@ -205,18 +213,20 @@ theorem lift_lower {behavior : Riscfree.RV32.Behavior Arguments Input}
     cases region
     simp_all [CallerRegion.lift, CallerRegion.lower]
 
-theorem verifiedCall_of_unowned {behavior : Riscfree.RV32.Behavior Arguments Input} {stackBytes : Nat}
+theorem verifiedCall_of_unowned (noStatic : image.writableStatic = [])
+    {behavior : Riscfree.RV32.Behavior Arguments Input} {stackBytes : Nat}
     (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
     Riscfree.RV32.VerifiedCall behavior image stackBytes ↔
       VerifiedCall (Behavior.lower behavior) image stackBytes := by
   conv_lhs => rw [← lift_lower unowned]
-  exact verifiedCall_lift
+  exact verifiedCall_lift noStatic
 
-theorem incorrectCall_of_unowned {behavior : Riscfree.RV32.Behavior Arguments Input}
+theorem incorrectCall_of_unowned (noStatic : image.writableStatic = [])
+    {behavior : Riscfree.RV32.Behavior Arguments Input}
     (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
     Riscfree.RV32.IncorrectCall behavior image ↔ IncorrectCall (Behavior.lower behavior) image := by
   conv_lhs => rw [← lift_lower unowned]
-  exact incorrectCall_lift
+  exact incorrectCall_lift noStatic
 
 /-! ## The default starter's approved `popcount128` statement
 
@@ -248,16 +258,16 @@ theorem migrated : Routines.Popcount128.Spec = Spec.lift := by
     callerRegions, List.map_map]
   rfl
 
-theorem verifiedCall_migrated {stackBytes : Nat} :
+theorem verifiedCall_migrated (noStatic : image.writableStatic = []) {stackBytes : Nat} :
     Riscfree.RV32.VerifiedCall Routines.Popcount128.Spec image stackBytes ↔
       VerifiedCall Spec image stackBytes := by
   rw [migrated]
-  exact verifiedCall_lift
+  exact verifiedCall_lift noStatic
 
-theorem incorrectCall_migrated :
+theorem incorrectCall_migrated (noStatic : image.writableStatic = []) :
     Riscfree.RV32.IncorrectCall Routines.Popcount128.Spec image ↔ IncorrectCall Spec image := by
   rw [migrated]
-  exact incorrectCall_lift
+  exact incorrectCall_lift noStatic
 
 end Popcount128
 

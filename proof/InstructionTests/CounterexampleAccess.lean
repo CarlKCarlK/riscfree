@@ -8,7 +8,7 @@ open LeanRV32D LeanRV32D.Functions RV32IM Routines.Popcount128
 -- Address zero is physically readable and writable in the witness, but it
 -- lies outside the reviewed stack, caller input, and constant data.
 private def image (code : Code) : ExecutableImage :=
-  ⟨0x6000, { main := code }, none, []⟩
+  ⟨0x6000, { main := code }, none, [], []⟩
 
 private def initial (code : Code) : Initial :=
   ConcreteWitness.initial (image code) (fun _ => 0) [MemoryBlock.word 0 0]

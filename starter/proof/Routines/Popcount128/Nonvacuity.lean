@@ -81,7 +81,8 @@ theorem entry (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000) (w0 w1 w2 
     · decide
     · exact (show getElem (0x2000#32) 1 (of_decide_eq_true rfl) = false by decide)
   · intro reserved member
-    simp only [linkedImage, List.mem_cons, List.not_mem_nil, or_false] at member
+    simp only [ExecutableImage.allLoadRanges, linkedImage, List.append_nil, List.mem_cons,
+      List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl <;> simp only [ByteRange.disjoint, top] <;> omega
   · intro region member
     simp only [callerRegions, inputAddresses, List.map_cons, List.map_nil, List.mem_cons,

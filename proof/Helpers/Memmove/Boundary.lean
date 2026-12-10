@@ -24,7 +24,7 @@ namespace Riscfree.Helpers.Memmove.Boundary
 open LeanRV32D LeanRV32D.Functions RV32IM Riscfree.RV32 Riscfree.RV32.Concrete
 
 /-- The body alone, entered at `0x1000`. -/
-def image : ExecutableImage := ⟨0x1000, ⟨body, []⟩, none, []⟩
+def image : ExecutableImage := ⟨0x1000, ⟨body, []⟩, none, [], []⟩
 
 theorem programDecodes : ProgramDecodes image.program :=
   ⟨bodyDecodes, fun _ member => by simp [image] at member⟩

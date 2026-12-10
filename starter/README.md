@@ -55,7 +55,7 @@ If you already use Docker, this is all you need:
 ```bash
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.11
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.13
 ```
 
 **We recommend VS Code** with any of these: it gives you Lean's and Rust's
@@ -182,6 +182,7 @@ agent learned earlier does not carry over.
 
 ## Learn more
 
+- [docs/specification-metaprompter.md](docs/specification-metaprompter.md): give this prompt to a conversational AI to guide you through developing English and Lean specifications and generating prompts for your coding agents.
 - [docs/proof-guide.md](docs/proof-guide.md): how the proofs work.
 - [docs/compiler-helpers.md](docs/compiler-helpers.md): citing reusable compiler-helper certificates (such as `memmove`) in non-leaf routines.
 - [docs/assurance.md](docs/assurance.md): what is trusted, what the prebuilt

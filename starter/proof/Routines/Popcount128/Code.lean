@@ -66,6 +66,6 @@ theorem programDecodes : ProgramDecodes program :=
 
 -- The entry and load mappings of the pinned linked QEMU executable.
 def linkedImage : ExecutableImage :=
-  ⟨0x800004a8, program, none, [⟨0x80000000, 0x1a48⟩, ⟨0x80001a48, 0x38b⟩]⟩
+  ⟨0x800004a8, program, none, [⟨0x80000000, 0x1a48⟩, ⟨0x80001a48, 0x38b⟩], []⟩
 
 end Routines.Popcount128
