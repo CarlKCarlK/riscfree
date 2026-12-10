@@ -127,7 +127,7 @@ A routine defines `Spec : Behavior Arguments Input`, independently of the linked
 
 The postcondition is a relation, not necessarily a uniquely determined result. It should express the outcomes permitted by the intended API. The domain and entry predicate should include all intended callers—distinguishing valid source-language inputs, additional inputs the machine code happens to handle, and any framework-imposed exclusions—rather than broadening merely for a stronger theorem or narrowing for proof convenience. Account for the finite address space and actual machine representation without adding implementation-driven restrictions. If several routines interact, establish the required compatibility with specification-composition theorems.
 
-The principal definitions are in `proof/Riscfree/RV32/CallContract.lean`, `ABI.lean`, `StackBudget.lean`, `LinkedTrace.lean`, and `Fetch.lean`. The coding agent should consult those definitions and the starter's documentation to resolve technical questions.
+The principal definitions are in `proof/Riscfree/RV32/CallContract.lean`, `FirstReturn.lean`, `ABI.lean`, `StackBudget.lean`, `LinkedTrace.lean`, and `Fetch.lean`. The coding agent should consult those definitions and the starter's documentation to resolve technical questions.
 
 ### Shared definitions and specification composition
 

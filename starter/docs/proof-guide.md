@@ -214,7 +214,10 @@ examples or concrete witnesses):
 - **Composition correctness:** Confirm that every execution satisfying the
   caller obligations produces the specified results and preserves the required
   invariants, deriving behavioral guarantees from the routines' `VerifiedCall`
-  certificates rather than assuming them as premises.
+  certificates rather than assuming them as premises. `Riscfree.RV32.FirstReturn`
+  (`FirstReturn`, `FirstReturn.unique`, `CorrectCall.observed`) connects
+  `VerifiedCall` certificates directly to the machine model's unique first
+  return from an admissible entry state.
 - Cover both successful chains and, where failure preserves invariants,
   post-failure chains.
 

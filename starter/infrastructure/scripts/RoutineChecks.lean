@@ -306,9 +306,25 @@ def checkerSelfTests (executable scratch : String) : CoreM Unit := do
   rejectCompressed executable scratch
   let movedText := s!"{scratch}/executable-text-mapping.elf"
   corrupt #["move-text-load", executable, movedText]
+  let wxeLoad := s!"{scratch}/executable-wxe-load.elf"
+  corrupt #["wxe-load", executable, wxeLoad]
+  let roLoadRw := s!"{scratch}/executable-ro-load-rw.elf"
+  corrupt #["ro-load-rw", executable, roLoadRw]
+  let overlapLoad := s!"{scratch}/executable-overlap-load.elf"
+  corrupt #["overlap-load", executable, overlapLoad]
+  let relroElf := s!"{scratch}/executable-relro.elf"
+  corrupt #["relro", executable, relroElf]
   for routine in Routines.registry do
     expectRejection "changed executable segment file offset" "ELF LOAD mapping"
       (verifyFixedRoutine movedText routine)
+    expectRejection "writable and executable LOAD segment" "both writable and executable"
+      (verifyFixedRoutine wxeLoad routine)
+    expectRejection "read-only section in writable LOAD segment" "overlaps writable static LOAD segment"
+      (verifyFixedRoutine roLoadRw routine)
+    expectRejection "overlapping ELF LOAD segments" "overlapping ELF LOAD segments"
+      (verifyFixedRoutine overlapLoad routine)
+    expectRejection "PT_GNU_RELRO program header" "without dynamic or RELRO segments"
+      (verifyFixedRoutine relroElf routine)
     for ((symbol, _, _), index) in routine.linked.images.zipIdx do
       let corrupted := s!"{scratch}/executable-{routine.symbol}-{index}.elf"
       corrupt #["flip", executable, symbol, corrupted]
@@ -318,8 +334,11 @@ def checkerSelfTests (executable scratch : String) : CoreM Unit := do
     expectRejection "changed proof entry" "fixed entry address differs"
       (verifyFixedRoutine executable shifted)
     let missingRanges := { routine with image := { routine.image with reserved := [] } }
-    expectRejection "missing reserved load ranges" "reserved load ranges differ"
+    expectRejection "missing protected load ranges" "protected load ranges differ"
       (verifyFixedRoutine executable missingRanges)
+    let bogusStatic := { routine with image := { routine.image with writableStatic := [⟨0x80009000, 4⟩] } }
+    expectRejection "mismatched writable static load ranges" "writable static load ranges differ"
+      (verifyFixedRoutine executable bogusStatic)
     if let some data := routine.image.constants then
       let movedPool := { routine with image := { routine.image with
         constants := some { data with address := data.address + 4 } } }
