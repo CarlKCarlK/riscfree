@@ -166,6 +166,9 @@ def main() -> int:
         if experiment:
             files, _, dirty = variant_files(files, experiment, variant, allow_dirty, commit, dirty, project_versions)
         else:
+            named = referenced_snapshots(files)
+            files = {path: entry for path, entry in files.items()
+                     if not path.startswith(SNAPSHOTS) or path in named}
             catalog_data = catalog(files, allow_dirty, commit, dirty, project_versions)
             check_catalog(catalog_data)
             example_patches, examples_dirty = source_examples(files, allow_dirty)
