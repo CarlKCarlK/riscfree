@@ -1,6 +1,7 @@
 import Riscfree.RV32.CallContract
 import Riscfree.FixedElf
 import Riscfree.RV32.ConcreteWitness
+import Riscfree.RV32.FirstReturn
 import Riscfree.RV32.DecodeFast
 import Riscfree.RV32.Entry
 import Riscfree.RV32.WordCalls
@@ -321,6 +322,13 @@ theorem addToWordVerified : VerifiedCall Spec staticImage 0 where
   coverage := fun input _ =>
     ⟨⟨0x80002010#32⟩, 0x2000#32, 0x5000#32, (dataWitness input).machine,
       dataWitnessAdmissible input⟩
+
+theorem addToWordObserved {args : Arguments} {input : BitVec 32 × BitVec 32}
+    {resume sp : BitVec 32} {count : Nat} {entry final : Machine}
+    (admissible : Admissible Spec staticImage 0 args input resume sp entry)
+    (observed : FirstReturn resume count entry final) :
+    WordAt final.mem args.ptr.toNat (input.1 + input.2) :=
+  (addToWordVerified.correct.observed admissible observed).2
 
 /-! ## Negative tests: protected memory & stack separation remain enforced -/
 
