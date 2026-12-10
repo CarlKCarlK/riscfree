@@ -196,14 +196,25 @@ do not alter either routine's approval digest and are not deleted by
 `just reset-proof <symbol>`).
 
 Reviewers should inspect each composition theorem's type alongside
-`just review-statement` before approving the constituent specifications:
+`just review-statement` before approving the constituent specifications, checking
+three complementary guarantees universally (not merely through particular
+examples or concrete witnesses):
 
-- Confirm that the theorem **establishes** the subsequent operation's required
-  representation invariants and memory preconditions from the prior operation's
-  `post` and `CallResult`, rather than merely re-assuming them as hypotheses.
-- Challenge vacuous or unnecessarily restrictive composition hypotheses (check
-  that the hypotheses are jointly satisfiable for intended states and that
-  caller obligations between calls are realistic and minimal).
+- **Composition compatibility:** Confirm that the theorem **establishes** the
+  subsequent operation's required representation invariants and memory
+  preconditions from the prior operation's `post` and `CallResult` (subject to
+  explicit caller obligations), rather than merely re-assuming them as
+  hypotheses.
+- **Composition coverage:** Confirm that for every allowed initial input and
+  finite sequence of operations, a valid execution exists given sufficient
+  caller resources. Conditional composition theorems and concrete witnesses do
+  not establish universal composition coverage. Identify caller resource
+  obligations explicitly, prove their sufficiency, and justify their
+  restrictions (proofs of minimality are not required).
+- **Composition correctness:** Confirm that every execution satisfying the
+  caller obligations produces the specified results and preserves the required
+  invariants, deriving behavioral guarantees from the routines' `VerifiedCall`
+  certificates rather than assuming them as premises.
 - Cover both successful chains and, where failure preserves invariants,
   post-failure chains.
 
