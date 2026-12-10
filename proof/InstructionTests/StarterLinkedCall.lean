@@ -62,7 +62,7 @@ private def program (call : Call := .helper) : Program where
 
 def routine (call : Call) : FixedRoutine where
   symbol := "caller"
-  image := ⟨base, program call, none, [⟨base.toNat, call.textBytes⟩]⟩
+  image := ⟨base, program call, none, [⟨base.toNat, call.textBytes⟩], []⟩
   helperSymbols := ["callee"]
   statement := .anonymous
   theoremName := .anonymous

@@ -12,7 +12,7 @@ private def helperText : Code :=
 
 private def initial : Initial where
   image := ⟨0x6000, ⟨mainText, [⟨0x100, helperText⟩]⟩,
-    some ⟨0x6301, [0xab, 0xcd, 0xef]⟩, [⟨0x6000, 0x304⟩]⟩
+    some ⟨0x6301, [0xab, 0xcd, 0xef]⟩, [⟨0x6000, 0x304⟩], []⟩
   registers := [(11, 0x6303)]
   memory := [MemoryBlock.word 0x4ffc 0xcafebabe]
 
