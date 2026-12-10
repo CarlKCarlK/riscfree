@@ -142,7 +142,8 @@ theorem admissible :
     cases member
   · intro reserved member
     have top : stackTop.toNat = 0x5000 := rfl
-    simp only [linkedImage, List.mem_cons, List.not_mem_nil, or_false] at member
+    simp only [ExecutableImage.allLoadRanges, linkedImage, List.append_nil, List.mem_cons,
+      List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl <;> simp only [ByteRange.disjoint, top, Spec, stackBudget] <;> omega
   · intro region member
     simp only [Spec, callerRegions, args, List.mem_map] at member
