@@ -22,8 +22,8 @@ It checks that the bundle has exactly one commit, the one recorded in
 `infrastructure/experiments.json`, and refuses anything else. In VS Code,
 choose **File → Open Folder**, open the new folder (for example
 `/workspace/popcount`), and run `just setup` in its terminal. The first Lean
-recipe copies the compiled Lean libraries into the new checkout, as for the
-default starter. `just reset-experiment` returns to the experiment's own
+recipe links the prebuilt Lean dependencies and copies the starter build into
+the new checkout, as for the default starter. `just reset-experiment` returns to the experiment's own
 commit; there is no need for `just mark-baseline`.
 
 Without network access, download the bundle (for example
@@ -57,8 +57,8 @@ find the solution there. For an independent attempt, give the experiment its
 own workspace and home volumes. With WSL Containers, in PowerShell:
 
 ```powershell
-wslc run --rm --network none -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.13 riscfree-experiment popcount --destination /workspace/riscfree-starter
-wslc run -d --network bridge --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.13 sleep infinity
+wslc run --rm --network none -v popcount-trial:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.14 riscfree-experiment popcount --destination /workspace/riscfree-starter
+wslc run -d --network bridge --name popcount-trial -v popcount-trial:/workspace -v popcount-trial-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.14 sleep infinity
 ```
 
 The first command creates the proof-free checkout in the new volume at the

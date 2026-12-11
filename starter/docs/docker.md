@@ -65,9 +65,10 @@ git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
 ```
 
-The checkout holds your files and, after the first start, an 8 GB copy of the
-compiled Lean libraries. Docker keeps the image itself (about 13 GB) in its own
-storage, separate from the checkout.
+The checkout holds your files and, after the first start, about 550 MB for the
+starter's compiled build (`.lake/packages` links directly to the ~8.6 GB of
+prebuilt Lean dependencies in the image). Docker keeps the image itself (about
+13 GB) in its own storage, separate from the checkout.
 
 To keep your work in your own GitHub repository, first make a copy with
 GitHub's **Use this template** button and clone that instead.
@@ -77,12 +78,12 @@ GitHub's **Use this template** button and clone that instead.
 Still on the host, in the `riscfree-starter` folder:
 
 ```bash
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.14
 ```
 
 The first time, Docker downloads the image (about 4 GB), and the container
-copies the compiled Lean libraries (about 8 GB) into the checkout's `.lake`
-folder. Both happen once.
+links the prebuilt Lean dependencies from the image and copies the starter's
+build (about 550 MB) into `.lake`. Both happen once.
 
 You are inside the container when the prompt changes to
 `(riscfree-starter) /workspace$`. `/workspace` is your `riscfree-starter`
@@ -102,8 +103,13 @@ the end. Use `just verify verbose` for the full terminal output. See the
 
 ## Exit, resume, and update
 
-- **Exit** the container with `exit` (or Ctrl-D). Nothing is lost: your files,
-  and everything built, stay in your `riscfree-starter` folder.
+- **Exit** the container with `exit` (or Ctrl-D). Your files and everything
+  built in `.lake/build` stay in your `riscfree-starter` folder. Direct edits to
+  image-backed dependencies under `.lake/packages` survive container restart
+  (`docker stop`/`start`) but not container removal and recreation (`--rm` or
+  `docker rm`); if you change `lean-toolchain` or `lake-manifest.json`,
+  `riscfree-prepare` automatically materializes `.lake/packages` into your
+  checkout so dependency updates persist.
 - **Resume** later by running the same `docker run` command from that folder
   on the host. It starts at once; nothing is copied again.
 - **Files you create** in the container belong to you on the host, because
@@ -114,12 +120,12 @@ the end. Use `just verify verbose` for the full terminal output. See the
 
   ```bash
   git pull
-  docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13
-  rm -rf .lake   # so the next start copies the new compiled libraries
+  docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
+  rm -rf .lake   # so the next start links the new dependencies and copies the new build
   ```
 
   Then start the container as before.
-- **Remove** the image to free its disk space: `docker image rm ghcr.io/carlkcarlk/riscfree-starter:0.1.13`.
+- **Remove** the image to free its disk space: `docker image rm ghcr.io/carlkcarlk/riscfree-starter:0.1.14`.
 
 ## VS Code
 

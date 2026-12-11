@@ -55,16 +55,17 @@ If you already use Docker, this is all you need:
 ```bash
 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 cd riscfree-starter
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:0.1.14
 ```
 
 **We recommend VS Code** with any of these: it gives you Lean's and Rust's
 editor support and a terminal inside the container, on your checkout. See
 [docs/vscode.md](docs/vscode.md); Codespaces is VS Code already.
 
-**Resources:** with a container, allow about 30 GB of free disk space (a 4 GB
-download that unpacks to 13 GB, an 8 GB copy of the compiled Lean libraries in
-your checkout, and working space) and give the container at least 12 GB of
+**Resources:** with a container, allow about 20 GB of free disk space (a 4 GB
+download that unpacks to about 13 GB, about 550 MB per checkout for the
+starter's compiled build while sharing the ~8.6 GB of Lean dependencies from the
+image, and working space) and give the container at least 12 GB of
 memory. Rebuilding everything from source, as a native installation does the
 first time, needs 16 GB.
 

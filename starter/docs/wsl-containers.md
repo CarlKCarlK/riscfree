@@ -42,8 +42,9 @@ It prints the WSL version (for example 3.0.5.0).
 ## 2. Choose where WSL Containers store data, and how much memory they get
 
 WSL Containers keep images and volumes (including your checkout, below) in
-their own storage, a virtual disk: about 13 GB for the image, plus about 8 GB
-for the compiled Lean libraries in your checkout. Choose its location before
+their own storage, a virtual disk: about 13 GB for the image, plus about 550 MB
+for the starter's compiled build in each checkout (the ~8.6 GB of Lean
+dependencies are shared from the image rather than duplicated per volume). Choose its location before
 the first download: changing it later does not move what is already stored.
 
 PowerShell:
@@ -98,13 +99,13 @@ PowerShell: first download the image (about 4 GB), and wait until the command
 returns to the prompt by itself:
 
 ```powershell
-wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
 ```
 
 Then:
 
 ```powershell
-wslc run --rm -v riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.13 git clone https://github.com/CarlKCarlK/riscfree-starter.git
+wslc run --rm -v riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.14 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 ```
 
 This creates the volume `riscfree-starter`, clones the repository into it,
@@ -116,11 +117,12 @@ copy with GitHub's **Use this template** button and clone that instead.)
 PowerShell:
 
 ```powershell
-wslc run --rm -it -v riscfree-starter:/workspace -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+wslc run --rm -it -v riscfree-starter:/workspace -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.14
 ```
 
-The first time, the container copies the compiled Lean libraries (about 8 GB)
-into the checkout's `.lake` folder, which takes about a minute. This command
+The first time, the container links the prebuilt Lean dependencies from the
+image and copies the starter's build (about 550 MB) into `.lake`, which takes a
+few seconds. This command
 does not return: you are inside the container when the prompt changes to
 `(riscfree-starter) /workspace/riscfree-starter$`.
 
@@ -147,7 +149,12 @@ Look for `verify: PASS` and the log directory at the end. Use
 ## Exit, resume, and update
 
 - **Exit** with `exit` (or Ctrl-D); you are back in PowerShell. Your files and
-  everything built stay in the volume.
+  everything built in `.lake/build` stay in the volume. Direct edits to
+  image-backed dependencies under `.lake/packages` survive container restart
+  (`stop`/`start`) but not container removal and recreation (`--rm` or `wslc rm`);
+  if you change `lean-toolchain` or `lake-manifest.json`, `riscfree-prepare`
+  automatically materializes `.lake/packages` into the volume so dependency
+  updates persist.
 - **Resume** later by running the step 5 command again. Nothing is copied
   again.
 - **Update** the checkout and the image together, so that they match (see
@@ -160,10 +167,11 @@ Look for `verify: PASS` and the log directory at the end. Use
   Then `exit`, and in PowerShell:
 
   ```powershell
-  wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+  wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
   ```
 
-  The next start copies the new compiled libraries. `wslc image list` shows
+  The next start links the new prebuilt dependencies and copies the new starter
+  build. `wslc image list` shows
   downloaded images, and `wslc image prune` removes unused ones.
 - **Start over** by removing the volume (this deletes your checkout and any
   unpushed changes): `wslc volume rm riscfree-starter`.

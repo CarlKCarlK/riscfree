@@ -41,8 +41,10 @@ placement checks.
 ## What the prebuilt container adds
 
 The container image (`ghcr.io/carlkcarlk/riscfree-starter:<version>`) holds
-the toolchains and the compiled Lean libraries. On first use they are copied
-into your checkout's `.lake`. Lake reuses a compiled module when the hashes of
+the toolchains and the compiled Lean libraries. On first use, `.lake/packages`
+is linked to the image's prebuilt dependencies (using container copy-on-write if
+modified) and `.lake/build` (about 550 MB) is copied into your checkout's
+`.lake`. Lake reuses a compiled module when the hashes of
 its inputs match, without recompiling or rechecking it. So, compared with a
 native installation, you also trust that the image's compiled modules came
 from their sources and that its toolchain binaries are the official ones.
@@ -59,7 +61,7 @@ From strongest convenience to strongest independence:
    With the GitHub CLI:
 
    ```bash
-   gh attestation verify oci://ghcr.io/carlkcarlk/riscfree-starter:0.1.13 --owner CarlKCarlK
+   gh attestation verify oci://ghcr.io/carlkcarlk/riscfree-starter:0.1.14 --owner CarlKCarlK
    ```
 
 2. **Kernel replay.** `just kernel-check` replays every declaration of every

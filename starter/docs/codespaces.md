@@ -13,7 +13,7 @@ no Git or Docker on your computer. Status: untested so far.
 - **Machine size:** the starter needs 4 cores and 16 GB of memory; GitHub
   offers that machine (with 32 GB of disk) when you create the codespace.
 - **Storage counts while the codespace exists, even when stopped.** The
-  starter's codespace uses about 25 GB, so delete it when you are done
+  starter's codespace uses about 16 GB, so delete it when you are done
   (at [github.com/codespaces](https://github.com/codespaces)); your changes
   are lost unless you commit and push them first.
 
@@ -25,7 +25,7 @@ no Git or Docker on your computer. Status: untested so far.
    on main**, or use the **Open in GitHub Codespaces** button in the
    [README](../README.md). If asked, choose the 4-core machine.
 3. Wait for the codespace to open in the browser: it downloads the starter's
-   image and copies about 8 GB of compiled Lean libraries, which takes several
+   image and prepares the prebuilt Lean build (about 550 MB), which takes a few
    minutes the first time.
 4. In the terminal at the bottom of the window (**Terminal → New Terminal** if
    none is open):

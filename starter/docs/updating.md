@@ -8,17 +8,28 @@ repository. Use it with a checkout of the same version:
 - **During development:** the image `:dev` follows the repository's `main`
   branch. Edits that touch only documentation do not rebuild it.
 
-Update both together, then remove `.lake` so that the next start copies the new
-image's compiled libraries. On the host, in the checkout:
+Update both together, then remove `.lake` so that the next start links the new
+image's prebuilt dependencies and copies its starter build. On the host, in the
+checkout:
 
 ```bash
 git pull
 rm -rf .lake
 ```
 
-and pull the image (`docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13`, or
+and pull the image (`docker pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14`, or
 `wslc pull` with WSL Containers). A Codespace picks up a new image when you
 create a new codespace.
+
+By default, `.lake/packages` is a symbolic link to the prebuilt dependencies
+inside the container image, while `.lake/build` (about 550 MB) is copied into
+your workspace. Direct modifications to image-backed dependencies under
+`.lake/packages` use container copy-on-write: they stay isolated per container
+and survive container restart (`stop`/`start`), but do **not** survive
+container removal and recreation. If you change `lean-toolchain` or
+`lake-manifest.json`, `riscfree-prepare` automatically materializes
+`.lake/packages` as a real directory in your workspace so dependency updates
+persist across container recreation.
 
 If they do not match, `just verify` is still correct, because Lake rebuilds
 every module whose sources or settings differ from the image's; but if the

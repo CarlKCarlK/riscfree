@@ -20,6 +20,7 @@ if [ "${HOME:-}" = /home/ubuntu ] && [ "$(id -un 2>/dev/null)" = ubuntu ] &&
 fi
 
 copying=.lake/.riscfree-copying
+staging=.lake/.packages-materializing
 needs_seed() {
     # Read the marker after the directories. The seeder creates the marker
     # first and removes it only once both entries are ready.
@@ -27,46 +28,83 @@ needs_seed() {
         && { { [ ! -e .lake/packages ] && [ ! -L .lake/packages ] && [ ! -e .lake/build ]; } || [ -f "$copying" ]; }
 }
 
+uses_prebuilt_packages() {
+    [ -L .lake/packages ] && [ "$(readlink .lake/packages)" = "$prebuilt/lake/packages" ]
+}
+
+pins_match() {
+    [ -f "$prebuilt/RISCFREE_EXPORT.toml" ] || return 1
+    for pin in lean-toolchain lake-manifest.json; do
+        [ -f "$pin" ] || return 1
+        checksum=$(sha256sum "$pin")
+        if ! grep -Fxq "\"$pin\" = \"${checksum%% *}\"" "$prebuilt/RISCFREE_EXPORT.toml"; then
+            return 1
+        fi
+    done
+    return 0
+}
+
 seed_lake() {
     if [ ! -d "$prebuilt/lake/packages" ] || [ ! -d "$prebuilt/lake/build" ] \
         || [ ! -f lakefile.toml ] \
-        || [ ! -f infrastructure/RISCFREE_EXPORT.toml ] || ! needs_seed; then
+        || [ ! -f infrastructure/RISCFREE_EXPORT.toml ]; then
         return
     fi
 
-    for pin in lean-toolchain lake-manifest.json; do
-        [ -f "$pin" ] || return 0
-        checksum=$(sha256sum "$pin")
-        if ! grep -Fxq "\"$pin\" = \"${checksum%% *}\"" "$prebuilt/RISCFREE_EXPORT.toml"; then
+    if needs_seed; then
+        if ! pins_match; then
             echo "riscfree-prepare: image artifacts have different Lean pins; Lake will build the checkout" >&2
             return
         fi
-    done
 
-    mkdir -p .lake
-    (
-        # The marker belongs to the seeding under this lock. Other startup and
-        # verification processes must wait until the cache is ready.
-        flock -x 9
-        needs_seed || exit 0
-        started=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
-        printf '%s\n' 'Linking prebuilt Lean packages and copying starter build (about 550 MB).' >&2
-        touch "$copying"
-        # Share the ~8.6 GB prebuilt dependency packages directly from the
-        # immutable image layer (each container gets private copy-on-write via
-        # overlayfs if any package file is modified) and copy only the ~550 MB
-        # starter `.lake/build` into the workspace volume.
-        rm -f .lake/packages
-        mkdir -p .lake/build
-        if ! ln -s "$prebuilt/lake/packages" .lake/packages \
-            || ! cp -R "$prebuilt/lake/build/." .lake/build/; then
-            echo "riscfree-prepare: preparing .lake failed; retry to finish seeding" >&2
-            exit 1
-        fi
-        rm "$copying"
-        finished=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
-        printf 'Prepared prebuilt Lean libraries in %s s.\n' "$((finished - started))" >&2
-    ) 9>>.lake/.riscfree-seed.lock
+        mkdir -p .lake
+        (
+            # The marker belongs to the seeding under this lock. Other startup and
+            # verification processes must wait until the cache is ready.
+            flock -x 9
+            needs_seed || exit 0
+            started=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+            printf '%s\n' 'Linking prebuilt Lean packages and copying starter build (about 550 MB).' >&2
+            touch "$copying"
+            # Share the ~8.6 GB prebuilt dependency packages directly from the
+            # immutable image layer (each container gets private copy-on-write via
+            # overlayfs if any package file is modified) and copy only the ~550 MB
+            # starter `.lake/build` into the workspace volume.
+            rm -f .lake/packages
+            mkdir -p .lake/build
+            if ! ln -s "$prebuilt/lake/packages" .lake/packages \
+                || ! cp -R "$prebuilt/lake/build/." .lake/build/; then
+                echo "riscfree-prepare: preparing .lake failed; retry to finish seeding" >&2
+                exit 1
+            fi
+            rm "$copying"
+            finished=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+            printf 'Prepared prebuilt Lean libraries in %s s.\n' "$((finished - started))" >&2
+        ) 9>>.lake/.riscfree-seed.lock
+        return
+    fi
+
+    if uses_prebuilt_packages && ! pins_match; then
+        mkdir -p .lake
+        (
+            flock -x 9
+            uses_prebuilt_packages || exit 0
+            pins_match && exit 0
+            started=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+            printf '%s\n' 'riscfree-prepare: Lean pins no longer match image; materializing .lake/packages into workspace volume so dependency changes persist.' >&2
+            rm -rf "$staging"
+            mkdir -p "$staging"
+            if ! cp -R "$prebuilt/lake/packages/." "$staging/"; then
+                rm -rf "$staging"
+                echo "riscfree-prepare: materializing .lake/packages failed; retry to finish" >&2
+                exit 1
+            fi
+            rm -f .lake/packages
+            mv "$staging" .lake/packages
+            finished=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
+            printf 'Materialized .lake/packages in %s s.\n' "$((finished - started))" >&2
+        ) 9>>.lake/.riscfree-seed.lock
+    fi
 }
 
 seed_lake

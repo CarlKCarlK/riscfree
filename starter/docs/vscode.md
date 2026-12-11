@@ -22,19 +22,20 @@ PowerShell, once. If you have not downloaded the image yet, download it first
 and wait until the command returns to the prompt by itself (about 4 GB):
 
 ```powershell
-wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
 ```
 
 Then start the container:
 
 ```powershell
-wslc run -d --network bridge --name riscfree-starter -v riscfree-starter:/workspace -v riscfree-starter-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.13 sleep infinity
+wslc run -d --network bridge --name riscfree-starter -v riscfree-starter:/workspace -v riscfree-starter-home:/home/ubuntu -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.14 sleep infinity
 ```
 
 This starts a container named `riscfree-starter` in the background and
 returns to PowerShell. The bridge network lets an AI coding agent in the
-container sign in. The first start copies the compiled Lean libraries into
-the checkout (about a minute); wait for it before step 3. The second volume,
+container sign in. The first start links the prebuilt Lean dependencies and
+copies the starter's build (about 550 MB) into the checkout (a few seconds);
+wait for it before step 3. The second volume,
 `riscfree-starter-home`, keeps VS Code's server, its extensions, and any coding
 agent you install, from one session to the next.
 
@@ -125,7 +126,7 @@ at the end. Use `just verify verbose` for the full terminal output.
   ```powershell
   wslc stop riscfree-starter
   wslc remove riscfree-starter
-  wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+  wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
   ```
 
   and start a new container with step 1. Your files are in the volumes, so

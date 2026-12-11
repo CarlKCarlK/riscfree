@@ -8,7 +8,7 @@ need this to use the starter; see the [README](../README.md) for that.
 | File | Role |
 | --- | --- |
 | `infrastructure/container/Dockerfile` | the image, in four stages: `tools` (Ubuntu, Rust, Lean, `just`, QEMU), `infrastructure` (Mathlib's official cache, the Sail model, Pico FV, `proof/Riscfree/`), `build` (everything else, as `just setup` builds it), and the final image |
-| `infrastructure/container/riscfree-prepare` | the startup script: it copies the compiled Lean libraries into your checkout's `.lake` on first use |
+| `infrastructure/container/riscfree-prepare` | the startup script: it links the prebuilt Lean dependencies and copies the starter build into your checkout's `.lake` on first use |
 | `.devcontainer/devcontainer.json` | which image VS Code Dev Containers and Codespaces use |
 | `.dockerignore` | what the build leaves out of the build context |
 | `.github/workflows/image.yml` | how the published images are built, tested, and attested |
@@ -26,7 +26,7 @@ image, which takes seconds. Put a `Dockerfile` in an empty folder, for
 example to add the `nano` editor:
 
 ```dockerfile
-FROM ghcr.io/carlkcarlk/riscfree-starter:0.1.13
+FROM ghcr.io/carlkcarlk/riscfree-starter:0.1.14
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends nano \
     && rm -rf /var/lib/apt/lists/*
@@ -79,7 +79,7 @@ toolchain pins invalidate the layers that use those inputs.
 
 ## Use your image
 
-Replace `ghcr.io/carlkcarlk/riscfree-starter:0.1.13` with your image's name in
+Replace `ghcr.io/carlkcarlk/riscfree-starter:0.1.14` with your image's name in
 the `docker run` or `wslc run` commands of the [Docker](docker.md) and
 [WSL Containers](wsl-containers.md) guides, or in the `"image"` line of
 `.devcontainer/devcontainer.json` for VS Code. If your image's compiled
