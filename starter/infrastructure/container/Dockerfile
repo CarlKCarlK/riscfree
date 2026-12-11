@@ -78,10 +78,15 @@ LABEL org.opencontainers.image.source="https://github.com/CarlKCarlK/riscfree-st
 RUN export CARGO_HOME=/opt/cargo \
     && rustup component add rustfmt clippy \
     && rustup which rustfmt && rustup which clippy-driver \
-    && chmod -R a+rwX /opt/rustup \
-    && git config --system --add safe.directory '*'
+    && chmod -R a+rwX /opt/rustup
 COPY --from=build /opt/riscfree-starter/build/.lake/packages /opt/riscfree-starter/lake/packages
 COPY --from=build /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/lake/build
+# Register only the exact prebuilt Lean dependency directories as Git safe
+# directories so Lake can inspect their pinned commits under any container UID
+# without disabling Git's ownership checks elsewhere.
+RUN for dir in /opt/riscfree-starter/lake/packages/*; do \
+      [ -d "$dir/.git" ] && git config --system --add safe.directory "$dir"; \
+    done
 COPY --from=build /opt/riscfree-starter/build/infrastructure/RISCFREE_EXPORT.toml /opt/riscfree-starter/RISCFREE_EXPORT.toml
 COPY --chmod=755 infrastructure/container/riscfree-prepare /usr/local/bin/riscfree-prepare
 # The experiment catalog and `riscfree-experiment`, which creates an experiment
@@ -103,7 +108,6 @@ WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/riscfree-prepare"]
 CMD ["bash"]
 # Dev container metadata (https://containers.dev): editors that read it run as
-# `ubuntu`, open `/workspace/riscfree-starter` automatically when attaching to a
-# running container, and install Lean's and Rust's VS Code extensions. Last, so
-# that changing it rebuilds no layer.
-LABEL devcontainer.metadata='[{"remoteUser": "ubuntu", "workspaceFolder": "/workspace/riscfree-starter", "customizations": {"vscode": {"extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]}}}]'
+# `ubuntu` and install Lean's and Rust's VS Code extensions. Last, so that
+# changing it rebuilds no layer.
+LABEL devcontainer.metadata='[{"remoteUser": "ubuntu", "customizations": {"vscode": {"extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]}}}]'

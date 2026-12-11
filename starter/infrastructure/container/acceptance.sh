@@ -38,7 +38,7 @@ case "$engine" in
         cli="${RISCFREE_CONTAINER_CLI:-$source/infrastructure/container/wslc.sh}"
         volume="riscfree-acceptance-$(cat /proc/sys/kernel/random/uuid)"
         workspace=(-v "$volume:/workspace" -w /workspace/riscfree-starter)
-        trap '"$cli" volume rm "$volume" >/dev/null 2>&1 || true' EXIT
+        trap '"$cli" volume rm "$volume" < /dev/null >/dev/null 2>&1 || true' EXIT
         ;;
     *) echo "acceptance: unknown container engine $engine" >&2; exit 2 ;;
 esac
@@ -194,7 +194,7 @@ if [[ "$engine" == wslc ]]; then
         exit 1
     fi
     echo "| Warm checkout to just verify passing | $(( $(date +%s) - start )) s |" >> "$summary"
-    "$cli" volume rm "$volume"
+    "$cli" volume rm "$volume" < /dev/null
     trap - EXIT
 fi
 echo "acceptance: all checks passed"
