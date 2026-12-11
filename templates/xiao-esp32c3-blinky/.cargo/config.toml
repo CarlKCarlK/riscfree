@@ -1,0 +1,7 @@
+[build]
+target = "riscv32imc-unknown-none-elf"
+# The repository's target-specific flags take precedence over this fallback.
+rustflags = ["-C", "link-arg=-Tlinkall.x"]
+
+[target.riscv32imc-unknown-none-elf]
+runner = "espflash flash --chip esp32c3 --monitor"

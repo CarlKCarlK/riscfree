@@ -1,0 +1,11 @@
+# Build, flash, and open the USB serial monitor.
+run:
+    cargo run --locked --release
+
+# Build release firmware.
+build:
+    cargo build --locked --release
+
+# Type-check the firmware.
+check:
+    cargo check --locked
