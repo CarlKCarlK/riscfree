@@ -7,9 +7,11 @@
 #
 #     docker build -f infrastructure/container/Dockerfile -t riscfree-starter .
 #
-# A reader's checkout is mounted at run time. `riscfree-prepare` copies the
-# prebuilt `.lake` into it on first use, and Lake's traces then decide what
-# may be reused. docs/assurance.md explains what this means for trust.
+# A reader's checkout is mounted at run time. `riscfree-prepare` links the
+# prebuilt `.lake/packages` directly from this image (using container
+# copy-on-write if modified) and copies only the starter's `.lake/build` into
+# the checkout on first use. Lake's traces then decide what may be reused.
+# docs/assurance.md explains what this means for trust.
 
 # Ubuntu 24.04, pinned by the digest of its multi-architecture index.
 FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b AS tools
@@ -54,9 +56,14 @@ RUN modules=$(find proof/Riscfree -name '*.lean' | sed -e 's|^proof/||' -e 's|\.
     && lake build $modules
 
 # Then everything else, exactly as `just setup` does; Lake reuses what is built.
+# Make `.lake/packages` writable in this discarded build stage so `COPY --from=build`
+# writes it once into the final image without a copy-up layer, allowing any container
+# user ID to run `lake build --rehash` via container copy-on-write.
 FROM infrastructure AS build
 COPY . .
-RUN just fetch-proof-deps && just build-proofs && chmod -R a+rX /opt/riscfree-starter
+RUN just fetch-proof-deps && just build-proofs \
+    && chmod -R a+rwX /opt/riscfree-starter/build/.lake/packages \
+    && chmod -R a+rX /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/build/infrastructure
 
 # The final image: the tools, plus the built `.lake` in two layers, the packages
 # (Mathlib, the Sail model, Pico FV; under 3 GB compressed) and this project's build.
@@ -66,11 +73,13 @@ LABEL org.opencontainers.image.source="https://github.com/CarlKCarlK/riscfree-st
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 # `rustfmt` and Clippy for the pinned toolchain, which `rust-toolchain.toml` in
 # this working directory selects. They are added here, not in `tools`, so that
-# adding them does not rebuild the Lean layers built on `tools`.
+# adding them does not rebuild the Lean layers built on `tools`. Only touch
+# `/opt/rustup` here so `/opt/elan` is not copied up into a second layer.
 RUN export CARGO_HOME=/opt/cargo \
     && rustup component add rustfmt clippy \
     && rustup which rustfmt && rustup which clippy-driver \
-    && chmod -R a+rX /opt && chmod -R a+rwX /opt/rustup
+    && chmod -R a+rwX /opt/rustup \
+    && git config --system --add safe.directory '*'
 COPY --from=build /opt/riscfree-starter/build/.lake/packages /opt/riscfree-starter/lake/packages
 COPY --from=build /opt/riscfree-starter/build/.lake/build /opt/riscfree-starter/lake/build
 COPY --from=build /opt/riscfree-starter/build/infrastructure/RISCFREE_EXPORT.toml /opt/riscfree-starter/RISCFREE_EXPORT.toml
@@ -94,6 +103,7 @@ WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/riscfree-prepare"]
 CMD ["bash"]
 # Dev container metadata (https://containers.dev): editors that read it run as
-# `ubuntu` and install Lean's and Rust's VS Code extensions. Last, so that
-# changing it rebuilds no layer.
-LABEL devcontainer.metadata='[{"remoteUser": "ubuntu", "customizations": {"vscode": {"extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]}}}]'
+# `ubuntu`, open `/workspace/riscfree-starter` automatically when attaching to a
+# running container, and install Lean's and Rust's VS Code extensions. Last, so
+# that changing it rebuilds no layer.
+LABEL devcontainer.metadata='[{"remoteUser": "ubuntu", "workspaceFolder": "/workspace/riscfree-starter", "customizations": {"vscode": {"extensions": ["leanprover.lean4", "rust-lang.rust-analyzer"]}}}]'

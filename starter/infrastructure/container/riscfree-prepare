@@ -21,15 +21,15 @@ fi
 
 copying=.lake/.riscfree-copying
 needs_seed() {
-    # Read the marker after the directories. The copier creates the marker
-    # first and removes it only once both directories are ready.
-    [ ! -L .lake ] && [ ! -L .lake/packages ] && [ ! -L .lake/build ] \
-        && [ ! -L "$copying" ] \
-        && { { [ ! -e .lake/packages ] && [ ! -e .lake/build ]; } || [ -f "$copying" ]; }
+    # Read the marker after the directories. The seeder creates the marker
+    # first and removes it only once both entries are ready.
+    [ ! -L .lake ] && [ ! -L .lake/build ] && [ ! -L "$copying" ] \
+        && { { [ ! -e .lake/packages ] && [ ! -L .lake/packages ] && [ ! -e .lake/build ]; } || [ -f "$copying" ]; }
 }
 
 seed_lake() {
-    if [ ! -d "$prebuilt/lake" ] || [ ! -f lakefile.toml ] \
+    if [ ! -d "$prebuilt/lake/packages" ] || [ ! -d "$prebuilt/lake/build" ] \
+        || [ ! -f lakefile.toml ] \
         || [ ! -f infrastructure/RISCFREE_EXPORT.toml ] || ! needs_seed; then
         return
     fi
@@ -45,22 +45,27 @@ seed_lake() {
 
     mkdir -p .lake
     (
-        # The marker belongs to the copy under this lock. Other startup and
+        # The marker belongs to the seeding under this lock. Other startup and
         # verification processes must wait until the cache is ready.
         flock -x 9
         needs_seed || exit 0
         started=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
-        printf '%s\n' 'Copying prebuilt Lean libraries (about 8 GB). This one-time setup may take a minute or two.' >&2
+        printf '%s\n' 'Linking prebuilt Lean packages and copying starter build (about 550 MB).' >&2
         touch "$copying"
-        # Copy in place to support a mounted .lake directory. A plain copy
-        # lets the files belong to the current user, including on Windows mounts.
-        if ! cp -R "$prebuilt/lake/." .lake/; then
-            echo "riscfree-prepare: copying into .lake failed; retry to finish seeding" >&2
+        # Share the ~8.6 GB prebuilt dependency packages directly from the
+        # immutable image layer (each container gets private copy-on-write via
+        # overlayfs if any package file is modified) and copy only the ~550 MB
+        # starter `.lake/build` into the workspace volume.
+        rm -f .lake/packages
+        mkdir -p .lake/build
+        if ! ln -s "$prebuilt/lake/packages" .lake/packages \
+            || ! cp -R "$prebuilt/lake/build/." .lake/build/; then
+            echo "riscfree-prepare: preparing .lake failed; retry to finish seeding" >&2
             exit 1
         fi
         rm "$copying"
         finished=$(python3 -c 'from time import monotonic; print(int(monotonic()))')
-        printf 'Copied prebuilt Lean libraries in %s s.\n' "$((finished - started))" >&2
+        printf 'Prepared prebuilt Lean libraries in %s s.\n' "$((finished - started))" >&2
     ) 9>>.lake/.riscfree-seed.lock
 }
 

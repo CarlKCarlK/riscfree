@@ -110,10 +110,12 @@ container --rm --user "$owner" "${workspace[@]}" --entrypoint sh "$image" -ec '
         export HOME
     fi
     just verify
-    grep -Fq "Copying prebuilt Lean libraries" target/checks/logs/verify.*/cache-seed.log
+    test -L .lake/packages
+    test "$(readlink .lake/packages)" = /opt/riscfree-starter/lake/packages
+    grep -Fq "Linking prebuilt Lean packages" target/checks/logs/verify.*/cache-seed.log
 ' 2>&1 | tee "$verify_output"
-grep -Fq 'Copying prebuilt Lean libraries (about 8 GB).' "$verify_output"
-grep -Eq '^Copied prebuilt Lean libraries in [0-9]+ s\.$' "$verify_output"
+grep -Fq 'Linking prebuilt Lean packages and copying starter build (about 550 MB).' "$verify_output"
+grep -Eq '^Prepared prebuilt Lean libraries in [0-9]+ s\.$' "$verify_output"
 grep -Eq '^PASS QEMU tests[[:blank:]]+[0-9]+\.[0-9]{3} s$' "$verify_output"
 grep -q '^verify: PASS' "$verify_output"
 if grep -q ': rejected as expected$' "$verify_output"; then
@@ -187,7 +189,7 @@ run just prove
 if [[ "$engine" == wslc ]]; then
     start=$(date +%s)
     run just verify 2>&1 | tee "$work/warm-verify-output.log"
-    if grep -Eq '^(Copying|Copied) prebuilt Lean libraries' "$work/warm-verify-output.log"; then
+    if grep -Eq '^(Copying|Copied|Linking|Prepared) prebuilt Lean libraries' "$work/warm-verify-output.log"; then
         echo "acceptance: a warm cache printed copy progress" >&2
         exit 1
     fi

@@ -55,14 +55,15 @@ Press Ctrl+Shift+P and run **Dev Containers: Attach to Running
 Container...**, then pick `riscfree-starter`.
 
 The first time, VS Code installs its server in the container, which takes a
-minute or two. The first attachment opens an empty VS Code window.
+minute or two, and opens `/workspace/riscfree-starter` automatically from the
+image's dev container metadata.
 
-### 4. Open the starter folder
+### 4. Check the starter folder
 
-**In the attached window, choose File → Open Folder and enter
-`/workspace/riscfree-starter`.** The Explorer should show `justfile`, `src`,
-and `proof`. The folder you open here becomes the working directory for new
-integrated terminals.
+The Explorer should already show `/workspace/riscfree-starter` (`justfile`,
+`src`, and `proof`). If VS Code opened an empty window instead, choose
+**File → Open Folder** and enter `/workspace/riscfree-starter`. The folder open
+here becomes the working directory for new integrated terminals.
 
 ### 5. Check the Lean and Rust extensions
 
