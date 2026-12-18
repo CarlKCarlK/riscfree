@@ -375,7 +375,6 @@ starter-checker-regressions dir:
     cd -- {{quote(dir)}}
     bash "$scripts/test_routine_jobs.sh"
     python3 -B "$scripts/test_source_elaborators.py"
-    python3 -B "$scripts/test_review_changes.py"
     just build-proofs
     bash "$scripts/test_kernel_check.sh"
     bash "$scripts/test_composition_approval.sh"

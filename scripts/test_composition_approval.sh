@@ -147,7 +147,7 @@ unfolded='by unfold Routines.Composition.CheckerFixture.Registered'
 review_forms() {
 { printf 'import ReviewerUnderTest\n'; echo '#eval StatementReviewTest.distinctForms'; } |
     lean -DwarningAsError=true --stdin
-python3 -B scripts/test_review_changes.py
+python3 -B "$tests/test_review_changes.py"
 
 }
 
