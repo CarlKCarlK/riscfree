@@ -105,6 +105,7 @@ PACKAGE_TAG = "experiment-baseline"
 PACKAGE_IDENTITY = ("riscfree export", "export@localhost")
 PACKAGE_DATE = "946684800 +0000"  # 2000-01-01T00:00:00Z
 MAX_FILE_BYTES = 1 << 20
+MAX_APPROVAL_SNAPSHOT_BYTES = 2 << 20
 
 # Identifiers and file names of riscfree's own proofs, which the starter does
 # not ship. (The starter's `popcount128` proof is its own, in `starter/`.)
@@ -311,6 +312,27 @@ def versions(files: dict[str, tuple[bytes, bool]], allow_dirty: bool) -> tuple[s
     return starter_version, riscfree_versions[0]
 
 
+def matches_active_snapshot(path: str, contents: bytes, checksum: str, approval_lines: set[str]) -> bool:
+    """A larger review must match the active record, its pointer and its filename."""
+    if not path.startswith(SNAPSHOTS) or PurePosixPath(path).stem != checksum:
+        return False
+    try:
+        snapshot = json.loads(contents)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return False
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("sources"), dict):
+        return False
+    record = snapshot.get("approval")
+    if not isinstance(record, str):
+        return False
+    match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*) [^\s#]+ ([0-9a-f]{64})", record)
+    if match is None or record not in approval_lines:
+        return False
+    symbol, digest = match.groups()
+    return (path == f"{SNAPSHOTS}{symbol}/{checksum}.json"
+            and f"{SNAPSHOT_COMMENT}{symbol} {digest} {checksum}" in approval_lines)
+
+
 def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] = frozenset()) -> None:
     """Reject solutions, private details, missing imports, and large files.
 
@@ -325,14 +347,19 @@ def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] 
     modules = {PurePosixPath(path[len("proof/"):-len(".lean")]).as_posix().replace("/", ".")
                for path in files if path.startswith("proof/") and path.endswith(".lean")}
     problems = []
+    approval_lines = set(files.get(APPROVALS, (b"", False))[0].decode("utf-8").splitlines())
     for path, (contents, _) in files.items():
         if path in FORBIDDEN_EXPORT_PATHS:
             problems.append(f"{path}: forbidden worked-solution path in starter export")
         if not exempt and "BoundedVec" in path and path.startswith(("proof/Routines/", "proof/Riscfree/Spec/")):
             problems.append(f"{path}: BoundedVec Lean files must not leak into default starter export")
-        if len(contents) > MAX_FILE_BYTES:
-            problems.append(f"{path}: {len(contents)} bytes exceeds the {MAX_FILE_BYTES}-byte limit")
         digest = hashlib.sha256(contents).hexdigest()
+        if len(contents) > MAX_FILE_BYTES:
+            limit = (MAX_APPROVAL_SNAPSHOT_BYTES
+                     if matches_active_snapshot(path, contents, digest, approval_lines)
+                     else MAX_FILE_BYTES)
+            if len(contents) > limit:
+                problems.append(f"{path}: {len(contents)} bytes exceeds the {limit}-byte limit")
         if digest in solution_hashes:
             problems.append(f"{path}: identical to riscfree's {solution_hashes[digest]}")
         try:

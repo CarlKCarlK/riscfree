@@ -205,6 +205,38 @@ class ExportTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaisesRegex(ExportError, "BoundedVec"):
                 export_starter.check_contents(base | {path: entry("def s := 0\n")})
 
+    def test_large_snapshot_limit_requires_a_checksummed_approval_reference(self) -> None:
+        approval = f"sample Routines.Sample.Spec {'0' * 64}"
+
+        def snapshot(size: int, quoted_source: str = "") -> tuple[str, tuple[bytes, bool], str]:
+            contents = entry(json.dumps({"approval": approval, "sources": {"Spec.lean": "!" * size + quoted_source}}))
+            checksum = hashlib.sha256(contents[0]).hexdigest()
+            path = f"{export_starter.SNAPSHOTS}sample/{checksum}.json"
+            pointer = f"{export_starter.SNAPSHOT_COMMENT}sample {'0' * 64} {checksum}"
+            return path, contents, pointer
+
+        path, contents, pointer = snapshot(export_starter.MAX_FILE_BYTES)
+        approved = {export_starter.APPROVALS: entry(f"{approval}\n{pointer}\n")}
+        export_starter.check_contents(approved | {path: contents})
+        rejects = [
+            {path: contents},
+            {export_starter.APPROVALS: entry(pointer), path: contents},
+            {export_starter.APPROVALS: entry(approval), path: contents},
+            approved | {path: (contents[0] + b"\n", False)},
+            approved | {"docs/oversized.json": contents},
+        ]
+        for index, files in enumerate(rejects):
+            with self.subTest(case=index), self.assertRaisesRegex(ExportError, "1048576-byte limit"):
+                export_starter.check_contents(files)
+
+        path, contents, pointer = snapshot(export_starter.MAX_APPROVAL_SNAPSHOT_BYTES)
+        with self.assertRaisesRegex(ExportError, "2097152-byte limit"):
+            export_starter.check_contents({export_starter.APPROVALS: entry(f"{approval}\n{pointer}"), path: contents})
+
+        path, contents, pointer = snapshot(export_starter.MAX_FILE_BYTES, "/Users/example")
+        with self.assertRaisesRegex(ExportError, "absolute local path"):
+            export_starter.check_contents({export_starter.APPROVALS: entry(f"{approval}\n{pointer}"), path: contents})
+
     def test_check_catalog_rejects_solved_and_bounded_vec(self) -> None:
         with self.assertRaisesRegex(ExportError, "forbidden variant 'solved'"):
             export_starter.check_catalog({"experiments": [{"name": "popcount", "variants": {"solved": {}}}]})
