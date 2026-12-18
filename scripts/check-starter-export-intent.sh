@@ -4,7 +4,8 @@ set -euo pipefail
 
 scratch=$(realpath -m -- "${1:?pass a scratch directory}")
 mkdir -p "$scratch"
-host_library=$(rustc --print target-libdir)
+compiler=$(rustup which rustc)
+host_library=$("$compiler" --print target-libdir)
 linker="$host_library/../bin/rust-lld"
 
 cat > "$scratch/swap.rs" <<'RUST'
@@ -31,8 +32,8 @@ RUST
 compile() {
     local name=$1
     shift
-    rustc --edition=2024 --target=riscv32im-unknown-none-elf --crate-type=lib \
-        -C opt-level=s --emit=obj="$scratch/$name.o" "$@" "$scratch/swap.rs"
+    (cd -- "$scratch" && "$compiler" --edition=2024 --target=riscv32im-unknown-none-elf \
+        --crate-type=lib -C opt-level=s --emit=obj="$scratch/$name.o" "$@" "$scratch/swap.rs")
 }
 
 link() {
@@ -83,8 +84,8 @@ core::arch::global_asm!(
     ".size local_helper, .-local_helper",
 );
 RUST
-rustc --edition=2024 --target=riscv32im-unknown-none-elf --crate-type=lib \
-    --emit=obj="$scratch/reachable.o" "$scratch/reachable.rs"
+(cd -- "$scratch" && "$compiler" --edition=2024 --target=riscv32im-unknown-none-elf \
+    --crate-type=lib --emit=obj="$scratch/reachable.o" "$scratch/reachable.rs")
 link reachable reachable
 
 bash infrastructure/scripts/lake_rehash.sh +Routines

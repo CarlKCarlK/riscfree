@@ -4,18 +4,17 @@ import Routines.Popcount128.Spec
 /-!
 # Existing contracts keep their meaning under allocation ownership
 
-`Legacy` is a frozen copy of the shared call contract before `CallerRegion`
-gained `owned` and `MachineEntry` gained its allocation clauses (source
-`0579c38`, `proof/Riscfree/RV32/CallContract.lean`). It is test-only and in
-no approval closure.
+The test-only `Legacy` contract models the earlier ownership rules from
+`0579c38` under the current RV32 stack convention and input-dependent region
+interface. It belongs to no approval closure.
 
 A legacy behavior lifts to the current contract with every region unowned.
 The theorems below prove that the lifted behavior has exactly the same
 admissible calls, correctness, input coverage, certificates, and refutations.
 The current contract is equivalent on such behaviors, not merely stronger, so
 an existing statement neither weakens its guarantee nor gains obligations.
-`Popcount128` instantiates this for the default starter's approved statement:
-its migrated text is the lift of a frozen copy of the approved text.
+`Popcount128` instantiates this for the default starter. The earlier region
+list ignores the new input argument.
 -/
 
 namespace Riscfree.RV32.Legacy
@@ -183,7 +182,7 @@ theorem incorrectCall_lift (noStatic : image.writableStatic = [])
 
 /-! ## Every unowned behavior is a lifted legacy behavior
 
-A current behavior none of whose regions is owned, for any arguments, is
+A current behavior with no owned regions for any placement and input is
 exactly the lift of the legacy behavior obtained by dropping `owned`. Its
 certificates and refutations therefore mean what they meant before the
 contract change. This covers every statement migrated by adding `, false` to
@@ -230,8 +229,8 @@ theorem incorrectCall_of_unowned (noStatic : image.writableStatic = [])
 
 /-! ## The default starter's approved `popcount128` statement
 
-A frozen copy of the region list and statement as approved before the
-migration. Everything else in the statement is shared, unchanged text. -/
+The previously approved region list and behavior, expressed in the current
+interface for the allocation-ownership comparison. -/
 
 namespace Popcount128
 

@@ -258,8 +258,9 @@ The contract classifies memory into overlapping roles:
   an owned byte only through a grant, and `MemoryFrame` keeps every byte
   outside the write grants unchanged. Validity is stated at each access width
   because a word whose bytes are each mapped can still span two PMA regions.
-  A specification with no owned region and no writable static segment means
-  exactly what it meant before those fields existed (`LegacyContract.lean`).
+  Under the current RV32 entry convention, the ownership regression
+  (`LegacyContract.lean` in riscfree) proves that the allocation clauses add
+  no requirements for an unowned-region contract with no writable static segment.
 - **Other memory** is everything else: RAM outside the image, the caller's
   frames at and above the stack pointer, and device registers. The only
   part a routine may use is the stack the caller supplies below the stack

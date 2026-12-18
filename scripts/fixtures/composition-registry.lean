@@ -18,7 +18,7 @@ def registry : List FixedRoutine :=
     { symbol := "second_fixture"
       image := SecondImage.linkedImage
       theoremName := ``SecondImage.programDecodes
-      statement := ``Popcount128.Spec
+      statement := ``SecondImage.Spec
       decoding := ``SecondImage.programDecodes } ]
 
 def compositions : List CompositionStatement := []
