@@ -93,13 +93,16 @@ check_fixture() {
     if [[ "$name" == four-222 ]]; then
         local checked
         checked=$(sed -n 's/^check-counterexamples: PASS .* Logs: //p' results/four-222.log)
+        # The linked worker writes its negative fixtures in its own directory.
+        test -f "$checked/linked-0/executable-popcount128-0.elf"
+        test -f "$checked/linked-0/executable-popcount128-constant.elf"
         expect_failure changed-instructions 'bytes differ from the Lean proof' \
             check_executable "$checked/checked-routines.o" \
-            "$checked/executable-popcount128-0.elf" results/changed-instructions
+            "$checked/linked-0/executable-popcount128-0.elf" results/changed-instructions
         grep -q '^FAIL ' results/changed-instructions/linked-bytes.timing
         expect_failure changed-constants 'linked constant bytes differ' \
             check_executable "$checked/checked-routines.o" \
-            "$checked/executable-popcount128-constant.elf" results/changed-constants
+            "$checked/linked-0/executable-popcount128-constant.elf" results/changed-constants
         grep -q '^FAIL ' results/changed-constants/linked-bytes.timing
         expect_failure verify-incorrect 'one or more routines are proven incorrect' just verify
         register "$module" "$namespace" "$helpers" noZeroCertificate

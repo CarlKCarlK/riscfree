@@ -143,7 +143,16 @@ group() { # directory under the root, then FILE=CONTENT...
 }
 expect() { # jobs expected, cap, description
     local got
-    got=$(RISCFREE_JOB_LIMIT_ROOT="$root" python3 -B infrastructure/scripts/job_limit.py auto "$2")
+    # The fixture models a 32-processor machine independently of the host runner.
+    got=$(RISCFREE_JOB_LIMIT_ROOT="$root" python3 -B -c '
+import sys
+from unittest.mock import patch
+sys.path.insert(0, "infrastructure/scripts")
+import job_limit
+sys.argv = ["job_limit.py", "auto", sys.argv[1]]
+with patch.object(job_limit.os, "cpu_count", return_value=32):
+    job_limit.main()
+' "$2")
     [[ "$got" == "$1" ]] || fail "job limit, $3: $got jobs, expected $1"
     echo "job limit, $3: $got jobs as expected"
 }
