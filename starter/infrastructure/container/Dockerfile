@@ -20,7 +20,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Codex) run in the container; the image includes no agent itself.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates build-essential \
-        python3 binutils time qemu-system-misc bubblewrap \
+        python3 binutils time procps util-linux qemu-system-misc bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 # The toolchains live under /opt, so the container can run as any user ID
 # (`docker run --user`, or the ID that Dev Containers chooses). elan and rustup

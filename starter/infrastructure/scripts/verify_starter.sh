@@ -8,6 +8,8 @@ mode=$2
 logs=
 logs_root=$3/logs
 failure_reason="verification checks failed"
+# Set by the last line only: PASS needs every check to have run and passed.
+passed=0
 
 now_ms() {
     python3 -c 'from time import monotonic_ns; print(monotonic_ns() // 1_000_000)'
@@ -23,16 +25,29 @@ report_time() {
 
 finish() {
     local status=$? ended
+    trap - INT TERM
     ended=$(now_ms)
-    if (( status == 0 )); then
+    if (( status == 0 && passed )); then
         report_time "" "Total elapsed" "$((ended - started))"
         printf '%s: PASS — all checks passed. Logs: %s\n' "$scope" "$logs"
     else
+        # A check may still be running: stop it and everything it started.
+        stop_descendants
         report_time "" "Total elapsed" "$((ended - started))" >&2
         printf '%s: FAIL — %s. Logs: %s\n' "$scope" "$failure_reason" "${logs:-not created}" >&2
+        exit $(( status == 0 ? 1 : status ))
     fi
 }
 trap finish EXIT
+# An interrupted run fails. Bash runs a trap only between commands, so one that
+# arrives during a stage in the foreground takes effect when that stage ends;
+# during the parallel checks it takes effect at once.
+interrupted() {
+    failure_reason="interrupted by SIG$1"
+    exit $(( 128 + $2 ))
+}
+trap 'interrupted INT 2' INT
+trap 'interrupted TERM 15' TERM
 
 case "$mode" in
     quiet | verbose) ;;
@@ -221,3 +236,4 @@ if [[ "$scope" == verify ]]; then
         run_stage qemu-panics "QEMU expected-trap tests" python3 -B infrastructure/scripts/run_panic_cases.py
     fi
 fi
+passed=1

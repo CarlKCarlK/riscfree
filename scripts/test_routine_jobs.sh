@@ -192,12 +192,18 @@ awk '$1 == "start" { if (open) bad = 1; open = 1 } $1 == "end" { open = 0 } END 
 grep -qx "start [0-9]* build --rehash --no-build A" "$work/lake.log" || fail 'rehash arguments changed'
 grep -qx "start [0-9]* -q build --rehash --no-build B" "$work/lake.log" || fail 'quiet rehash arguments changed'
 echo 'rehashes: took turns as expected'
-review_build() {
+review_build() { # Python statements to run first
     python3 -B -c 'import sys; sys.path.insert(0, "infrastructure/scripts")
-import review_statement; print(" ".join(review_statement.build_command("Routines")))'
+import review_statement
+'"${1:-}"'
+print(" ".join(review_statement.build_command("Routines")))'
 }
 [[ "$(review_build)" == 'bash infrastructure/scripts/lake_rehash.sh Routines' ]] || fail 'review build does not rehash'
-[[ "$(RISCFREE_REVIEW_NO_BUILD=1 review_build)" == 'lake build --no-build Routines' ]] ||
+# The variable that once marked a worker has no effect: nothing in the environment skips a rehash.
+[[ "$(RISCFREE_REVIEW_NO_BUILD=1 review_build)" == 'bash infrastructure/scripts/lake_rehash.sh Routines' ]] ||
+    fail 'the environment skipped a rehash'
+[[ "$(review_build 'review_statement.TRUST_FRESH_HASHES = True')" == 'lake build --no-build Routines' ]] ||
     fail 'a review worker rewrites hashes or builds'
+grep -qF '"review-after-rehash", name' infrastructure/scripts/review_statement.py || fail 'review-all workers are not marked'
 echo 'review workers: check without rewriting hashes, as expected'
 echo 'routine job tests: all passed'

@@ -19,7 +19,7 @@ defaults.
    ```bash
    sudo apt-get update
    sudo apt-get install -y git curl ca-certificates build-essential \
-       python3 binutils time qemu-system-misc
+       python3 binutils time procps util-linux qemu-system-misc
    ```
 
 2. Install the Rust and Lean toolchain managers, if you do not have them:

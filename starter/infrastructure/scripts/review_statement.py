@@ -26,11 +26,16 @@ SHA256 = r"[0-9a-f]{64}"
 APPROVAL_LOCK = Path("target/checks/statement-approval.lock")
 
 
+# Set only by the internal action `review-after-rehash`, which `review_all` runs.
+TRUST_FRESH_HASHES = False
+
+
 def build_command(*modules):
-    # `review_all` has just built and rehashed everything that its workers read
-    # together. So a worker checks that its modules are up to date against those
-    # hashes, and neither builds nor rewrites a hash.
-    if os.environ.get("RISCFREE_REVIEW_NO_BUILD") == "1":
+    # A `review_all` worker: `review_all` has just built and rehashed everything
+    # that its workers read together. So the worker checks that its modules are up
+    # to date against those hashes, and neither builds nor rewrites a hash. Every
+    # other use rehashes.
+    if TRUST_FRESH_HASHES:
         return ["lake", "build", "--no-build", *modules]
     return ["bash", "infrastructure/scripts/lake_rehash.sh", *modules]
 
@@ -43,7 +48,7 @@ def review_all(directory, jobs="auto"):
     # Every module a worker may read: the registry, and every composition module.
     modules = ["Routines"] + [".".join(path.relative_to("proof").with_suffix("").parts)
                               for path in sorted(Path("proof/Routines/Composition").rglob("*.lean"))]
-    subprocess.run(build_command(*modules), stdout=sys.stderr, check=True)
+    subprocess.run(["bash", "infrastructure/scripts/lake_rehash.sh", *modules], stdout=sys.stderr, check=True)
     names = run_lean("import Routines\nopen Lean Elab Command in\nrun_cmd do\n"
                      "  let review := toJson (Routines.registry.map (·.symbol) ++\n"
                      "    Routines.compositions.map (·.name))\n")
@@ -54,8 +59,8 @@ def review_all(directory, jobs="auto"):
 
     def review(name):
         with (directory / f"{name}.txt").open("w") as output, (directory / f"{name}.log").open("w") as log:
-            return subprocess.run([sys.executable, "-B", __file__, "review", name, ""], stdout=output,
-                                  stderr=log, env={**os.environ, "RISCFREE_REVIEW_NO_BUILD": "1"}).returncode
+            return subprocess.run([sys.executable, "-B", __file__, "review-after-rehash", name, ""],
+                                  stdout=output, stderr=log).returncode
 
     with ThreadPoolExecutor(limit) as pool:
         statuses = list(pool.map(review, names))
@@ -66,9 +71,14 @@ def review_all(directory, jobs="auto"):
 
 
 def main():
+    global TRUST_FRESH_HASHES
     if sys.argv[1:2] == ["review-all"]:
         review_all(*sys.argv[2:])
         return
+    if sys.argv[1:2] == ["review-after-rehash"]:
+        # Internal: a `review_all` worker. It reviews, and does nothing else.
+        TRUST_FRESH_HASHES = True
+        sys.argv[1] = "review"
     action, target, *arguments = sys.argv[1:]
     if action == "statement":
         show_review(inspect_statement("", specification_module(target), show=True)[2])

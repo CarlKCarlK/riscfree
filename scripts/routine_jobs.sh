@@ -114,3 +114,36 @@ wait_for_room() {
         sleep 0.2
     done
 }
+
+# descendants PID [EXCLUDED]: every process below PID, at any depth, except
+# EXCLUDED and the processes below it.
+descendants() {
+    ps -e -o pid= -o ppid= | awk -v root="$1" -v excluded="${2:-0}" '
+        { parent[$1] = $2 }
+        END {
+            for (process in parent) {
+                above = process
+                do above = parent[above]
+                while (above != root && above != excluded && above in parent && above > 1)
+                if (above == root && process != excluded) print process
+            }
+        }'
+}
+
+# stop_descendants: end every process this shell started, and every process they
+# started: TERM, and KILL whatever is left after two seconds. Each Lean worker
+# holds gigabytes, and one left behind would also keep checking after the run
+# has ended. The list leaves out the subshell that makes it.
+stop_descendants() {
+    local -a processes
+    local attempt
+    mapfile -t processes < <(descendants $$ "$BASHPID")
+    (( ${#processes[@]} )) || return 0
+    kill -TERM "${processes[@]}" 2> /dev/null || true
+    for (( attempt = 0; attempt < 20; attempt++ )); do
+        mapfile -t processes < <(descendants $$ "$BASHPID")
+        (( ${#processes[@]} )) || return 0
+        sleep 0.1
+    done
+    kill -KILL "${processes[@]}" 2> /dev/null || true
+}

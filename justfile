@@ -377,4 +377,5 @@ starter-checker-regressions dir:
     python3 -B "$scripts/test_source_elaborators.py"
     just build-proofs
     bash "$scripts/test_kernel_check.sh"
+    bash "$scripts/test_verify_interrupt.sh"
     bash "$scripts/test_composition_approval.sh"
