@@ -61,7 +61,8 @@ def registryCases : CoreM Unit := do
 project that its digest covers. This selects them by module name, apart from the
 review. -/
 def completeReview : Elab.Command.CommandElabM Unit := do
-  let some composition := Routines.compositions.getLast? | return
+  let some composition := Routines.compositions.getLast?
+    | throwError "the review test requires a registered composition"
   let env ← getEnv
   let images ← Elab.Command.liftCoreM RoutineChecks.linkedImages
   let review ← StatementReview.compositionReview images composition.statement
@@ -159,6 +160,8 @@ def routineAxiomPaths (path : String) (theoremName decoding : Option Name := non
 
 /-- The check covers every registered routine, decoding and composition theorem. -/
 def axiomPathCoverage : CoreM Unit := do
+  if Routines.compositions.isEmpty then
+    throwError "the axiom-path test requires a registered composition"
   let arguments ← RoutineChecks.axiomPathArguments
   let groups := (arguments.zip (arguments.drop 2)).filterMap fun (flag, theoremName) =>
     if flag == "--module" then some theoremName else none

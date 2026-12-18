@@ -424,6 +424,7 @@ prepare() {
     reviewer
     if [[ "$1" == all ]]; then
         compile "Routines/$second_image/Code" < "$tests/fixtures/composition-second-image.lean"
+        compile Routines/Composition/RegisteredProbe < "$tests/fixtures/composition-registered-probe.lean"
         compile Routines < "$tests/fixtures/composition-registry.lean"
         checker
         fixture 3 "$both" "$both_proof"

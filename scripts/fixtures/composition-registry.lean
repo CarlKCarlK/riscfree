@@ -1,5 +1,6 @@
 import Riscfree.Composition
 import Riscfree.FixedElf
+import Routines.Composition.RegisteredProbe
 import Routines.Popcount128
 import Routines.SecondImage.Code
 
@@ -21,6 +22,13 @@ def registry : List FixedRoutine :=
       statement := ``SecondImage.Spec
       decoding := ``SecondImage.programDecodes } ]
 
-def compositions : List CompositionStatement := []
+theorem registeredProbe : Composition.RegisteredProbe.CoversFourBytes := by
+  change 4 ≤ 64
+  decide
+
+def compositions : List CompositionStatement :=
+  [{ name := "registered_probe"
+     statement := ``Composition.RegisteredProbe.CoversFourBytes
+     theoremName := ``registeredProbe }]
 
 end Routines
