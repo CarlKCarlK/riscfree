@@ -99,13 +99,13 @@ PowerShell: first download the image (about 4 GB), and wait until the command
 returns to the prompt by itself:
 
 ```powershell
-wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
+wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.15
 ```
 
 Then:
 
 ```powershell
-wslc run --rm -v riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.14 git clone https://github.com/CarlKCarlK/riscfree-starter.git
+wslc run --rm -v riscfree-starter:/workspace ghcr.io/carlkcarlk/riscfree-starter:0.1.15 git clone https://github.com/CarlKCarlK/riscfree-starter.git
 ```
 
 This creates the volume `riscfree-starter`, clones the repository into it,
@@ -117,7 +117,7 @@ copy with GitHub's **Use this template** button and clone that instead.)
 PowerShell:
 
 ```powershell
-wslc run --rm -it -v riscfree-starter:/workspace -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.14
+wslc run --rm -it -v riscfree-starter:/workspace -w /workspace/riscfree-starter ghcr.io/carlkcarlk/riscfree-starter:0.1.15
 ```
 
 The first time, the container links the prebuilt Lean dependencies from the
@@ -167,7 +167,7 @@ Look for `verify: PASS` and the log directory at the end. Use
   Then `exit`, and in PowerShell:
 
   ```powershell
-  wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.14
+  wslc pull ghcr.io/carlkcarlk/riscfree-starter:0.1.15
   ```
 
   The next start links the new prebuilt dependencies and copies the new starter
