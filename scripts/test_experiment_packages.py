@@ -187,7 +187,8 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn("docs/worked-counterexample.md", files)
         self.assertIn("docs/specification-metaprompter.md", files)
         self.assertIn("proof/Riscfree/RV32/FirstReturn.lean", files)
-        self.assertFalse(any(path.startswith("proof/Riscfree/Spec/") for path in files))
+        self.assertEqual({path for path in files if path.startswith("proof/Riscfree/Spec/")},
+                         {"proof/Riscfree/Spec/RustRV32ABI.lean"})
         self.assertFalse(any(path.startswith("proof/Routines/Composition/") for path in files))
         self.assertFalse(any("CellInit" in path or "CellInc" in path for path in files))
         self.assertFalse(any(path.startswith("proof/Routines/") and "BoundedVec" in path for path in files))
@@ -200,8 +201,9 @@ class ExportTests(unittest.TestCase):
         base = base_files()
         with self.assertRaisesRegex(ExportError, "worked-counterexample.md"):
             export_starter.check_contents(base | {"docs/worked-counterexample.md": entry("solution\n")})
-        with self.assertRaisesRegex(ExportError, "BoundedVec"):
-            export_starter.check_contents(base | {"proof/Routines/BoundedVecU32Insert/Spec.lean": entry("def s := 0\n")})
+        for path in ("proof/Routines/BoundedVecU32Insert/Spec.lean", "proof/Riscfree/Spec/BoundedVec.lean"):
+            with self.subTest(path=path), self.assertRaisesRegex(ExportError, "BoundedVec"):
+                export_starter.check_contents(base | {path: entry("def s := 0\n")})
 
     def test_check_catalog_rejects_solved_and_bounded_vec(self) -> None:
         with self.assertRaisesRegex(ExportError, "forbidden variant 'solved'"):

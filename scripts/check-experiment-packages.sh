@@ -73,7 +73,7 @@ proof-free:*)
         echo "a proof-free variant passed just verify" >&2
         exit 1
     fi
-    grep -F 'which no registered routine uses' "$log"
+    grep -E 'which no registered routine( or composition)? uses' "$log"
     ;;
 solved:correct)
     if [[ "$experiment" == bounded-vec ]]; then

@@ -328,7 +328,7 @@ def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] 
     for path, (contents, _) in files.items():
         if path in FORBIDDEN_EXPORT_PATHS:
             problems.append(f"{path}: forbidden worked-solution path in starter export")
-        if not exempt and path.startswith("proof/Routines/") and "BoundedVec" in path:
+        if not exempt and "BoundedVec" in path and path.startswith(("proof/Routines/", "proof/Riscfree/Spec/")):
             problems.append(f"{path}: BoundedVec Lean files must not leak into default starter export")
         if len(contents) > MAX_FILE_BYTES:
             problems.append(f"{path}: {len(contents)} bytes exceeds the {MAX_FILE_BYTES}-byte limit")
