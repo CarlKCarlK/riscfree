@@ -312,13 +312,13 @@ def versions(files: dict[str, tuple[bytes, bool]], allow_dirty: bool) -> tuple[s
     return starter_version, riscfree_versions[0]
 
 
-def matches_active_snapshot(path: str, contents: bytes, checksum: str, approval_lines: set[str]) -> bool:
+def matches_active_snapshot(path: str, contents: bytes, checksum: str, approval_lines: set[bytes]) -> bool:
     """A larger review must match the active record, its pointer and its filename."""
     if not path.startswith(SNAPSHOTS) or PurePosixPath(path).stem != checksum:
         return False
     try:
-        snapshot = json.loads(contents)
-    except (UnicodeDecodeError, ValueError, RecursionError):
+        snapshot = json.loads(contents.decode("utf-8"))
+    except (ValueError, RecursionError):
         return False
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get("sources"), dict):
         return False
@@ -326,11 +326,11 @@ def matches_active_snapshot(path: str, contents: bytes, checksum: str, approval_
     if not isinstance(record, str):
         return False
     match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*) [^\s#]+ ([0-9a-f]{64})", record)
-    if match is None or record not in approval_lines:
+    if match is None or record.encode("utf-8") not in approval_lines:
         return False
     symbol, digest = match.groups()
     return (path == f"{SNAPSHOTS}{symbol}/{checksum}.json"
-            and f"{SNAPSHOT_COMMENT}{symbol} {digest} {checksum}" in approval_lines)
+            and f"{SNAPSHOT_COMMENT}{symbol} {digest} {checksum}".encode("utf-8") in approval_lines)
 
 
 def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] = frozenset()) -> None:
@@ -347,7 +347,7 @@ def check_contents(files: dict[str, tuple[bytes, bool]], exempt: frozenset[str] 
     modules = {PurePosixPath(path[len("proof/"):-len(".lean")]).as_posix().replace("/", ".")
                for path in files if path.startswith("proof/") and path.endswith(".lean")}
     problems = []
-    approval_lines = set(files.get(APPROVALS, (b"", False))[0].decode("utf-8").splitlines())
+    approval_lines = set(files.get(APPROVALS, (b"", False))[0].splitlines())
     for path, (contents, _) in files.items():
         if path in FORBIDDEN_EXPORT_PATHS:
             problems.append(f"{path}: forbidden worked-solution path in starter export")
