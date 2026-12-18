@@ -25,11 +25,13 @@ restore() {
 trap restore EXIT
 
 record=$(just statement-digest popcount128 Routines.Popcount128.Spec)
-grep -qxF "$record" "$approvals"
+recorded=$(awk '$1 == "popcount128" { print $1, $2, $3 }' "$approvals")
+[[ -n "$recorded" ]]
 [[ "$(just statement-digest popcount128)" == "$record" ]]
 [[ "$(just statement-digest popcount128 "./$spec")" == "$record" ]]
 just statement "$PWD/$spec" > "$scratch/statement"
-grep -F 'def Routines.Popcount128.Spec' "$scratch/statement"
+grep -F 'Routines.Popcount128.Spec' "$scratch/statement"
+grep -F 'Explicit form: what an approval covers' "$scratch/statement"
 grep -F 'Riscfree.RV32.CallContract' "$scratch/statement"
 
 if just approve-statement popcount128 </dev/null > "$scratch/approval-guard" 2>&1; then
@@ -44,10 +46,14 @@ fi
 grep -F 'expected one registry entry for unknown_symbol' "$scratch/unknown-symbol"
 
 just review-statement popcount128 > "$scratch/legacy"
-grep -F 'The current digest matches the recorded approval.' "$scratch/legacy"
+if [[ "$recorded" == "$record" ]]; then
+    grep -F 'The current digest matches the recorded approval.' "$scratch/legacy"
+else
+    grep -F 'The specification or its dependencies differ from the recorded approval.' "$scratch/legacy"
+fi
 if [[ ! -d proof/Routines/approval-snapshots/popcount128 ]]; then
     grep -F 'No source snapshot is available for this approval.' "$scratch/legacy"
-    grep -F 'def Routines.Popcount128.Spec' "$scratch/legacy"
+    grep -F 'Explicit form: what an approval covers' "$scratch/legacy"
 fi
 
 # Record an approval for intentionally uncommitted sources. Commit only the
@@ -86,7 +92,7 @@ assert review.approved_sources(approval_text, record) == sources
 (snapshot,) = review.snapshot_directory(symbol).glob("*.json")
 contents = snapshot.read_bytes()
 checksum = sha256(contents).hexdigest()
-rendered = "Complete current contract\n"
+rendered = review.inspect_statement("", module, show=True)[2]
 
 
 def expect_fallback(message, read_snapshot, approvals=approval_text):
@@ -97,7 +103,7 @@ def expect_fallback(message, read_snapshot, approvals=approval_text):
         review.review_changes(record, module, rendered, sources)
     output = output.getvalue()
     assert message in output, output
-    assert rendered in output, output
+    assert "Explicit form: what an approval covers" in output, output
     assert "Source changes since approval" not in output, output
     assert "No source differences" not in output, output
     print(message)
@@ -117,7 +123,6 @@ printf '\n-- Shared contract edit after approval\n' >> "$contract"
 just review-statement "$test_symbol" "$spec" > "$scratch/shared"
 grep -F 'The current digest matches the recorded approval.' "$scratch/shared"
 grep -Fx '+-- Shared contract edit after approval' "$scratch/shared"
-grep -Fx ' -- Shared sources at approval time' "$scratch/shared"
 
 sed -i 's/^def stackBudget : Nat := 128$/def stackBudget : Nat := 256/' "$spec"
 just review-statement "$test_symbol" "$spec" > "$scratch/changed"

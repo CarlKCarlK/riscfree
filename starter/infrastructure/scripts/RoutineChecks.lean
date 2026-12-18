@@ -2,9 +2,9 @@
 # Routine checks
 
 `just prove` runs these after `lake build` and after building the QEMU
-executable. Sail's `LeanRV32D` declares a top-level `main`, so this file
+executable, in several processes that `routine_jobs.sh` starts. Sail's `LeanRV32D` declares a top-level `main`, so this file
 cannot be run with `lean --run`; `just prove` combines the registry,
-digest checker, and an `#eval` of `RoutineChecks.run` on standard input. A failed
+digest checker, and an `#eval` of `runStatements` or `runLinked` on standard input. A failed
 check throws, so Lean exits with an error. No proof imports this file, so
 editing it rebuilds no proof.
 
@@ -17,6 +17,9 @@ checked fixed-address image and a kernel theorem of exactly
 `VerifiedCall` or `IncorrectCall` for that image
 and its reviewed behavior. Correctness includes an inhabited domain and
 typed coverage. Incorrectness rules out every implementation stack bound.
+Every registered composition statement needs an approval and a theorem proving
+exactly it, and every composition statement must be registered or used by one
+that is.
 The checker independently compares code, helper transfers, constant data,
 and load mappings against the ELF and exercises corrupted copies.
 -/
@@ -100,14 +103,23 @@ def checkCertificate (routine : FixedRoutine) (image : Name) : CoreM Certificate
     throwError "{routine.decoding} must decode exactly the registered image"
   return kind
 
-def requireApproval (routine : FixedRoutine) (computed : String) (approved : List Approval) : CoreM Unit := do
-  let some recorded := approved.find? (fun entry => entry.symbol == routine.symbol)
-    | throwError "{routine.symbol} has no approved digest. A reviewer must read the behavioral \
-        statement and input coverage and run `just approve-statement {routine.symbol} \
-        {routine.statement}` (digest {computed})."
-  unless recorded.statement == routine.statement && recorded.digest == computed do
-    throwError "{routine.symbol}: the approved statement or digest differs (approved \
-      {recorded.statement} {recorded.digest}, now {routine.statement} {computed})."
+def requireRecorded (symbol : String) (statement : Name) (computed instruction : String)
+    (approved : List Approval) : CoreM Unit := do
+  let some recorded := approved.find? (fun entry => entry.symbol == symbol)
+    | throwError "{symbol} has no approved digest. {instruction} (digest {computed})."
+  unless recorded.statement == statement && recorded.digest == computed do
+    throwError "{symbol}: the approved statement or digest differs (approved \
+      {recorded.statement} {recorded.digest}, now {statement} {computed})."
+
+def requireApproval (routine : FixedRoutine) (computed : String) (approved : List Approval) : CoreM Unit :=
+  requireRecorded routine.symbol routine.statement computed s!"A reviewer must read the behavioral \
+    statement and input coverage and run `just approve-statement {routine.symbol} \
+    {routine.statement}`" approved
+
+def requireCompositionApproval (composition : CompositionStatement) (computed : String)
+    (approved : List Approval) : CoreM Unit :=
+  requireRecorded composition.name composition.statement computed s!"A reviewer must read the \
+    composition statement and run `just approve-statement {composition.name}`" approved
 
 def checkedRegistry : CoreM (List (FixedRoutine × Certificate)) := do
   let env ← getEnv
@@ -121,22 +133,107 @@ def checkedRegistry : CoreM (List (FixedRoutine × Certificate)) := do
   (Routines.registry.zip images).mapM fun (routine, image) => do
     return (routine, ← checkCertificate routine image)
 
-def checkStatements : CoreM (List String) := do
+/-- The registered images, each with the symbols registered with it and their
+specifications. -/
+def linkedImages : CoreM StatementDigest.Images := do
+  let some (.defnInfo registry) := (← getEnv).find? ``Routines.registry
+    | throwError "Routines.registry must be a definition"
+  let entries := (← registryImages registry.value).zip
+    (Routines.registry.map fun routine => (routine.symbol, routine.statement))
+  return (entries.map (·.1)).eraseDups.map fun image =>
+    (image, ((entries.filter (·.1 == image)).map (·.2)).mergeSort fun left right => left.1 ≤ right.1)
+
+/-- The theorem of a registered composition statement proves exactly it. -/
+def checkCompositionProof (composition : CompositionStatement) : CoreM Unit := do
+  let env ← getEnv
+  StatementDigest.propositionType env composition.statement
+  let some (.thmInfo certificate) := env.find? composition.theoremName
+    | throwError "{composition.theoremName} must be a theorem"
+  unless certificate.levelParams.isEmpty do
+    throwError "{composition.theoremName}: unexpected universe parameters"
+  unless certificate.type.consumeMData == mkConst composition.statement do
+    throwError "{composition.theoremName} must prove exactly {composition.statement}"
+
+/-- Check every registered composition statement's proof, and that no
+composition statement escapes review. Returns each with its digest. -/
+def checkCompositions (compositions : List CompositionStatement)
+    (encodings : Option StatementDigest.Encodings := none) :
+    CoreM (List (CompositionStatement × String)) := do
+  let names := Routines.registry.map (·.symbol) ++ compositions.map (·.name)
+  unless names.Nodup do
+    throwError "Routines.compositions: a name is used twice, or is also a routine's symbol"
+  let images ← linkedImages
+  let encodings ← encodings.getDM StatementDigest.newEncodings
+  let checked ← compositions.mapM fun composition => do
+    checkCompositionProof composition
+    return (composition, ← StatementDigest.computeComposition images composition.name
+      composition.statement encodings)
+  StatementDigest.rejectStatedTheorems
+  let uncovered ← StatementDigest.uncoveredStatements images (compositions.map (·.statement))
+    encodings
+  unless uncovered.isEmpty do
+    throwError "composition statements that Routines.compositions neither registers nor uses: \
+      {", ".intercalate (uncovered.toList.map (·.toString))}"
+  return checked
+
+/-- Every file under `proof/Routines/Composition` is part of the build that the
+registry imports, so `uncoveredStatements` sees its statements. That check looks
+only there, so a module `Routines.Composition` itself is refused. -/
+def checkCompositionImports : CoreM Unit := do
+  let env ← getEnv
+  if env.header.moduleNames.contains `Routines.Composition ||
+      (← System.FilePath.pathExists "proof/Routines/Composition.lean") then
+    throwError "proof/Routines/Composition.lean: put composition statements in a module under \
+      proof/Routines/Composition, where the checker looks for them"
+  let root : System.FilePath := "proof/Routines/Composition"
+  unless ← root.pathExists do return
+  for path in ← root.walkDir do
+    if path.extension == some "lean" then
+      let parts := (path.withExtension "").components.drop 1
+      let moduleName := parts.foldl (fun name part => Name.str name part) .anonymous
+      unless env.header.moduleNames.contains moduleName do
+        throwError "{path}: proof/Routines.lean does not import this composition module, \
+          so its statements would escape approval"
+
+/-- The registered statement and its digest, for a routine's symbol or a
+composition's name. -/
+def registered (symbol : String) (encodings : Option StatementDigest.Encodings := none) :
+    CoreM (Name × String) := do
+  if let [composition] := Routines.compositions.filter (·.name == symbol) then
+    return (composition.statement,
+      ← StatementDigest.computeComposition (← linkedImages) symbol composition.statement encodings)
+  let [routine] := Routines.registry.filter (·.symbol == symbol)
+    | throwError "expected one registry entry for {symbol}; \
+        pass the specification module or .lean path explicitly"
+  return (routine.statement, ← StatementDigest.compute symbol routine.statement encodings)
+
+/-- Every approval names a registered routine or composition. -/
+def rejectOrphans (approved : List Approval) (registered : List String) : CoreM Unit := do
+  for entry in approved do
+    unless registered.contains entry.symbol do
+      throwError "{approvedPath} approves {entry.symbol}, which no registered routine or composition uses"
+
+def checkStatements (encodings : Option StatementDigest.Encodings := none) :
+    CoreM (List String) := do
   let text ← IO.FS.readFile approvedPath
   let approved ← match parseApproved text with
     | .ok entries => pure entries
     | .error reason => throwError "{reason}"
   let mut incorrect := []
   for (routine, kind) in ← checkedRegistry do
-    requireApproval routine (← StatementDigest.compute routine.symbol routine.statement) approved
+    requireApproval routine
+      (← StatementDigest.compute routine.symbol routine.statement encodings) approved
     match kind with
     | .correct stack =>
       IO.println s!"{routine.symbol}: {routine.theoremName}; typed coverage checked, \
         proven stack requirement {stack} bytes"
     | .incorrect => incorrect := routine.symbol :: incorrect
-  for entry in approved do
-    unless Routines.registry.any (·.symbol == entry.symbol) do
-      throwError "{approvedPath} approves {entry.symbol}, which no registered routine uses"
+  checkCompositionImports
+  for (composition, digest) in ← checkCompositions Routines.compositions encodings do
+    requireCompositionApproval composition digest approved
+    IO.println s!"{composition.name}: {composition.theoremName}; composition statement approved"
+  rejectOrphans approved
+    (Routines.registry.map (·.symbol) ++ Routines.compositions.map (·.name))
   return incorrect.reverse
 
 /-! ## Linked code -/
@@ -254,19 +351,53 @@ def allowedAxioms : List String :=
   ["propext", "Quot.sound", "Classical.choice", "load_reservation", "match_reservation",
    "plat_term_write", "sys_enable_experimental_extensions"]
 
-def axiomPathArguments : CoreM (List String) := do
+/-- One group of axiom-path arguments. The search starts from the theorem, so it
+covers the proof as well as the statement, and from the executors of the
+instructions that `routines` run. -/
+def axiomPathGroup (theoremName : Name) (routines : List FixedRoutine) : CoreM (List String) := do
   let env ← getEnv
-  let mut arguments := []
-  for routine in Routines.registry do
-    let some index := env.getModuleIdxFor? routine.theoremName
-      | throwError "{routine.theoremName} is not imported"
-    let module := env.header.moduleNames[index.toNat]!
-    arguments := arguments ++ ["--module", module.toString, routine.theoremName.toString,
+  let some index := env.getModuleIdxFor? theoremName
+    | throwError "{theoremName} is not imported"
+  let module := env.header.moduleNames[index.toNat]!
+  let roots := theoremName :: executors
+    (routines.flatMap fun routine => routine.linked.images.flatMap fun (_, _, code) => code)
+  return ["--module", module.toString, theoremName.toString,
       "--block", "LeanRV32D.Functions.execute"] ++
-      (executors (routine.linked.images.flatMap fun (_, _, code) => code)).flatMap
-        (fun root => ["--root", root.toString]) ++
-      allowedAxioms.flatMap fun name => ["--allow", name]
-  return arguments
+    roots.flatMap (fun root => ["--root", root.toString]) ++
+    allowedAxioms.flatMap fun name => ["--allow", name]
+
+/-- A routine's certificate has two theorems: its correctness and the decoding of
+its image. The first need not use the second, so each has a group of its own.
+Routines that share an image may share its decoding theorem. -/
+def routineAxiomPaths (routines : List FixedRoutine) : CoreM (List String) := do
+  let certificates ← routines.mapM fun routine => axiomPathGroup routine.theoremName [routine]
+  let decodings ← (routines.map (·.decoding)).eraseDups.mapM (axiomPathGroup · [])
+  return (certificates ++ decodings).flatten
+
+/-- A composition theorem is held to the same axioms as a routine's: composing
+proven calls needs no axiom that the calls do not. Its execution path is that of
+every registered routine whose linked image its statement uses. -/
+def compositionAxiomPaths (compositions : List CompositionStatement)
+    (encodings : Option StatementDigest.Encodings := none) : CoreM (List String) := do
+  let env ← getEnv
+  let images ← linkedImages
+  return (← compositions.mapM fun composition => do
+    let (_, used) ← StatementDigest.compositionDeclarations env images [composition.statement]
+      {} #[] {} encodings
+    let symbols := (images.filter (used.contains ·.1)).flatMap (·.2) |>.map (·.1)
+    axiomPathGroup composition.theoremName
+      (Routines.registry.filter (symbols.contains ·.symbol))).flatten
+
+def axiomPathArguments (encodings : Option StatementDigest.Encodings := none) :
+    CoreM (List String) :=
+  return (← routineAxiomPaths Routines.registry) ++
+    (← compositionAxiomPaths Routines.compositions encodings)
+
+/-- Write the arguments of the executed-instruction audit. -/
+def writeAxiomPathArguments (scratch : String) : CoreM Unit := do
+  let encodings ← StatementDigest.newEncodings
+  IO.FS.writeFile s!"{scratch}/axiom-path-arguments"
+    ("\n".intercalate (← axiomPathArguments encodings) ++ "\n")
 
 /-! ## Entry points -/
 
@@ -294,16 +425,21 @@ def timedStage {α : Type} (scratch stage : String) (check : CoreM α) : CoreM �
   record "PASS"
   return result
 
-def checkLinkedBytes (object executable : String) : IO Unit := do
+/-- The checks of the whole executable, then those of each registered routine. -/
+def checkExports (object executable : String) : IO Unit := do
   checkObject object executable
-  for routine in Routines.registry do
-    verifyFixedRoutine executable routine
   verifyUncompressed executable
 
--- Prepare the executed-instruction audit's inputs after all negative checks pass.
-def checkerSelfTests (executable scratch : String) : CoreM Unit := do
-  selfTests
-  rejectCompressed executable scratch
+def checkLinkedRoutines (executable : String) (routines : List FixedRoutine) : IO Unit := do
+  for routine in routines do
+    verifyFixedRoutine executable routine
+
+def checkLinkedBytes (object executable : String) : IO Unit := do
+  checkExports object executable
+  checkLinkedRoutines executable Routines.registry
+
+/-- The self-tests that corrupt the executable, for each of `routines`. -/
+def linkedSelfTests (executable scratch : String) (routines : List FixedRoutine) : IO Unit := do
   let movedText := s!"{scratch}/executable-text-mapping.elf"
   corrupt #["move-text-load", executable, movedText]
   let wxeLoad := s!"{scratch}/executable-wxe-load.elf"
@@ -314,7 +450,7 @@ def checkerSelfTests (executable scratch : String) : CoreM Unit := do
   corrupt #["overlap-load", executable, overlapLoad]
   let relroElf := s!"{scratch}/executable-relro.elf"
   corrupt #["relro", executable, relroElf]
-  for routine in Routines.registry do
+  for routine in routines do
     expectRejection "changed executable segment file offset" "ELF LOAD mapping"
       (verifyFixedRoutine movedText routine)
     expectRejection "writable and executable LOAD segment" "both writable and executable"
@@ -350,17 +486,48 @@ def checkerSelfTests (executable scratch : String) : CoreM Unit := do
       IO.FS.writeBinFile corrupted (elf.set! offset (elf[offset]! ^^^ 1))
       expectRejection "changed constant bytes" "linked constant bytes differ"
         (verifyFixedRoutine corrupted routine)
-  IO.FS.writeFile s!"{scratch}/axiom-path-arguments" ("\n".intercalate (← axiomPathArguments) ++ "\n")
 
-/-- `object` is the compiled `routines` object, `executable` the QEMU
-executable that links it, and `scratch` receives corrupted copies and the
-axiom-path arguments. -/
-def run (object executable scratch : String) : CoreM Unit := do
-  IO.FS.createDirAll scratch
-  let incorrect ← timedStage scratch "statements" checkStatements
-  timedStage scratch "linked-bytes" (checkLinkedBytes object executable)
-  timedStage scratch "self-tests" (checkerSelfTests executable scratch)
-  IO.FS.writeFile s!"{scratch}/counterexamples" (String.join (incorrect.map (· ++ "\n")))
+def checkerSelfTests (executable scratch : String) : IO Unit := do
+  selfTests
+  rejectCompressed executable scratch
+  linkedSelfTests executable scratch Routines.registry
+
+/-- The symbols, one to a line. -/
+def symbolLines (symbols : List String) : String := String.join (symbols.map (· ++ "\n"))
+
+/-! The checks of the statements and of the linked code are independent, and so
+are those of any two routines. They run as several processes: each subprocess
+that this one starts costs about 0.1 s, because the operating system copies
+its thousands of `.olean` mappings, and only separate processes escape that.
+
+Every process reads the same registry. The statement process writes the
+registry's symbols, and each linked-code process those it has checked, after all
+of its checks pass. `routine_jobs.sh` requires the two lists to be the same. -/
+
+/-- The checks of the statements. `scratch` receives the symbols that the linked
+code checks must cover, and the routines proven incorrect. -/
+def runStatements (scratch : String) : CoreM Unit := do
+  let encodings ← StatementDigest.newEncodings
+  let incorrect ← timedStage scratch "statements" (checkStatements encodings)
+  IO.FS.writeFile s!"{scratch}/counterexamples" (symbolLines incorrect)
+  IO.FS.writeFile s!"{scratch}/registered-routines" (symbolLines (Routines.registry.map (·.symbol)))
+
+/-- The checks of the linked code of every `count`-th routine from `index`.
+`object` is the compiled `routines` object, `executable` the QEMU executable that
+links it, and `scratch`, which no other process may use, receives corrupted copies. -/
+def runLinked (object executable scratch : String) (index count : Nat) : CoreM Unit := do
+  unless index < count do throwError "linked-code process {index} of {count}"
+  let routines := (Routines.registry.zipIdx.filter (·.2 % count == index)).map (·.1)
+  timedStage scratch "linked-bytes" do
+    -- The first process also makes the checks that belong to no routine.
+    if index == 0 then checkExports object executable
+    checkLinkedRoutines executable routines
+  timedStage scratch "self-tests" do
+    if index == 0 then
+      selfTests
+      rejectCompressed executable scratch
+    linkedSelfTests executable scratch routines
+  IO.FS.writeFile s!"{scratch}/checked-routines" (symbolLines (routines.map (·.symbol)))
 
 /-- The infrastructure checks that need no proved routine: the fail-closed
 self-tests, the compressed-instruction check and its rejection of a corrupted

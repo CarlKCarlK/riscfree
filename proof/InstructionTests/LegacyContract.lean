@@ -30,7 +30,7 @@ structure CallerRegion where
 structure Behavior (Arguments Input : Type) where
   stackBudget : Nat
   domain : Input → Prop
-  regions : Arguments → List CallerRegion
+  regions : Arguments → Input → List CallerRegion
   bind : Machine → Arguments → Input → Prop
   post : Arguments → Input → Machine → Machine → Prop
 
@@ -58,14 +58,14 @@ def Admissible {Arguments Input : Type} (behavior : Behavior Arguments Input)
     (image : ExecutableImage) (stackBytes : Nat) (args : Arguments) (input : Input)
     (resume sp : BitVec 32) (machine : Machine) : Prop :=
   behavior.domain input ∧ behavior.bind machine args input ∧
-    MachineEntry image resume sp stackBytes (behavior.regions args) machine
+    MachineEntry image resume sp stackBytes (behavior.regions args input) machine
 
 def CorrectCall {Arguments Input : Type} (behavior : Behavior Arguments Input)
     (image : ExecutableImage) (stackBytes : Nat) : Prop :=
   ∀ args input resume sp machine, Admissible behavior image stackBytes args input resume sp machine →
     ∃ count final,
       CallResult (image.program.images image.entry) (StackRange.below sp stackBytes)
-        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args))
+        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args input))
         resume count machine final ∧ behavior.post args input machine final
 
 def CoversDomain {Arguments Input : Type} (behavior : Behavior Arguments Input)
@@ -93,7 +93,7 @@ def CallerRegion.lift (region : CallerRegion) : Riscfree.RV32.CallerRegion :=
 def Behavior.lift {Arguments Input : Type} (behavior : Behavior Arguments Input) :
     Riscfree.RV32.Behavior Arguments Input :=
   { stackBudget := behavior.stackBudget, domain := behavior.domain,
-    regions := fun args => (behavior.regions args).map CallerRegion.lift,
+    regions := fun args input => (behavior.regions args input).map CallerRegion.lift,
     bind := behavior.bind, post := behavior.post }
 
 variable {Arguments Input : Type} {image : ExecutableImage}
@@ -147,7 +147,7 @@ theorem correctCall_lift (noStatic : image.writableStatic = [])
     obtain ⟨count, final, result, post⟩ :=
       correct args input resume sp machine ((admissible_lift noStatic).mp admissible)
     refine ⟨count, final, ?_, post⟩
-    change CallResult _ _ (Riscfree.RV32.callPolicy image _ ((behavior.regions args).map CallerRegion.lift))
+    change CallResult _ _ (Riscfree.RV32.callPolicy image _ ((behavior.regions args input).map CallerRegion.lift))
       _ _ _ _
     rw [callPolicy_lift]
     exact result
@@ -195,27 +195,27 @@ def CallerRegion.lower (region : Riscfree.RV32.CallerRegion) : CallerRegion :=
 
 def Behavior.lower (behavior : Riscfree.RV32.Behavior Arguments Input) : Behavior Arguments Input :=
   { stackBudget := behavior.stackBudget, domain := behavior.domain,
-    regions := fun args => (behavior.regions args).map CallerRegion.lower,
+    regions := fun args input => (behavior.regions args input).map CallerRegion.lower,
     bind := behavior.bind, post := behavior.post }
 
 theorem lift_lower {behavior : Riscfree.RV32.Behavior Arguments Input}
-    (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
+    (unowned : ∀ args input, ∀ region ∈ behavior.regions args input, region.owned = false) :
     (Behavior.lower behavior).lift = behavior := by
   cases behavior with
   | mk stackBudget domain regions bind post =>
     simp only [Behavior.lift, Behavior.lower, List.map_map]
     congr
-    funext args
-    conv_rhs => rw [← List.map_id (regions args)]
+    funext args input
+    conv_rhs => rw [← List.map_id (regions args input)]
     apply List.map_congr_left
     intro region member
-    have owned := unowned args region member
+    have owned := unowned args input region member
     cases region
     simp_all [CallerRegion.lift, CallerRegion.lower]
 
 theorem verifiedCall_of_unowned (noStatic : image.writableStatic = [])
     {behavior : Riscfree.RV32.Behavior Arguments Input} {stackBytes : Nat}
-    (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
+    (unowned : ∀ args input, ∀ region ∈ behavior.regions args input, region.owned = false) :
     Riscfree.RV32.VerifiedCall behavior image stackBytes ↔
       VerifiedCall (Behavior.lower behavior) image stackBytes := by
   conv_lhs => rw [← lift_lower unowned]
@@ -223,7 +223,7 @@ theorem verifiedCall_of_unowned (noStatic : image.writableStatic = [])
 
 theorem incorrectCall_of_unowned (noStatic : image.writableStatic = [])
     {behavior : Riscfree.RV32.Behavior Arguments Input}
-    (unowned : ∀ args, ∀ region ∈ behavior.regions args, region.owned = false) :
+    (unowned : ∀ args input, ∀ region ∈ behavior.regions args input, region.owned = false) :
     Riscfree.RV32.IncorrectCall behavior image ↔ IncorrectCall (Behavior.lower behavior) image := by
   conv_lhs => rw [← lift_lower unowned]
   exact incorrectCall_lift noStatic
@@ -243,7 +243,7 @@ def callerRegions (args : Routines.Popcount128.Arguments) : List CallerRegion :=
 def Spec : Behavior Routines.Popcount128.Arguments (BitVec 128) where
   stackBudget := stackBudget
   domain := fun _ => True
-  regions := callerRegions
+  regions args _ := callerRegions args
   bind := fun machine args bits =>
     machine.regs.get? Register.x10 = some args.pointer ∧
     InputWords machine args.pointer args.words ∧

@@ -53,7 +53,7 @@ def behavior : Behavior MoveWordsArgs MoveWordsInput where
     input.srcOff + input.count ≤ input.bufBytes.length ∧
     input.dstOff + input.count ≤ input.bufBytes.length ∧
     input.bufBytes.length ≤ maxBufLen
-  regions := fun args => [⟨⟨args.buf.toNat, args.bufLen⟩, true, true, true⟩]
+  regions := fun args _ => [⟨⟨args.buf.toNat, args.bufLen⟩, true, true, true⟩]
   bind := fun machine args input =>
     args.buf.toNat % 4 = 0 ∧
     args.bufLen = input.bufBytes.length ∧
@@ -109,12 +109,12 @@ private theorem rangePermissionOfAccessible {machine : Machine} {outer inner : B
   rw [addrEq] at matched
   exact ⟨regions, region, read, matched, by cases write <;> simpa⟩
 
-private theorem policyRefinesCallPolicy {sp : Word} {args : MoveWordsArgs}
+private theorem policyRefinesCallPolicy {sp : Word} {args : MoveWordsArgs} {input : MoveWordsInput}
     {dst src count : Word}
     (dstSub : args.buf.toNat ≤ dst.toNat ∧ dst.toNat + count.toNat ≤ args.buf.toNat + args.bufLen)
     (srcSub : args.buf.toNat ≤ src.toNat ∧ src.toNat + count.toNat ≤ args.buf.toNat + args.bufLen) :
     (policy sp dst src count).refines
-      (callPolicy linkedImage (stack sp) (behavior.regions args)) := by
+      (callPolicy linkedImage (stack sp) (behavior.regions args input)) := by
   refine ⟨?_, ?_⟩
   · intro address width ⟨widths, _, inside⟩
     refine ⟨widths, Or.inl fun byte low high => ?_⟩
@@ -157,7 +157,7 @@ theorem correct : CorrectCall behavior linkedImage 48 := by
     simp only [BitVec.toNat_ofNat]
     omega
   have regMem : (⟨⟨args.buf.toNat, args.bufLen⟩, true, true, true⟩ : CallerRegion) ∈
-      behavior.regions args := List.Mem.head _
+      behavior.regions args input := List.Mem.head _
   obtain ⟨hResDisj, hBufAcc⟩ := mEntry.allocations _ regMem rfl
   have hStackDisj := (mEntry.callerOwned _ regMem).2.1
   have hAligned : Memmove.Aligned dst src count := by
@@ -205,10 +205,10 @@ theorem correct : CorrectCall behavior linkedImage 48 := by
   obtain ⟨steps, final, res, hA0, hMem, _⟩ :=
     call mEntry.call mEntry.multiply hX10 hX11 hX12 hAligned hDstFits hSrcFits
       hSrcPresent hSrcRead hDstWrite hStackApartSrc hStackApartDst hCodeApart
-  have hRefines := policyRefinesCallPolicy (sp := sp) (args := args) (dst := dst) (src := src)
+  have hRefines := policyRefinesCallPolicy (input := input) (sp := sp) (args := args) (dst := dst) (src := src)
     (count := count) (by omega) (by omega)
   have hWeak : CallResult (linkedImage.program.images linkedImage.entry) (stack sp)
-      (callPolicy linkedImage (stack sp) (behavior.regions args)) resume steps machine final :=
+      (callPolicy linkedImage (stack sp) (behavior.regions args input)) resume steps machine final :=
     { positive := res.positive
       trace := res.trace.weaken (fun _ h => h) ⟨Nat.le_refl _, Nat.le_refl _⟩ hRefines
         (fun img mem idx => mEntry.call.beforeResume mem idx)
@@ -273,7 +273,7 @@ private theorem witnessValid (input : MoveWordsInput) (hLen : input.bufBytes.len
     omega
 
 private theorem witnessLayout (input : MoveWordsInput) (hLen : input.bufBytes.length ≤ maxBufLen) :
-    (witnessInitial input).Layout 48 (behavior.regions (witnessArgs input)) := by
+    (witnessInitial input).Layout 48 (behavior.regions (witnessArgs input) input) := by
   have hBuf : (0x10000 : Word).toNat = 0x10000 := by decide
   have hSp : (0x5000 : Word).toNat = 0x5000 := by decide
   apply Initial.Layout.ofParts (witnessValid input hLen) imageLayoutCheck
@@ -348,7 +348,7 @@ theorem overlapBackwardWitness :
     ∃ args resume sp machine steps final,
       Admissible behavior linkedImage 48 args input resume sp machine ∧
       CallResult (linkedImage.program.images linkedImage.entry) (StackRange.below sp 48)
-        (callPolicy linkedImage (StackRange.below sp 48) (behavior.regions args))
+        (callPolicy linkedImage (StackRange.below sp 48) (behavior.regions args input))
         resume steps machine final ∧
       behavior.post args input machine final := by
   intro input

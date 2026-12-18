@@ -85,7 +85,7 @@ your coding agents.
 
 Read an approved `Spec.lean` under `proof/Routines/`, such as the default
 starter's `proof/Routines/Popcount128/Spec.lean`, for a working example.
-Define `Spec : Behavior Arguments Input` independently of the machine image.
+Define `Spec : Behavior Placement Input` independently of the machine image.
 Its fields describe the reviewed stack budget, the admissible abstract
 inputs, argument memory regions, the interpretation of ABI arguments and
 initialized memory, and the postcondition.
@@ -174,56 +174,105 @@ Review the routine's specification together with the shared machine contract.
 
 ### Specification composition (`proof/Routines/Composition/`)
 
-Keep three layers distinct when specifying related routines (for example, a
-constructor and a mutator or observer):
+Check concrete placement separately from typed coverage. A witness for every
+abstract input can still choose one fixed address. Inspect `bind` for literal
+addresses and unnecessary inequalities. Use ordinary RAM and writable static
+witnesses where both matter. State a theorem over arbitrary placements when
+the application relies on it.
+
+Use the abstract input directly in `Behavior.regions` to size allocations and
+access grants. In a vector, capacity determines the backing allocation and
+the abstract contents determine the initialized prefix. A placement records
+concrete locations such as metadata, backing storage, or an indirect result
+slot. The abstract input supplies the actual operand values. For ordinary
+RV32 register arguments, share the word encoding between `Behavior.bind`
+and caller preparation using `Passes`, which requires the whole list to
+fit in the eight argument registers. Keep `bind` as a predicate on the
+machine so it can also describe stack arguments and other conventions.
+Reuse target-specific Rust/RV32 layout primitives for alignment and option
+returns. Give argument and result allocations names that identify their roles.
+Read grants for `MaybeUninit` storage must stop at the initialized prefix.
+Use the shared frame for final-state preservation outside writable regions
+and the stack. State additional preservation inside writable regions when
+a transition requires it. A shared stack frame grants access to its bytes
+without recording which locals were initialized.
+
+For a data structure, specify each operation from *any* valid state, and derive
+results about sequences. [Structuring larger proofs](proof-architecture.md#composing-across-abstraction-boundaries)
+gives the principle and the reasons. Keep four layers distinct:
 
 1. **Shared representation invariants** (`proof/Riscfree/Spec/<Topic>.lean`):
    definitions shared across multiple `Spec.lean` files; part of each routine's
    approval digest.
-2. **Formal specification composition** (`proof/Routines/Composition/<Topic>.lean`):
-   machine-image-independent Lean theorems importing both routines' `Spec.lean`
-   modules and proving that one operation's postcondition and `CallResult`
-   **establish** the relevant preconditions (`domain`, `bind`, preserved
-   ownership/accessibility) of the subsequent operation, subject to explicit
-   caller-supplied obligations between calls (such as a fresh return address,
-   stack space, and any new arguments for the next call).
+2. **Composition obligations** (`proof/Routines/Composition/<Topic>.lean`):
+   joint linked coverage and transition closure over the routine specifications.
+   Use `Invocation.Admissible` as the entry condition. From each abstract
+   input, one common machine must load the linked images and support the
+   operations through ordinary register setup. For every certified return,
+   prove the resulting representation and that each next operation can accept
+   it with the call resources that its caller supplies. Register both
+   obligations. Keep compatibility views, witnesses, and sequence proofs
+   outside the reviewed declarations.
 3. **Machine-code correctness** (`proof/Routines/<Name>.lean`): `VerifiedCall`
    proofs binding each routine's `Spec` to its exact linked ELF bytes.
+4. **Consequences** (elsewhere under `proof/Routines/`): theorems about
+   sequences, arbitrary callers, edits, relocation, reuse and lifecycles, derived
+   from the contracts. They need no registration or approval.
 
-Place composition theorems in `proof/Routines/Composition/<Topic>.lean`, outside
+Place composition statements in `proof/Routines/Composition/<Topic>.lean`, and
+their proofs in another module under `proof/Routines/`. The checker rejects a
+theorem in a composition module. Both stay outside
 `proof/Riscfree/Spec/` and outside any individual routine's `Spec.lean` (so they
 do not alter either routine's approval digest and are not deleted by
 `just reset-proof <symbol>`).
 
-Reviewers should inspect each composition theorem's type alongside
-`just review-statement` before approving the constituent specifications, checking
-three complementary guarantees universally (not merely through particular
-examples or concrete witnesses):
+State each guarantee as a `Prop` definition and register it in
+`Routines.compositions`. Helpers may take parameters; a registered statement
+must use them.
 
-- **Composition compatibility:** Confirm that the theorem **establishes** the
-  subsequent operation's required representation invariants and memory
-  preconditions from the prior operation's `post` and `CallResult` (subject to
-  explicit caller obligations), rather than merely re-assuming them as
-  hypotheses.
-- **Composition coverage:** Confirm that for every allowed initial input and
-  finite sequence of operations, a valid execution exists given sufficient
-  caller resources. Conditional composition theorems and concrete witnesses do
-  not establish universal composition coverage. Identify caller resource
-  obligations explicitly, prove their sufficiency, and justify their
-  restrictions (proofs of minimality are not required).
-- **Composition correctness:** Confirm that every execution satisfying the
-  caller obligations produces the specified results and preserves the required
-  invariants, deriving behavioral guarantees from the routines' `VerifiedCall`
-  certificates rather than assuming them as premises. `Riscfree.RV32.FirstReturn`
-  (`FirstReturn`, `FirstReturn.unique`, `CorrectCall.observed`) connects
-  `VerifiedCall` certificates directly to the machine model's unique first
+Compare the union of the review closures against the approved baseline.
+Deduplicate by declaration name and digest, then subtract matching approved
+declarations. Separate generated declarations from human-written ones.
+Count nonblank source lines excluding comments, and explain changes by
+purpose. Check for repeated facts across routine boundaries. A short front
+page can still depend on several versions of a layout or transition.
+
+Reviewers should inspect the contracts alongside `just review-statement` before
+approving the routine specifications. Check that:
+
+- **Any valid state is accepted.** The premise is the invariant, not a history.
+  The invariant is strong enough for every operation and no stronger than
+  callers can establish.
+- **The result is valid, with its resources.** Each outcome, failures included,
+  leaves the state and the resources that further operations need. These are
+  conclusions, never premises.
+- **Caller obligations are explicit and few:** arguments, stack, return address
+  and loaded code for this call. What the caller did before is not restricted.
+- **Nothing admissible is excluded.** Use `Invocation.Admissible` directly.
+  Check that the coverage domain follows from the source types and the documented
+  machine assumptions. The witness must supply the layout.
+
+Then check that the theorems derived from them give the agreed guarantees:
+
+- **Coverage:** continuous executions exist for every valid state and every
+  sequence, finite or infinite. Consecutive machine states are connected by
+  permitted caller steps, and concrete resources exist. Unconnected examples do
+  not show this.
+- **Correctness for every caller:** every execution whose calls start in valid
+  states gives the specified results, from the routines' `VerifiedCall`
+  certificates. `Riscfree.RV32.FirstReturn` (`FirstReturn`, `FirstReturn.unique`,
+  `CorrectCall.observed`) connects a certificate to the machine's unique first
   return from an admissible entry state.
-- Cover both successful chains and, where failure preserves invariants,
-  post-failure chains.
+
+For a zero-stack operation, derive memory preservation from the write grants
+and the stack bound carried by `Routine.Meets`. Review initialized read
+regions independently of write grants and allocation ownership. Keep details
+such as word-sized arithmetic normal forms in the proofs.
 
 Run `just check-specs` to typecheck, source-audit, axiom-audit, and
 closure-check `proof/Riscfree/Spec/`, `proof/Routines/*/Spec.lean`, and
-`proof/Routines/Composition/` **independently of machine-code proofs**,
+`proof/Routines/Composition/` (including the dependencies of every statement
+there, registered or not) **independently of machine-code proofs**,
 `proof/Routines.lean`, approvals, Cargo, and QEMU (including right after
 replacing Rust code, before reconciling obsolete registrations or approvals).
 
@@ -236,11 +285,12 @@ just approve-statement popcount128
 ```
 
 The first command compares your working files with the copies saved at
-approval time. It shows changes to the routine specification, shared RISC-V
-contract sources, and Lean dependency pins, including edits you have yet to
-commit. If there is no saved snapshot, as with older approvals, it prints
-the complete current specification and shared definitions. It also prints
-them if the digest changed and the source diff is empty.
+approval time. It shows changes to the checked definitions first, then to the
+sources and Lean dependency pins, including edits you have yet to commit.
+If there is no saved snapshot, or it holds no saved review and the digest
+changed, it prints the complete current review. You approve the explicit form.
+The readable form and the quoted source are aids. If the command fails because
+it cannot explain a changed digest, do not approve until the cause is known.
 
 Start with the Rust function's intended behavior. For `popcount128`, check
 that the domain accepts every 128-bit value, the argument points to four
@@ -266,7 +316,10 @@ to type the Rust symbol. It saves the exact working sources in
 `proof/Routines/approval-snapshots/`, including any uncommitted edits.
 Commit the snapshot with `proof/Routines/approved-statements.txt` so other
 reviewers can use the same baseline. See [statement approval](assurance.md#the-statement-approval)
-for what the digest covers. The reviewer can
+for what the digest covers. A registered
+[composition statement](assurance.md#composition-statements) is reviewed and
+approved by name with `just review-statement <name>` and
+`just approve-statement <name>`. Approval requires registration. The reviewer can
 [retire an obsolete approval](reader-workflow.md#retire-an-obsolete-statement-approval)
 when removing or replacing an example. To share material for feedback,
 see [Ask an outside agent for advice](reader-workflow.md#ask-an-outside-agent-for-advice).
@@ -387,7 +440,7 @@ and `Riscfree.RV32.ConcreteWitness`):
     image_layout
 
   theorem layout (input : Input) (domain : Spec.domain input) :
-      (initial input).Layout Spec.stackBudget (Spec.regions (arguments input)) := by
+      (initial input).Layout Spec.stackBudget (Spec.regions (arguments input) input) := by
     refine .ofParts (valid input domain) imageChecks ⟨?_, ?_, ?_, ?_, ?_⟩
     ...
   ```

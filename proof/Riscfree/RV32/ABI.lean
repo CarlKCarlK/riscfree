@@ -81,6 +81,18 @@ theorem StackRange.childDisjointLive {child parent : StackRange} {sp : BitVec 32
   rw [← nested.2.1]
   exact inside.2.2
 
+/-- A nonempty Rust stack frame starts above address zero. Empty frames
+claim no bytes and can have any aligned stack pointer. -/
+abbrev StackFits (bytes top : Nat) : Prop := bytes = 0 ∨ bytes < top
+
+theorem StackFits.le {bytes top : Nat} (fits : StackFits bytes top) : bytes ≤ top := by
+  rcases fits with zero | strict <;> omega
+
+theorem StackFits.shrink {small large top : Nat} (fits : StackFits large top)
+    (le : small ≤ large) : StackFits small top := by
+  unfold StackFits at *
+  omega
+
 /-- Entry to a call under the RV32 integer ABI with the program loaded at
 `base`: machine mode, the return address `resume` in `ra` and outside the
 program, and `stackBytes` bytes of accessible stack below a 16-byte-aligned
@@ -96,10 +108,15 @@ structure CallEntry (program : Program) (base resume stackPointer : BitVec 32) (
   resumeOutside : ¬ program.text base resume.toNat
   sp : machine.regs.get? Register.x2 = some stackPointer
   stackAligned : stackPointer.toNat % 16 = 0
-  stackFits : stackBytes ≤ stackPointer.toNat
+  frameFits : StackFits stackBytes stackPointer.toNat
   stackAccessible : StackAccessible (StackRange.below stackPointer stackBytes) machine
   textOutsideStack : ∀ address, program.text base address →
     ¬ (StackRange.below stackPointer stackBytes).contains address 1
+
+theorem CallEntry.stackFits {program : Program} {base resume sp : BitVec 32}
+    {stackBytes : Nat} {machine : Machine}
+    (entry : CallEntry program base resume sp stackBytes machine) : stackBytes ≤ sp.toNat :=
+  entry.frameFits.le
 
 /-- No listed instruction of any image is at the return address, so a trace
 that stops there returns at its first arrival. -/

@@ -366,3 +366,16 @@ local-ci *args:
 [positional-arguments]
 laptop-ci *args:
     @python3 -B scripts/ci/remote.py "$@"
+
+[doc("Run the independent checker regressions in an exported starter")]
+starter-checker-regressions dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scripts="$PWD/scripts"
+    cd -- {{quote(dir)}}
+    bash "$scripts/test_routine_jobs.sh"
+    python3 -B "$scripts/test_source_elaborators.py"
+    python3 -B "$scripts/test_review_changes.py"
+    just build-proofs
+    bash "$scripts/test_kernel_check.sh"
+    bash "$scripts/test_composition_approval.sh"

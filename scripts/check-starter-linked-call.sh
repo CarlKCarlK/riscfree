@@ -22,5 +22,5 @@ build incorrect --cfg wrong_target
 build own-entry --cfg own_entry
 build own-middle --cfg own_middle
 build undeclared --cfg undeclared
-lake build --rehash +InstructionTests.StarterLinkedCall
+bash scripts/lake_rehash.sh +InstructionTests.StarterLinkedCall
 RISCFREE_LINKED_CALL_DIR="$scratch" lake env lean -DwarningAsError=true scripts/StarterLinkedCall.lean

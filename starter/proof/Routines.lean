@@ -1,3 +1,4 @@
+import Riscfree.Composition
 import Riscfree.FixedElf
 import Routines.Popcount128
 
@@ -14,5 +15,7 @@ def registry : List FixedRoutine :=
       theoremName := ``Popcount128.popcount128SailCorrect
       statement := ``Popcount128.Spec
       decoding := ``Popcount128.programDecodes } ]
+
+def compositions : List CompositionStatement := []
 
 end Routines

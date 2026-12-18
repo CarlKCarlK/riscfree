@@ -25,7 +25,7 @@ structure Initial.Layout (initial : Initial) (stackBytes : Nat) (regions : List 
   returnLow : initial.resume &&& 0xfffffffe = initial.resume
   returnNext : initial.resume[1] = false
   stackAligned : initial.stackTop.toNat % 16 = 0
-  stackFits : stackBytes ≤ initial.stackTop.toNat
+  stackFits : StackFits stackBytes initial.stackTop.toNat
   textDisjoint : (initial.image.program.images initial.image.entry).Pairwise fun first second =>
     first.base.toNat + 4 * first.code.length ≤ second.base.toNat ∨
       second.base.toNat + 4 * second.code.length ≤ first.base.toNat
@@ -165,7 +165,7 @@ theorem Initial.machineEntry {initial : Initial} {stackBytes : Nat} {regions : L
 /-- Supply only the concrete routine's domain and binding proofs in addition to
 the finite layout checks. The stack size is the reviewed budget. -/
 theorem Initial.admissible {Arguments Input : Type} (initial : Initial) (behavior : Behavior Arguments Input)
-    (args : Arguments) (input : Input) (layout : initial.Layout behavior.stackBudget (behavior.regions args))
+    (args : Arguments) (input : Input) (layout : initial.Layout behavior.stackBudget (behavior.regions args input))
     (domain : behavior.domain input) (bind : behavior.bind initial.machine args input) :
     Admissible behavior initial.image behavior.stackBudget args input initial.resume initial.stackTop initial.machine :=
   ⟨domain, bind, initial.machineEntry layout⟩
@@ -216,7 +216,7 @@ structure ImageLayout (image : ExecutableImage) (resume stackTop : BitVec 32) (s
   returnLow : resume &&& 0xfffffffe = resume
   returnNext : resume[1] = false
   stackAligned : stackTop.toNat % 16 = 0
-  stackFits : stackBytes ≤ stackTop.toNat
+  stackFits : StackFits stackBytes stackTop.toNat
   textDisjoint : (image.program.images image.entry).Pairwise fun first second =>
     first.base.toNat + 4 * first.code.length ≤ second.base.toNat ∨
       second.base.toNat + 4 * second.code.length ≤ first.base.toNat

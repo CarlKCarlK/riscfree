@@ -265,7 +265,8 @@ private theorem entry (dst src count : Word) (contents : Nat → BitVec 8)
       simp [resume] at high
   · show stackTop.toNat % 16 = 0
     decide
-  · show 32 ≤ stackTop.toNat
+  · apply Or.inr
+    show 32 < stackTop.toNat
     decide
   · intro address text inside
     have := textBelow text

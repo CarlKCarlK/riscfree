@@ -15,7 +15,7 @@ lake env lean --run scripts/KernelCheck.lean Example Example.Spec ...
 and each with its own imported environment. `Example` is a prefix of every
 `Example.*` module, so `leanchecker Example` loads all of them together and can run
 out of memory. This script replays exactly the named modules, one after
-another: each module's new declarations go through Lean's kernel into the
+another, and reports each one that passes: each module's new declarations go through Lean's kernel into the
 environment of its imports.
 
 `replayFromImports` is `leanchecker`'s own function (`src/lean/LeanChecker.lean`
@@ -53,5 +53,8 @@ unsafe def main (modules : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   for module in modules do
     IO.println s!"replaying {module}"
+    let start ← IO.monoMsNow
     replayFromImports module.toName
+    -- `kernel-check` requires this line for every module of the build.
+    IO.println s!"replayed {module} in {(← IO.monoMsNow) - start} ms"
   return 0

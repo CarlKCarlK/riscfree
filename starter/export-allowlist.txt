@@ -30,6 +30,9 @@ emulator/.cargo/config.toml -> infrastructure/emulator/.cargo/config.toml
 scripts/AxiomAudit.lean -> infrastructure/scripts/AxiomAudit.lean
 scripts/AxiomPaths.lean -> infrastructure/scripts/AxiomPaths.lean
 scripts/KernelCheck.lean -> infrastructure/scripts/KernelCheck.lean
+scripts/job_limit.py -> infrastructure/scripts/job_limit.py
+scripts/lake_rehash.sh -> infrastructure/scripts/lake_rehash.sh
+scripts/routine_jobs.sh -> infrastructure/scripts/routine_jobs.sh
 scripts/check_proof_sources.py -> infrastructure/scripts/check_proof_sources.py
 scripts/ci/install-tools.sh -> infrastructure/scripts/ci/install-tools.sh
 scripts/corrupt_elf.py -> infrastructure/scripts/corrupt_elf.py

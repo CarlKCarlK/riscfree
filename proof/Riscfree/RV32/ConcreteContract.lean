@@ -80,7 +80,7 @@ theorem Prefix.rejectVerifiedAccess {Arguments Input : Type} {behavior : Behavio
     (fetched : fetch () endpoint = .ok (.F_Base word) endpoint)
     (decoded : ext_decode word endpoint = .ok operation endpoint)
     (forbidden : ∀ next, ¬ StepAccess
-      (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args))
+      (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args input))
       operation endpoint next) :
     IncorrectCall behavior image := by
   intro _ verified
@@ -109,7 +109,7 @@ theorem Prefix.rejectVerifiedLoad {Arguments Input : Type} {behavior : Behavior 
     (fetched : fetch () endpoint = .ok (.F_Base word) endpoint)
     (decoded : ext_decode word endpoint = .ok (.LOAD (imm, source, destination, unsigned, width)) endpoint)
     (pointerRead : read_xreg (regidx_to_fin source) endpoint = .ok pointer endpoint)
-    (forbidden : ¬ (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args)).read
+    (forbidden : ¬ (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args input)).read
       (pointer + imm.signExtend 32).toNat width) :
     IncorrectCall behavior image := by
   apply execution.rejectVerifiedAccess entry before fetched decoded
@@ -131,7 +131,7 @@ theorem Prefix.rejectVerifiedStore {Arguments Input : Type} {behavior : Behavior
     (fetched : fetch () endpoint = .ok (.F_Base word) endpoint)
     (decoded : ext_decode word endpoint = .ok (.STORE (imm, source, destination, width)) endpoint)
     (pointerRead : read_xreg (regidx_to_fin destination) endpoint = .ok pointer endpoint)
-    (forbidden : ¬ (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args)).write
+    (forbidden : ¬ (callPolicy image (StackRange.below sp behavior.stackBudget) (behavior.regions args input)).write
       (pointer + imm.signExtend 32).toNat width) :
     IncorrectCall behavior image := by
   apply execution.rejectVerifiedAccess entry before fetched decoded
@@ -160,7 +160,7 @@ theorem System.callEntry {frame : Machine} (system : System frame) (state : Snap
     (disjoint : program.Disjoint state.pc)
     (resumeOutside : ¬ program.text state.pc (state.value 1).toNat)
     (stackAligned : (state.value 2).toNat % 16 = 0)
-    (stackFits : stackBytes ≤ (state.value 2).toNat)
+    (stackFits : StackFits stackBytes (state.value 2).toNat)
     (textOutsideStack : ∀ address, program.text state.pc address →
       ¬ (StackRange.below (state.value 2) stackBytes).contains address 1)
     (resumeLow : state.value 1 &&& 0xfffffffe = state.value 1)
@@ -189,7 +189,7 @@ theorem System.callEntry {frame : Machine} (system : System frame) (state : Snap
   resumeOutside := resumeOutside
   sp := (readReg_succ (reg := Register.x2)).mp (syncRead state (index := 2) (by decide))
   stackAligned := stackAligned
-  stackFits := stackFits
+  frameFits := stackFits
   stackAccessible := by
     intro address width supported _ inside
     have smallWidth : width ≤ 4 := by simp at supported; omega

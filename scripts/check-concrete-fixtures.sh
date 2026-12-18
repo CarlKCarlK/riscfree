@@ -23,6 +23,7 @@ GIT_CEILING_DIRECTORIES=$(dirname -- "$fixture")
 register() {
     local module=$1 namespace=$2 helpers=$3 certificate=$4
     cat > proof/Routines.lean <<LEAN
+import Riscfree.Composition
 import Riscfree.FixedElf
 import InstructionTests.$module
 
@@ -39,6 +40,8 @@ def registry : List FixedRoutine :=
       statement := \`\`Popcount128.Spec
       decoding := \`\`programDecodes } ]
 
+def compositions : List CompositionStatement := []
+
 end Routines
 LEAN
 }
@@ -54,7 +57,7 @@ expect_failure() {
 }
 
 evaluate_checker() {
-    lake build --rehash +Routines
+    bash infrastructure/scripts/lake_rehash.sh +Routines
     { printf 'import Routines\n'
       cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean
       printf '%s\n' "$@"
@@ -65,7 +68,8 @@ evaluate_checker() {
 # object and certificate as the successful CLI invocation.
 check_executable() {
     local object=$1 executable=$2 scratch=$3
-    evaluate_checker "#eval RoutineChecks.run \"$object\" \"$executable\" \"$scratch\""
+    mkdir -p "$scratch"
+    evaluate_checker "#eval RoutineChecks.runLinked \"$object\" \"$executable\" \"$scratch\" 0 1"
 }
 
 check_fixture() {

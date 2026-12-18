@@ -190,6 +190,10 @@ theorem callAtSite {outer : Program} {base shimBase bodyBase resume cont sp dst 
       IntegerRegistersPresent returned := by
   let sp' := sp - BitVec.ofNat 32 callerBytes
   have stackFits := entry.stackFits
+  have strictStack : callerBytes + 32 < sp.toNat := by
+    rcases entry.frameFits with empty | fits
+    · omega
+    · exact fits
   have spAligned := entry.stackAligned
   have small : callerBytes < 2 ^ 32 := by have := sp.isLt; omega
   have sp'Nat : sp'.toNat = sp.toNat - callerBytes := by
@@ -235,7 +239,7 @@ theorem callAtSite {outer : Program} {base shimBase bodyBase resume cont sp dst 
       resumeOutside := continuationOutside placement entry.disjoint contInMain
       sp := enteredSp
       stackAligned := nested.2.2
-      stackFits := by omega
+      frameFits := .inr (by omega)
       stackAccessible := by
         intro address width widths widthAligned inside
         obtain ⟨regions, region, read, matched, readable, writable⟩ :=

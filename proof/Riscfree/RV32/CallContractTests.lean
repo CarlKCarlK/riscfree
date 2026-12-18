@@ -61,10 +61,19 @@ example (resume : BitVec 32) (machine : Machine) :
   exact (by unfold ByteRange.disjoint; decide :
     ¬ canaryRange.disjoint ⟨(0x80001f60#32).toNat - 64, 64⟩) disjoint
 
+-- A nonempty Rust frame may not start at address zero, even if aligned.
+example (resume : BitVec 32) (machine : Machine) :
+    ¬ MachineEntry testImage resume 16 16 [] machine := by
+  intro entry
+  have fits : StackFits 16 16 := entry.call.frameFits
+  exact (by unfold StackFits; decide : ¬ StackFits 16 16) fits
+
+example : StackFits 0 0 := Or.inl rfl
+
 private def emptyBehavior : Behavior Unit Unit where
   stackBudget := 0
   domain := fun _ => False
-  regions := fun _ => []
+  regions := fun _ _ => []
   bind := fun _ _ _ => True
   post := fun _ _ _ _ => True
 

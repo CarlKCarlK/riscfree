@@ -146,14 +146,18 @@ theorem StackRange.belowSubrange {top : BitVec 32} {small large : Nat} (le : sma
     (StackRange.below top small).subrange (StackRange.below top large) := by
   exact ⟨Nat.sub_le_sub_left le _, Nat.le_refl _⟩
 
+/-- One PMA region permits the complete access for both reads and writes. -/
+def ReadWriteMapped (machine : Machine) (address : BitVec 34) (width : Nat) : Prop :=
+  ∃ regions region, Sail.readReg Register.pma_regions machine = .ok regions machine ∧
+    matching_pma regions (.Physaddr address) width = some region ∧
+    region.attributes.readable = true ∧ region.attributes.writable = true
+
 /-- Each naturally aligned access of a supported width within the range is to
 readable and writable memory. An empty range needs no memory mapping. -/
 def StackAccessible (range : StackRange) (machine : Machine) : Prop :=
   ∀ (address : BitVec 32) (width : Nat), width ∈ [1, 2, 4] →
     address.toNat % width = 0 → range.contains address.toNat width →
-    ∃ regions region, Sail.readReg Register.pma_regions machine = .ok regions machine ∧
-      matching_pma regions (.Physaddr (address.setWidth 34)) width = some region ∧
-      region.attributes.readable = true ∧ region.attributes.writable = true
+    ReadWriteMapped machine (address.setWidth 34) width
 
 /-! ## Access policies -/
 

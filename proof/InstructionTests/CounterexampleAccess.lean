@@ -14,7 +14,7 @@ private def initial (code : Code) : Initial :=
   ConcreteWitness.initial (image code) (fun _ => 0) [MemoryBlock.word 0 0]
 
 private abbrev Layout (code : Code) :=
-  (initial code).Layout Spec.stackBudget (Spec.regions ⟨ConcreteWitness.inputPointer, fun _ => 0⟩)
+  (initial code).Layout Spec.stackBudget (Spec.regions ⟨ConcreteWitness.inputPointer, fun _ => 0⟩ 0)
 
 private theorem admissible (code : Code) (layout : Layout code) :
     Admissible Spec (image code) Spec.stackBudget ⟨ConcreteWitness.inputPointer, fun _ => 0⟩

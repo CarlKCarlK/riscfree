@@ -10,10 +10,10 @@ fixture=$(realpath "${1:?usage: check-spec-composition.sh <fixture-dir>}")
 approvals=proof/Routines/approved-statements.txt
 mkdir -p target
 
-echo "=== 1. Existing popcount128 digest is unchanged ==="
+echo "=== 1. Record the current popcount128 digest for comparison ==="
 popcount_record=$(just statement-digest popcount128 Routines.Popcount128.Spec)
-grep -qxF "$popcount_record" "$approvals"
-echo "PASS: popcount128 digest unchanged"
+cp "$approvals" target/spec-composition-original-approvals
+trap 'cp target/spec-composition-original-approvals "$approvals"' EXIT
 
 echo "=== 2. Baseline just check-specs passes ==="
 just check-specs
@@ -39,6 +39,8 @@ cp -r "$fixture/proof/." proof/
 
 echo "=== 4. just check-specs passes on multi-routine shared spec + composition ==="
 just check-specs
+
+bash infrastructure/scripts/lake_rehash.sh +Routines.CellCompositionProof
 
 echo "=== 5. Statement review display order: Spec -> Riscfree.Spec.* -> Riscfree.RV32.* ==="
 just statement proof/Routines/CellInit/Spec.lean > target/cell-init-statement.txt

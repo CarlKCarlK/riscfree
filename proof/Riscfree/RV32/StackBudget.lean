@@ -8,7 +8,7 @@ stack, in bytes below the entry stack pointer, that any caller must supply.
 The proof chooses the implementation's own requirement, at most the budget.
 
 The budget must stay below `maxStackBudget`. Every admissible stack region of
-`S` bytes, `[sp - S, sp)` with `S ≤ sp ≤ 2^32 - 16` and `sp` 16-aligned,
+`S` bytes, `[sp - S, sp)` with `S < sp ≤ 2^32 - 16` for a nonempty stack and `sp` 16-aligned,
 contains `[2^32 - 16 - S, S)`. Once that range is nonempty, a store to a fixed
 address in it counts as a stack write for every caller, which is how an
 unreviewed stack size of `0x80002000` let a routine write a global at
@@ -30,16 +30,16 @@ def WithinStackBudget (budget : Nat) (correct coverage : Nat → Prop) : Prop :=
 
 /-- Within `maxStackBudget`, every address lies outside some admissible stack. -/
 theorem noCommonStackAddress {budget : Nat} (bounded : budget ≤ maxStackBudget) (address : Nat) :
-    ∃ stackPointer : BitVec 32, stackPointer.toNat % 16 = 0 ∧ budget ≤ stackPointer.toNat ∧
+    ∃ stackPointer : BitVec 32, stackPointer.toNat % 16 = 0 ∧ StackFits budget stackPointer.toNat ∧
       ¬ (StackRange.below stackPointer budget).contains address 1 := by
   unfold maxStackBudget at bounded
   by_cases low : address < 2 ^ 31
   · -- The highest stack starts above every address below `2^31`.
     refine ⟨BitVec.ofNat 32 (2 ^ 32 - 16), ?_, ?_, ?_⟩ <;>
-      simp only [BitVec.toNat_ofNat, StackRange.below, StackRange.contains] <;> omega
+      simp only [BitVec.toNat_ofNat, StackFits, StackRange.below, StackRange.contains] <;> omega
   · -- The lowest stack that fits the budget ends at or below `2^31`.
-    refine ⟨BitVec.ofNat 32 ((budget + 15) / 16 * 16), ?_, ?_, ?_⟩ <;>
-      simp only [BitVec.toNat_ofNat, StackRange.below, StackRange.contains] <;> omega
+    refine ⟨BitVec.ofNat 32 ((budget / 16 + 1) * 16), ?_, ?_, ?_⟩ <;>
+      simp only [BitVec.toNat_ofNat, StackFits, StackRange.below, StackRange.contains] <;> omega
 
 /-- Why the budget is capped: every admissible stack of `0x80002000` bytes
 contains the address `0x80001f58`. -/
@@ -74,7 +74,7 @@ theorem CallEntry.shrink {program : Program} {base resume stackPointer : BitVec 
   resumeOutside := entry.resumeOutside
   sp := entry.sp
   stackAligned := entry.stackAligned
-  stackFits := Nat.le_trans le entry.stackFits
+  frameFits := entry.frameFits.shrink le
   stackAccessible := fun address width size aligned inside =>
     entry.stackAccessible address width size aligned (StackRange.belowContains le inside)
   textOutsideStack := fun address text inside =>

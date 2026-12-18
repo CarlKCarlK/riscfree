@@ -184,13 +184,38 @@ partial def checkImports (env : Environment) (specModule : Name) (pending : List
       let imports := env.header.moduleData[index.toNat]!.imports.toList.map (·.module)
       checkImports env specModule (imports ++ rest) (seen.insert current)
 
+/-- Encodings made so far in this process, each with the dependencies in the
+order in which a closure visits them. Closures share most of their
+declarations, so checking many statements with one table encodes each
+declaration once.
+
+This reuses a computation, never a verdict. An encoding depends only on the
+imported declaration, which cannot change within a process. Every statement
+still walks its whole closure, applies its own module rules to every constant
+in it, and hashes every byte. -/
+abbrev Encodings := IO.Ref (Std.HashMap Name (String × List Name))
+
+def newEncodings : BaseIO Encodings := IO.mkRef {}
+
+def encode (constant : Name) (info : ConstantInfo) (encodings : Option Encodings) :
+    CoreM (String × List Name) := do
+  if let some table := encodings then
+    if let some known := (← table.get)[constant]? then return known
+  match (declaration info).run ("", {}) with
+  | .error reason => throwError "cannot encode {constant}: {reason}"
+  | .ok ((), (stream, dependencies)) =>
+    let made := (stream, (dependencies.keysArray.qsort Name.quickLt).toList)
+    if let some table := encodings then table.modify (·.insert constant made)
+    return made
+
 partial def declarations (env : Environment) (specModule : Name) (pending : List Name)
-    (seen : NameSet) (encoded : Array (Name × String)) : CoreM (Array (Name × String)) := do
+    (seen : NameSet) (encoded : Array (Name × String)) (encodings : Option Encodings := none) :
+    CoreM (Array (Name × String)) := do
   match pending with
   | [] => return encoded
   | constant :: rest =>
     if seen.contains constant then
-      declarations env specModule rest seen encoded
+      declarations env specModule rest seen encoded encodings
     else
       let moduleName ← moduleOf env constant
       if moduleName != specModule && (`Routines).isPrefixOf moduleName then
@@ -200,11 +225,9 @@ partial def declarations (env : Environment) (specModule : Name) (pending : List
           approval closure ({family})"
       let some info := env.find? constant
         | throwError "approval dependency {constant} is missing"
-      match (declaration info).run ("", {}) with
-      | .error reason => throwError "cannot encode {constant}: {reason}"
-      | .ok ((), (stream, dependencies)) =>
-        declarations env specModule ((dependencies.keysArray.qsort Name.quickLt).toList ++ rest) (seen.insert constant)
-          (encoded.push (constant, stream))
+      let (stream, dependencies) ← encode constant info encodings
+      declarations env specModule (dependencies ++ rest) (seen.insert constant)
+        (encoded.push (constant, stream)) encodings
 
 def sha256 (input : String) : IO String :=
   IO.Process.run { cmd := "python3", args := #["-c",
@@ -218,12 +241,13 @@ def behaviorType (env : Environment) (statement : Name) : CoreM Unit := do
   unless info.levelParams.isEmpty do
     throwError "{statement}: unexpected universe parameters"
 
-def compute (symbol : String) (statement : Name) : CoreM String := do
+def compute (symbol : String) (statement : Name) (encodings : Option Encodings := none) :
+    CoreM String := do
   let env ← getEnv
   behaviorType env statement
   let specModule ← moduleOf env statement
   checkImports env specModule [specModule] {}
-  let encoded ← declarations env specModule [statement, ``Riscfree.RV32.VerifiedCall] {} #[]
+  let encoded ← declarations env specModule [statement, ``Riscfree.RV32.VerifiedCall] {} #[] encodings
   let toolchain ← IO.FS.readFile "lean-toolchain"
   let manifest ← IO.FS.readFile "lake-manifest.json"
   let header := do
@@ -242,55 +266,213 @@ def compute (symbol : String) (statement : Name) : CoreM String := do
 def printDigest (symbol : String) (statement : Name) : CoreM Unit := do
   IO.println s!"{symbol} {statement} {← compute symbol statement}"
 
-/-- The project's own definitions and structures in the approval closure of
-`statement` (those in `Routines` and `Riscfree` modules), grouped by module
-and in source order. Generated helpers are skipped; the Sail model and Lean's
-library are digested but not listed. -/
-def reviewNames (statement : Name) : CoreM (Array (Name × Array Name)) := do
-  let env ← getEnv
-  behaviorType env statement
-  let specModule ← moduleOf env statement
-  let encoded ← declarations env specModule [statement, ``Riscfree.RV32.VerifiedCall] {} #[]
-  let mut listed : Array (Name × Nat × Name) := #[]
-  for (constant, _) in encoded do
-    let moduleName ← moduleOf env constant
-    let ours := (`Routines).isPrefixOf moduleName || (`Riscfree).isPrefixOf moduleName
-    let kind := match env.find? constant with
-      | some (.defnInfo _) | some (.inductInfo _) => true
-      | _ => false
-    if ours && kind && !constant.isInternalDetail && !isAuxRecursor env constant &&
-        !(env.isProjectionFn constant) && !(Meta.isMatcherCore env constant) then
-      let line := match ← findDeclarationRanges? constant with
-        | some ranges => ranges.range.pos.line
-        | none => 0
-      listed := listed.push (moduleName, line, constant)
-  -- The specification's module first, then domain-specific shared specifications
-  -- (`Riscfree.Spec.*`), then the shared machine contract modules by name.
-  let rank := fun (moduleName : Name) =>
-    if moduleName == specModule then 0
-    else if (`Riscfree.Spec).isPrefixOf moduleName then 1
-    else 2
-  let sorted := listed.qsort fun (leftModule, leftLine, _) (rightModule, rightLine, _) =>
-    rank leftModule < rank rightModule ||
-      (rank leftModule == rank rightModule &&
-        (leftModule.lt rightModule || (leftModule == rightModule && leftLine < rightLine)))
-  let mut groups : Array (Name × Array Name) := #[]
-  for (moduleName, _, constant) in sorted do
-    match groups.back? with
-    | some (current, names) =>
-      if current == moduleName then
-        groups := groups.pop.push (current, names.push constant)
-      else
-        groups := groups.push (moduleName, #[constant])
-    | none => groups := groups.push (moduleName, #[constant])
-  return groups
+/-! ## Composition statements
 
-open Elab Command in
-/-- Print each definition that `reviewNames` lists, under its module. -/
-def printReview (statement : Name) : CommandElabM Unit := do
-  for (moduleName, names) in ← liftCoreM (reviewNames statement) do
-    logInfo m!"━━ module {moduleName} ━━"
-    for constant in names do
-      elabCommand (← `(#print $(mkCIdent constant)))
+A composition statement is a closed `Prop` definition about several registered
+routines. Its closure may use routine specifications and other composition
+definitions, and no other module under `Routines`. The linked images of the
+registered routines are the boundary: the digest commits to each image's name
+and to the routines of the statement registered with it, not to its
+instructions, which the checker compares with the executable. So recompiling
+leaves an approval valid, as it does for a routine's specification, and naming
+another image does not. -/
+
+/-- A registered linked image, and the symbols registered with it, sorted, each
+with its specification. -/
+abbrev Images := List (Name × List (String × Name))
+
+/-- The modules under `Routines.Composition`. A module named exactly
+`Routines.Composition` is not one, and the checker rejects it. -/
+def compositionModule (moduleName : Name) : Bool :=
+  moduleName != `Routines.Composition && (`Routines.Composition).isPrefixOf moduleName
+
+def specificationModule (moduleName : Name) : Bool :=
+  (`Routines).isPrefixOf moduleName && moduleName.getString! == "Spec"
+
+def propositionType (env : Environment) (statement : Name) : CoreM Unit := do
+  let some (.defnInfo info) := env.find? statement
+    | throwError "{statement} must be a definition"
+  unless info.type.consumeMData == .sort .zero do
+    throwError "{statement} must have type Prop and no parameters"
+  unless info.levelParams.isEmpty do
+    throwError "{statement}: unexpected universe parameters"
+  unless compositionModule (← moduleOf env statement) do
+    throwError "{statement} must be defined under Routines.Composition"
+
+/-- The encoded closure of the pending constants, and the registered images it
+reaches. -/
+partial def compositionDeclarations (env : Environment) (images : Images) (pending : List Name)
+    (seen : NameSet) (encoded : Array (Name × String)) (used : NameSet)
+    (encodings : Option Encodings := none) : CoreM (Array (Name × String) × NameSet) := do
+  match pending with
+  | [] => return (encoded, used)
+  | constant :: rest =>
+    if seen.contains constant then
+      compositionDeclarations env images rest seen encoded used encodings
+    else if images.any (·.1 == constant) then
+      compositionDeclarations env images rest (seen.insert constant) encoded (used.insert constant)
+        encodings
+    else
+      let moduleName ← moduleOf env constant
+      if (`Routines).isPrefixOf moduleName && !compositionModule moduleName &&
+          !specificationModule moduleName then
+        throwError "a composition statement depends on {constant} from routine implementation \
+          module {moduleName}; it may name only the linked images of registered routines"
+      if let some family := excludedPrefix? moduleName then
+        throwError "a composition statement depends on {constant} from {moduleName}, which is \
+          outside every approval closure ({family})"
+      let some info := env.find? constant
+        | throwError "approval dependency {constant} is missing"
+      let (stream, dependencies) ← encode constant info encodings
+      compositionDeclarations env images (dependencies ++ rest) (seen.insert constant)
+        (encoded.push (constant, stream)) used encodings
+
+/-- For each used image, the symbols that the approval binds to it: those whose
+registered specification the statement also uses. The compiler may merge an
+unrelated routine with the same machine code into an image; what it is called
+there says nothing about this statement. If the statement uses an image without
+the specification of any of its routines, the approval binds all of them. -/
+def boundSymbols (images : Images) (used covered : NameSet) : List (Name × List String) :=
+  (images.filter (used.contains ·.1)).mergeSort (fun left right => left.1.toString ≤ right.1.toString)
+    |>.map fun (image, symbols) =>
+      let specified := symbols.filter (covered.contains ·.2)
+      (image, (if specified.isEmpty then symbols else specified).map (·.1))
+
+def namesOf (encoded : Array (Name × String)) : NameSet :=
+  encoded.foldl (fun names (constant, _) => names.insert constant) {}
+
+/-- The approval digest of a composition statement. The header's tag differs
+from a routine's, so neither kind of approval can stand for the other. -/
+def computeComposition (images : Images) (symbol : String) (statement : Name)
+    (encodings : Option Encodings := none) : CoreM String := do
+  let env ← getEnv
+  propositionType env statement
+  let (encoded, used) ← compositionDeclarations env images [statement] {} #[] {} encodings
+  let toolchain ← IO.FS.readFile "lean-toolchain"
+  let manifest ← IO.FS.readFile "lake-manifest.json"
+  let boundary := boundSymbols images used (namesOf encoded)
+  let header := do
+    atom "riscfree-composition-approval-v1"
+    atom symbol
+    name statement
+    atom toolchain
+    atom manifest
+    sequence (fun (image, symbols) => name image *> sequence atom symbols) boundary
+    number encoded.size
+  let .ok ((), (header, _)) := header.run ("", {})
+    | throwError "cannot encode approval header"
+  let ordered := encoded.qsort (fun left right => left.1.lt right.1)
+  let input := ordered.foldl (fun stream (_, bytes) => stream ++ bytes) header
+  return (← sha256 input).trimAscii.toString
+
+/-- Whether Lean generated `constant` with a declaration that it belongs to: a
+constructor, recursor, projection or `match` eliminator, or an unnamed proof.
+Each is determined by a declaration that is shown, or is a proof. -/
+def generated (env : Environment) (constant : Name) (hasSource : Bool) : Bool :=
+  isAuxRecursor env constant || isSparseCasesOn env constant || isNoConfusion env constant || env.isProjectionFn constant ||
+    Meta.isMatcherCore env constant ||
+    match env.find? constant with
+    | some (.ctorInfo _) | some (.recInfo _) => true
+    | some (.thmInfo _) => !hasSource
+    | _ => false
+
+/-- A theorem in a composition module would state something that nobody is asked
+to approve. Those modules hold definitions only: state a guarantee as a `Prop`
+definition, register it, and keep proofs elsewhere. -/
+def rejectStatedTheorems : CoreM Unit := do
+  let env ← getEnv
+  for (moduleName, data) in env.header.moduleNames.zip env.header.moduleData do
+    if compositionModule moduleName then
+      for constant in data.constants do
+        -- The fields of a structure in `Prop` are theorems too, and part of its definition.
+        if constant matches .thmInfo _ && !env.isProjectionFn constant.name &&
+            (← findDeclarationRangesCore? constant.name).isSome then
+          throwError "{moduleName} states the theorem {constant.name}; a composition module holds \
+            definitions only. Register what it guarantees as a `Prop` definition, or move it"
+
+/-- Whether a type is `Prop`, possibly after arguments. -/
+def propositional (type : Expr) : CoreM Bool :=
+  -- Lean's limit on work is for one declaration here, not for all of them.
+  withCurrHeartbeats <| Meta.MetaM.run' <| Meta.forallTelescopeReducing type fun _ result => do
+    return (← Meta.whnf result) == .sort .zero
+
+/-- The propositions, with or without parameters, that the composition modules
+define and no registered statement uses: statements that nobody would be asked to
+approve. Private, opaque and inductive ones count too. A definition with
+parameters is a helper exactly when a registered statement uses it. -/
+def uncoveredStatements (images : Images) (statements : List Name)
+    (encodings : Option Encodings := none) : CoreM (Array Name) := do
+  let env ← getEnv
+  let (encoded, _) ← compositionDeclarations env images statements {} #[] {} encodings
+  let covered := namesOf encoded
+  let mut uncovered := #[]
+  for (moduleName, data) in env.header.moduleNames.zip env.header.moduleData do
+    if compositionModule moduleName then
+      for constant in data.constants do
+        if constant matches .thmInfo _ || covered.contains constant.name then continue
+        let hasSource := (← findDeclarationRangesCore? constant.name).isSome
+        if generated env constant.name hasSource then continue
+        -- Auxiliary forms of a covered declaration, such as its `below`.
+        if !hasSource && covered.contains constant.name.getPrefix then continue
+        if ← propositional constant.type then
+          uncovered := uncovered.push constant.name
+  return uncovered.qsort Name.lt
+
+/-- The expressions that make up a declaration's meaning. -/
+def meaning (env : Environment) (info : ConstantInfo) : Array Expr :=
+  let constructors := match info with
+    | .inductInfo value => value.ctors.toArray.filterMap fun constructor =>
+        (env.find? constructor).map (·.type)
+    | _ => #[]
+  let value := match info with
+    | .defnInfo value => #[value.value]
+    | .opaqueInfo value => #[value.value]
+    | _ => #[]
+  #[info.type] ++ value ++ constructors
+
+/-! ## Compositions that are not registered yet -/
+
+/-- Every linked image of the project's routine modules, without symbols: the
+boundary to assume while no registry can be read. -/
+def provisionalImages : CoreM Images := do
+  let env ← getEnv
+  let mut images := []
+  for (moduleName, data) in env.header.moduleNames.zip env.header.moduleData do
+    if (`Routines).isPrefixOf moduleName && !compositionModule moduleName &&
+        !specificationModule moduleName then
+      for constant in data.constants do
+        if constant matches .defnInfo _ && constant.type.isConstOf ``Riscfree.RV32.ExecutableImage then
+          images := (constant.name, []) :: images
+  return images
+
+/-- The statements that a composition module offers for registration: its closed
+propositions that no other of its definitions uses. -/
+def candidateStatements (moduleName : Name) : CoreM (List Name) := do
+  let env ← getEnv
+  let some index := env.getModuleIdx? moduleName | throwError "module {moduleName} is not imported"
+  let definitions := env.header.moduleData[index.toNat]!.constants.filter fun constant =>
+    constant matches .defnInfo _ || constant matches .inductInfo _
+  let used := definitions.foldl (fun names constant =>
+    (meaning env constant).foldl (fun names part => part.getUsedConstants.foldl
+      (fun names name => if name == constant.name then names else names.insert name) names) names)
+    ({} : NameSet)
+  return (definitions.filter fun constant => constant matches .defnInfo _ &&
+    constant.type.consumeMData == .sort .zero && !used.contains constant.name).toList.map (·.name)
+
+/-- Check that the closure of every proposition a composition module defines
+could be approved, without needing a registry. -/
+def checkCompositionClosures (moduleName : Name) (encodings : Option Encodings := none) :
+    CoreM Unit := do
+  let env ← getEnv
+  let some index := env.getModuleIdx? moduleName | throwError "module {moduleName} is not imported"
+  unless compositionModule moduleName do
+    throwError "{moduleName}: put composition statements in a module under Routines.Composition"
+  rejectStatedTheorems
+  let mut statements := []
+  for constant in env.header.moduleData[index.toNat]!.constants do
+    let hasSource := (← findDeclarationRangesCore? constant.name).isSome
+    if !(constant matches .thmInfo _) && !generated env constant.name hasSource then
+      if ← propositional constant.type then statements := constant.name :: statements
+  discard (compositionDeclarations env (← provisionalImages) statements {} #[] {} encodings)
 
 end StatementDigest

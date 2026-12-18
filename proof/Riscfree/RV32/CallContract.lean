@@ -30,10 +30,7 @@ not only per byte: a word whose bytes are individually mapped can still span
 two PMA regions. An empty range needs no mapping. -/
 def ByteRange.Accessible (range : ByteRange) (machine : Machine) : Prop :=
   ∀ address width, width ∈ [1, 2, 4] → address % width = 0 → range.contains address width →
-    ∃ regions region,
-      Sail.readReg Register.pma_regions machine = .ok regions machine ∧
-      matching_pma regions (.Physaddr (BitVec.ofNat 34 address)) width = some region ∧
-      region.attributes.readable = true ∧ region.attributes.writable = true
+    ReadWriteMapped machine (BitVec.ofNat 34 address) width
 
 structure ConstantData where
   address : Nat
@@ -93,7 +90,7 @@ describes the abstract inputs the reviewer intends to support. -/
 structure Behavior (Arguments Input : Type) where
   stackBudget : Nat
   domain : Input → Prop
-  regions : Arguments → List CallerRegion
+  regions : Arguments → Input → List CallerRegion
   bind : Machine → Arguments → Input → Prop
   post : Arguments → Input → Machine → Machine → Prop
 
@@ -138,14 +135,14 @@ def Admissible {Arguments Input : Type} (behavior : Behavior Arguments Input)
     (image : ExecutableImage) (stackBytes : Nat) (args : Arguments) (input : Input)
     (resume sp : BitVec 32) (machine : Machine) : Prop :=
   behavior.domain input ∧ behavior.bind machine args input ∧
-    MachineEntry image resume sp stackBytes (behavior.regions args) machine
+    MachineEntry image resume sp stackBytes (behavior.regions args input) machine
 
 def CorrectCall {Arguments Input : Type} (behavior : Behavior Arguments Input)
     (image : ExecutableImage) (stackBytes : Nat) : Prop :=
   ∀ args input resume sp machine, Admissible behavior image stackBytes args input resume sp machine →
     ∃ count final,
       CallResult (image.program.images image.entry) (StackRange.below sp stackBytes)
-        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args))
+        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args input))
         resume count machine final ∧ behavior.post args input machine final
 
 def CoversDomain {Arguments Input : Type} (behavior : Behavior Arguments Input)
@@ -244,7 +241,7 @@ theorem VerifiedCall.forBudget {Arguments Input : Type} {behavior : Behavior Arg
     (admissible : Admissible behavior image behavior.stackBudget args input resume sp machine) :
     stackBytes ≤ behavior.stackBudget ∧ ∃ count final,
       CallResult (image.program.images image.entry) (StackRange.below sp stackBytes)
-        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args))
+        (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args input))
         resume count machine final ∧ behavior.post args input machine final :=
   ⟨verified.budget, verified.correct args input resume sp machine (admissible.shrink verified.budget)⟩
 

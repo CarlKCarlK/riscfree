@@ -101,7 +101,7 @@ theorem CorrectCall.observed {Arguments Input : Type} {behavior : Behavior Argum
     (admissible : Admissible behavior image stackBytes args input resume sp entry)
     (observed : FirstReturn resume count entry final) :
     CallResult (image.program.images image.entry) (StackRange.below sp stackBytes)
-      (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args))
+      (callPolicy image (StackRange.below sp stackBytes) (behavior.regions args input))
       resume count entry final ∧
     behavior.post args input entry final := by
   obtain ⟨certifiedCount, certified, result, post⟩ := correct args input resume sp entry admissible

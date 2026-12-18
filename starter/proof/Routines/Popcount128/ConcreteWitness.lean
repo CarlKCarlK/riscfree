@@ -19,7 +19,7 @@ def initial (image : ExecutableImage) (words : BitVec 32 → BitVec 32)
 theorem admissible (image : ExecutableImage) (words : BitVec 32 → BitVec 32)
     (extraMemory : List MemoryBlock := [])
     (layout : (initial image words extraMemory).Layout Spec.stackBudget
-      (Spec.regions ⟨inputPointer, words⟩)) :
+      (Spec.regions ⟨inputPointer, words⟩ (inputBits words inputPointer))) :
     Admissible Spec image Spec.stackBudget ⟨inputPointer, words⟩ (inputBits words inputPointer)
       (initial image words extraMemory).resume (initial image words extraMemory).stackTop
       (initial image words extraMemory).machine := by

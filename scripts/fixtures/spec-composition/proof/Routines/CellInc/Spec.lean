@@ -18,7 +18,7 @@ structure Arguments where
 def Spec : Behavior Arguments (BitVec 32) where
   stackBudget := 32
   domain := fun value => value.toNat < 2 ^ 32 - 1
-  regions := fun args => cellRegions args.ptr true true
+  regions := fun args _ => cellRegions args.ptr true true
   bind := fun machine args value =>
     machine.regs.get? Register.x10 = some args.ptr ∧
     CellPtrValid args.ptr ∧

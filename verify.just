@@ -27,28 +27,19 @@ axiom-audit: build-proofs
     lake env lean --run "{{verify-scripts}}/AxiomAudit.lean" "${dependency_modules[@]}"
 
 # Optional: replay every proof module through Lean's kernel with leanchecker's replay. Not part of `prove`.
-# Each replay reports 6–7 GB resident, but that is mostly the memory-mapped Sail `.olean` files, which
-# all jobs share. With 16 jobs, physical memory in use peaked 17 GiB above idle, with no swapping.
-# For riscfree on a 32-thread machine, 16 jobs was the fastest of 12, 16, 24, and 32.
-# `auto` runs as many as memory allows (about 1.2 GiB each beyond a 4 GiB
-# reserve), at most one per processor and at most 16; a number overrides it.
+# `auto` runs as many replays as memory allows, at most 8; a number overrides it.
+# Each process replays a few modules in turn, each into a fresh environment of
+# its own imports. Importing takes longer than replaying for most modules, and is
+# quicker in a process that has imported before.
 [doc("Replay every proof module through Lean's kernel")]
-kernel-check jobs="auto":
+kernel-check jobs="auto" batch="4":
     #!/usr/bin/env bash
     set -euo pipefail
     just build-proofs
-    jobs="{{ jobs }}"
-    if [[ "$jobs" == auto ]]; then
-        available=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
-        # In a container, /proc/meminfo shows the host; a memory limit is in the cgroup.
-        limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
-        if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit / 1073741824 < available )); then
-            available=$(( limit / 1073741824 ))
-        fi
-        jobs=$(( (available - 4) * 10 / 12 ))
-        (( jobs > $(nproc) )) && jobs=$(nproc)
-        (( jobs > 16 )) && jobs=16
-        (( jobs < 1 )) && jobs=1
+    jobs=$(python3 -B "{{verify-scripts}}/job_limit.py" {{quote(jobs)}} 8)
+    if [[ ! {{quote(batch)}} =~ ^[1-9][0-9]*$ ]]; then
+        echo "kernel-check: expected a positive batch size, got {{quote(batch)}}" >&2
+        exit 2
     fi
     echo "kernel-check: $jobs parallel replays" >&2
     modules=$(just proof-targets |
@@ -63,14 +54,43 @@ kernel-check jobs="auto":
     results=$(mktemp -d)
     trap 'rm -r -- "$results"' EXIT
     status=0
-    { printf '%s\n' {{ slowest-replays }}; printf '%s\n' "$modules"; } | \
-        awk 'NF && !seen[$0]++' | \
-        xargs -P "$jobs" -I {} sh -c '/usr/bin/time -o "$2/$1.time" -f "replayed $1 in %e s, peak %M KB" lake env lean --run "{{verify-scripts}}/KernelCheck.lean" "$1" > /dev/null' sh {} "$results" ||
-        status=$?
-    # Each replay writes its own result: parallel replays writing one stream
-    # interleave and can lose lines, which made the count unreliable.
-    cat "$results"/*.time
-    echo "kernel-check: $(find "$results" -name '*.time' | wc -l) modules replayed" >&2
+    # One line for each process: a slow module alone, or a batch of the others.
+    # The slow modules may be all there are: `grep` then selects nothing, which
+    # is no error, and `xargs -r` starts no empty batch.
+    { printf '%s\n' {{ slowest-replays }}
+      { grep -Fxv -f <(printf '%s\n' {{ slowest-replays }}) <<< "$modules" || (( $? == 1 )); } |
+          xargs -r -n {{quote(batch)}} echo
+    } | lake env xargs -r -P "$jobs" -L 1 sh -c '
+        results=$1 script=$2
+        shift 2
+        printf "%s\n" "$@" > "$results/$1.modules"
+        /usr/bin/time -o "$results/$1.time" -f "peak %M KB" \
+            lean --run "$script" "$@" > "$results/$1.log" 2>&1
+    ' sh "$results" "{{verify-scripts}}/KernelCheck.lean" || status=$?
+    # Each process writes its own files: several writing one stream interleave
+    # and can lose lines, which made the count unreliable.
+    for log in "$results"/*.log; do
+        peak=$(tail -n 1 "${log%.log}.time" 2> /dev/null || echo 'peak unknown')
+        sed -n "s/^replayed .*/&, $peak/p" "$log"
+    done
+    # For each process that failed: how it ended, the modules it did not report
+    # replayed (output lost when a process is killed), and what it printed other
+    # than progress.
+    for time in "$results"/*.time; do
+        ended=$(grep -m 1 '^Command ' "$time") || continue
+        log=${time%.time}.log
+        unfinished=$(sed -n 's/^replayed \([^ ]*\) in .*/\1/p' "$log" | grep -Fxv -f - "${time%.time}.modules" |
+            tr '\n' ' ') || true
+        printf 'kernel-check: a replay failed (%s), with these modules not replayed: %s\n' \
+            "$ended" "${unfinished:-none}" >&2
+        grep -v '^replay\(ing\|ed\) ' "$log" | tail -n 20 | sed 's/^/    /' >&2 || true
+    done
+    replayed=$(sed -n 's/^replayed \([^ ]*\) in .*/\1/p' "$results"/*.log | sort)
+    echo "kernel-check: $(grep -c . <<< "$replayed") modules replayed" >&2
+    if [[ "$status" == 0 && "$replayed" != "$(sort <<< "$modules")" ]]; then
+        echo "kernel-check: the replayed modules are not exactly the proof build's" >&2
+        status=1
+    fi
     exit "$status"
 
 # The starter may have been cloned after the container's entry point ran.
@@ -126,7 +146,9 @@ axiom-paths-for *arguments:
         fi
     done
     if (( ${#targets[@]} )); then
-        lake build --rehash "${targets[@]}"
+        # The proofs are built before this runs, and other checks may be reading
+        # them. So check every artifact again, and fail rather than rebuild one.
+        bash "{{verify-scripts}}/lake_rehash.sh" --no-build "${targets[@]}"
     fi
     lake env lean --run "{{verify-scripts}}/AxiomPaths.lean" "$@"
 
@@ -136,7 +158,8 @@ axiom-paths-for *arguments:
 build-proofs *targets: fetch-proof-deps
     #!/usr/bin/env bash
     set -euo pipefail
-    mathlib_ready() { lake -q build --rehash --no-build +Mathlib > /dev/null 2>&1; }
+    rehash() { bash "{{verify-scripts}}/lake_rehash.sh" "$@"; }
+    mathlib_ready() { rehash -q --no-build +Mathlib > /dev/null 2>&1; }
     # The completeness check rehashes all of Mathlib (about 4 s), and so does the
     # `lake build --rehash` below. After one check passes, the marker records the
     # pins it passed for, and the check is skipped while they and Mathlib's root
@@ -161,7 +184,7 @@ build-proofs *targets: fetch-proof-deps
             fi
             echo "Mathlib cache download or completeness check failed (attempt $attempt)" >&2
             if [[ "$attempt" == 3 ]]; then
-                lake -q build --rehash --no-build +Mathlib
+                rehash -q --no-build +Mathlib
                 exit 1
             fi
         done
@@ -171,4 +194,4 @@ build-proofs *targets: fetch-proof-deps
     mapfile -t targets <<< "$targets"
     # Use explicit module targets as well as the package's default build.
     # Lake must resolve and validate each artifact the checkers will read.
-    lake build --rehash @ "${targets[@]}" "$@"
+    rehash @ "${targets[@]}" "$@"

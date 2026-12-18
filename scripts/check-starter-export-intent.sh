@@ -87,7 +87,7 @@ rustc --edition=2024 --target=riscv32im-unknown-none-elf --crate-type=lib \
     --emit=obj="$scratch/reachable.o" "$scratch/reachable.rs"
 link reachable reachable
 
-lake build --rehash +Routines
+bash infrastructure/scripts/lake_rehash.sh +Routines
 {
     printf 'import Routines\n'
     cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean

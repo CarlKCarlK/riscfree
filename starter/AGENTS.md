@@ -31,6 +31,11 @@ operations on your own current work (`git status`, `git diff`,
 
 ## Where commands run
 
+Before elaborating untrusted build inputs, use an isolated environment with
+no secrets or network access and keep the trusted verification inputs
+read-only. The source audit, axiom audit and kernel replay have separate
+roles. See [Build-time code and isolation](docs/assurance.md#build-time-code-and-isolation).
+
 Run `just` commands where the pinned tools are: inside the starter's
 container (a Dev Container or Codespace terminal, or
 `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/carlkcarlk/riscfree-starter:<version> just <command>`
@@ -57,14 +62,22 @@ Keep them apart, in what you run and in what you report:
 | Shared specification definitions (multi-routine, optional) | `proof/Riscfree/Spec/<Topic>.lean` |
 | The instruction table and its decoding theorem | `proof/Routines/<Name>/Code.lean`, drafted by `just draft-table` |
 | The statement to be reviewed | `proof/Routines/<Name>/Spec.lean` |
-| Specification composition theorems (multi-routine, optional) | `proof/Routines/Composition/<Topic>.lean` |
+| Contracts of operations that work together, without proofs (multi-routine, optional) | `proof/Routines/Composition/<Topic>.lean` |
 | The proof | `proof/Routines/<Name>.lean` |
 | Input coverage and domain satisfiability | `proof/Routines/<Name>/` (existing examples use `Nonvacuity.lean`) |
 | The registry entry | `proof/Routines.lean` |
 
 Add the routine's cases to `tests/integration.rs` and call them from
 `run`. Native tests and the QEMU harness call the same Rust library.
-Use a stable export name for each verified entry. Review the draft with
+Use a stable export name for each verified entry.
+
+Keep the specification natural and state each necessary fact once across its
+transitive dependencies. Cover every valid Rust input under the documented
+machine and calling convention. Prefer a longer proof over any loss of
+coverage, invariant restoration or resources needed by the next operation.
+Use a shared representation across element layouts. Derive memory frames
+from the grants and verified stack budget when those facts suffice.
+Review the draft with
 the [specification review checklist](docs/proof-guide.md#specification-review).
 
 Import `Riscfree.RV32.Instructions` and reuse the step lemmas listed in
@@ -127,22 +140,36 @@ implementation is already verified and stop. Reuse the existing proof.
    `lake build Routines.<Name>.Code`.
 5. **Write the statement** as a `Behavior Arguments Input` in `Spec.lean`.
    State the abstract input domain, ABI and memory binding, caller memory
-   roles, output and memory effects, and stack budget. Put definitions shared
-   by multiple routines' specifications in `proof/Riscfree/Spec/<Topic>.lean`,
-   and put spec-to-spec composition theorems in
-   `proof/Routines/Composition/<Topic>.lean` (proving that prior postconditions
-   establish subsequent preconditions rather than re-assuming them). The shared
-   `MachineEntry` and `CallResult` govern execution for the concrete image.
+   roles, output and memory effects, and stack budget. Let regions refer to
+   the abstract input for lengths and capacities. Put definitions shared
+   by multiple routines' specifications in `proof/Riscfree/Spec/<Topic>.lean`.
+   For a data structure, use one abstract model and representation and one
+   `Behavior` per operation, parameterized by the real layout or ABI differences.
+   Register joint coverage and transition closure in
+   `proof/Routines/Composition/<Topic>.lean`. Use `Invocation.Admissible` and
+   `Invocation.Certified` directly. Every valid abstract input must have a single
+   machine with the linked images and resources together. Every certified
+   transition must restore the invariant and support the next operation once
+   the caller supplies its own call resources. Keep both obligations mandatory.
+   Define the domain without witnesses or history. Derive sequences, resource
+   reuse and lifecycles in the proof layer.
+   See [Composing across abstraction boundaries](docs/proof-architecture.md#composing-across-abstraction-boundaries).
+   The shared `MachineEntry` and `CallResult` govern execution for the concrete image.
 6. **Check specs and stop for review.** Run `just check-specs` to audit and
-   typecheck specifications, shared definitions, and composition theorems
+   typecheck specifications, shared definitions, and composition statements
    independently of machine-code proofs (this works even after replacing Rust
    code and before reconciling obsolete registrations or approvals). Show the
    person the output of
-   `just review-statement <symbol> proof/Routines/<Name>/Spec.lean` (plus any
-   composition theorem types).
+   `just review-statement <symbol> proof/Routines/<Name>/Spec.lean` (plus the
+   contracts, if any). Register each composition statement, a `Prop`
+   definition, with its theorem in `Routines.compositions`. It needs a person's
+   approval under its registered name, as a routine's specification does.
    A buildable registry entry allows `just review-statement <symbol>` and
    `just approve-statement <symbol>`. For an unregistered specification,
    the person passes its file path or Lean module name after the symbol.
+   For a composition, the person uses `just approve-statement <name>` after
+   registration. A shared routine behavior can serve several symbols, each
+   with its own certificate and approval.
    You may work on the proof while review is pending.
 7. **Prove** `VerifiedCall Spec linkedImage stackBytes` by composing actual
    Sail steps. Keep code, helper and constant data addresses tied to the
@@ -166,12 +193,16 @@ All of the following, with no change to the preserved files:
     axioms, `unsafe`, `#exit`, or elaboration-time code;
   - every declaration uses only Lean's three standard axioms (`propext`,
     `Classical.choice`, `Quot.sound`) and the 69 listed Sail extern stubs;
-  - each routine's executed instructions reach only `propext`, `Quot.sound`,
+  - each routine's executed instructions, its proof and its image's decoding
+    proof reach only `propext`, `Quot.sound`,
     `Classical.choice`, `load_reservation`, `match_reservation`,
     `plat_term_write`, and `sys_enable_experimental_extensions`;
   - each correctness theorem proves exactly its registered statement, and the
     statement (with every definition of this project it uses) has the
     approved digest;
+  - each registered composition statement is proved by exactly its theorem and
+    has the approved digest, its proof reaches only the axioms listed above, and
+    no composition statement is unregistered;
   - the certificate includes an inhabited domain and typed input coverage;
   - every stable-name export and every linked global function from the
     compiled library is registered, and at

@@ -269,10 +269,14 @@ jobs:
       # The export reuses riscfree's Lake packages and shared-module artifacts,
       # copied rather than linked so the saved caches stay riscfree's own.
       # Lake's traces decide what is reused; the starter's own modules build.
-      - name: Verify the exported starter with riscfree's build artifacts
+      - name: Seed a standalone starter export with riscfree's build artifacts
         run: |
           just export-starter "$RUNNER_TEMP/starter"
           python3 scripts/seed_starter_artifacts.py "$RUNNER_TEMP/starter"
+      - name: Run checker and parallel orchestration regressions
+        run: just starter-checker-regressions "$RUNNER_TEMP/starter"
+      - name: Verify the exported starter
+        run: |
           cd "$RUNNER_TEMP/starter"
           /usr/bin/time -v just verify
       - name: Check which Rust exports require verification

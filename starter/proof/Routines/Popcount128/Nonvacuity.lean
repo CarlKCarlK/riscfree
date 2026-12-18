@@ -70,8 +70,8 @@ theorem entry (stackBytes : Nat) (smallStack : stackBytes ≤ 0x1000) (w0 w1 w2 
       revert low high
       decide
     · decide
-    · change stackBytes ≤ 0x5000
-      omega
+    · change StackFits stackBytes 0x5000
+      exact .inr (by omega)
     · rintro address ⟨image, member, low, _⟩ ⟨_, _, above⟩
       simp only [Program.images, linkedImage, program, List.map_nil, List.mem_singleton] at member
       subst member

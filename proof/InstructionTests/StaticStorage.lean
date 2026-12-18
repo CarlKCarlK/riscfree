@@ -67,7 +67,7 @@ def cellRegions (args : Arguments) : List CallerRegion :=
 def Spec : Behavior Arguments (BitVec 32 × BitVec 32) where
   stackBudget := 0
   domain := fun _ => True
-  regions := cellRegions
+  regions args _ := cellRegions args
   bind := fun machine args input =>
     machine.regs.get? Register.x10 = some args.ptr ∧
     machine.regs.get? Register.x11 = some input.2 ∧
@@ -104,7 +104,7 @@ private theorem spWithinSync {base sp : BitVec 32} {frame : Machine}
 
 private theorem correct : CorrectCall Spec staticImage 0 := by
   intro args input resume sp machine ⟨_, ⟨hA0, hA1, hAlign, hWord⟩, mEntry⟩
-  have hRegMem : (⟨⟨args.ptr.toNat, 4⟩, true, true, true⟩ : CallerRegion) ∈ Spec.regions args :=
+  have hRegMem : (⟨⟨args.ptr.toNat, 4⟩, true, true, true⟩ : CallerRegion) ∈ Spec.regions args input :=
     List.mem_singleton_self _
   have hAcc : (⟨args.ptr.toNat, 4⟩ : ByteRange).Accessible machine :=
     (mEntry.allocations _ hRegMem rfl).2
@@ -118,7 +118,7 @@ private theorem correct : CorrectCall Spec staticImage 0 := by
   have hDisjText : textRange.disjoint ⟨args.ptr.toNat, 4⟩ :=
     (mEntry.allocations _ hRegMem rfl).1 textRange (by simp [staticImage])
   let stack := StackRange.below sp 0
-  let policy := callPolicy staticImage stack (Spec.regions args)
+  let policy := callPolicy staticImage stack (Spec.regions args input)
   have hPolicyRead : policy.read args.ptr.toNat 4 := by
     refine ⟨by decide, Or.inl fun byte hLo hHi => Or.inr ⟨_, hRegMem, rfl, ?_⟩⟩
     exact ⟨by decide, hLo, by dsimp; omega⟩
@@ -259,7 +259,7 @@ theorem dataWitnessValid (input : BitVec 32 × BitVec 32) : (dataWitness input).
 theorem dataWitnessAdmissible (input : BitVec 32 × BitVec 32) :
     Admissible Spec staticImage 0 ⟨0x80002010#32⟩ input 0x2000#32 0x5000#32
       (dataWitness input).machine := by
-  have hLayout : (dataWitness input).Layout 0 (Spec.regions ⟨0x80002010#32⟩) := by
+  have hLayout : (dataWitness input).Layout 0 (Spec.regions ⟨0x80002010#32⟩ input) := by
     refine .ofParts (dataWitnessValid input) dataWitnessImageChecks ⟨?_, ?_, ?_, ?_, ?_⟩
     · intro r hR; simp [Spec, cellRegions] at hR; subst hR; decide
     · intro r hR; simp [Spec, cellRegions] at hR; subst hR; simp [ByteRange.disjoint, dataWitness]
@@ -293,7 +293,7 @@ theorem bssWitnessValid (input : BitVec 32 × BitVec 32) : (bssWitness input).va
 theorem bssWitnessAdmissible (input : BitVec 32 × BitVec 32) :
     Admissible Spec staticImage 0 ⟨0x80002090#32⟩ input 0x2000#32 0x5000#32
       (bssWitness input).machine := by
-  have hLayout : (bssWitness input).Layout 0 (Spec.regions ⟨0x80002090#32⟩) := by
+  have hLayout : (bssWitness input).Layout 0 (Spec.regions ⟨0x80002090#32⟩ input) := by
     refine .ofParts (bssWitnessValid input) dataWitnessImageChecks ⟨?_, ?_, ?_, ?_, ?_⟩
     · intro r hR; simp [Spec, cellRegions] at hR; subst hR; decide
     · intro r hR; simp [Spec, cellRegions] at hR; subst hR; simp [ByteRange.disjoint, bssWitness]
@@ -362,12 +362,12 @@ theorem rejectsStackInWritableStatic (resume : BitVec 32) (machine : Machine) :
     ¬ writableStaticRange.disjoint ⟨(0x80002040#32).toNat - 64, 64⟩) apart
 
 theorem rejectsUnrelatedStaticWrite :
-    ¬ (callPolicy staticImage (StackRange.below 0x5000#32 64) (Spec.regions ⟨0x80002010#32⟩)).write
+    ¬ (callPolicy staticImage (StackRange.below 0x5000#32 64) (cellRegions ⟨0x80002010#32⟩)).write
       0x80002020 4 := by
   rintro ⟨_, onStack | ⟨region, member, _, inside⟩⟩
   · exact (by unfold StackRange.below StackRange.contains; decide :
       ¬ (StackRange.below 0x5000#32 64).contains 0x80002020 4) onStack
-  · simp [Spec, cellRegions] at member
+  · simp [cellRegions] at member
     subst region
     exact (by unfold ByteRange.contains; decide :
       ¬ (⟨(0x80002010#32).toNat, 4⟩ : ByteRange).contains 0x80002020 4) inside

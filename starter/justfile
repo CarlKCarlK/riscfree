@@ -102,6 +102,10 @@ statement name:
 review-statement symbol name="":
     @python3 -B infrastructure/scripts/review_statement.py review {{quote(symbol)}} {{quote(name)}}
 
+[doc("Write a review for every registered statement without approving it")]
+review-all directory jobs="auto":
+    @python3 -B infrastructure/scripts/review_statement.py review-all {{quote(directory)}} {{quote(jobs)}}
+
 [doc("Compute the approval digest without writing an approval")]
 statement-digest symbol name="":
     @python3 -B infrastructure/scripts/review_statement.py digest {{quote(symbol)}} {{quote(name)}}

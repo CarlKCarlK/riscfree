@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from the starter root. Keep diagnostics for each stage, even on success.
 set -euo pipefail
+source infrastructure/scripts/routine_jobs.sh
 
 scope=$1
 mode=$2
@@ -58,9 +59,13 @@ show_failure() {
     if [[ "$mode" == verbose ]]; then
         cat "$logs/$log.log" >&2
     elif [[ "$log" == routine-checks ]]; then
-        sed -e '/: rejected as expected$/d' \
-            -e '/^self-test: .* is accepted$/d' \
-            -e '/^self-test: .* resolves to its target$/d' "$logs/$log.log" | tail -n 18 >&2
+        # Several processes may have failed, each for a reason of its own.
+        local failed
+        while read -r failed; do
+            sed -e '/: rejected as expected$/d' \
+                -e '/^self-test: .* is accepted$/d' \
+                -e '/^self-test: .* resolves to its target$/d' "$failed" | tail -n 18 >&2
+        done < "$logs/failed-checks"
     else
         tail -n 18 "$logs/$log.log" >&2
     fi
@@ -108,14 +113,16 @@ report_routine_stage() {
     fi
 }
 
-check_routines() {
+# Start the statement checks beside the linked-code checks. See `routine_jobs.sh`.
+start_routine_checks() {
     local -a paths
-    # This function runs in a tested command. Chain the pipeline explicitly.
-    mapfile -t paths < "$logs/harness-paths" &&
-        { printf 'import Routines\n' &&
-          cat infrastructure/scripts/StatementDigest.lean infrastructure/scripts/RoutineChecks.lean &&
-          printf '#eval RoutineChecks.run "%s" "%s" "%s"\n' "${paths[1]}" "${paths[0]}" "$logs"
-        } | lake env lean -DwarningAsError=true --stdin
+    mapfile -t paths < "$logs/harness-paths"
+    wait_for_room "$jobs" 1
+    lean_checks "RoutineChecks.runStatements \"$logs\"" > "$logs/statement-checks.log" 2>&1 &
+    statement_job=$!
+    started 1 "$statement_job"
+    wait_for_room "$jobs" "$linked_jobs"
+    start_linked_jobs "$logs" "${paths[1]}" "${paths[0]}" "$linked_jobs"
 }
 
 check_axiom_paths() {
@@ -123,7 +130,8 @@ check_axiom_paths() {
     if [[ "$mode" == quiet ]]; then
         flags+=(--restricted-only)
     fi
-    mapfile -t arguments < "$logs/axiom-path-arguments" &&
+    lean_checks "RoutineChecks.writeAxiomPathArguments \"$logs\"" &&
+        mapfile -t arguments < "$logs/axiom-path-arguments" &&
         just axiom-paths-for "${flags[@]}" "${arguments[@]}"
 }
 
@@ -152,14 +160,24 @@ wait "$harness_job" || harness_status=$?
 report_stage harness "RV32IM harness build" "$harness_status"
 if (( build_status != 0 )); then exit "$build_status"; fi
 
-# The declaration audit is independent of the linked-code checks. The build
-# stage above built its modules, so do not start a second, concurrent build.
+# These checks only read what the build stage above made, and none needs the
+# result of another, so they run together. No Lake build may write an `.olean`
+# while they read: `axiom-paths-for` checks its modules with `--no-build`.
+# Three processes run beside the linked-code checks. No more Lean processes run
+# at once than `jobs`: with fewer than four, the checks take turns.
+jobs=$(python3 -B infrastructure/scripts/job_limit.py "${RISCFREE_JOBS:-auto}" 8)
+linked_jobs=$(( jobs > 4 ? jobs - 3 : 1 ))
 timed "$logs/axiom-audit.elapsed" just --no-deps axiom-audit > "$logs/axiom-audit.log" 2>&1 &
 audit_job=$!
+started 1 "$audit_job"
+wait_for_room "$jobs" 1
+timed "$logs/axiom-paths.elapsed" check_axiom_paths > "$logs/axiom-paths.log" 2>&1 &
+axiom_path_job=$!
+started 1 "$axiom_path_job"
 routine_status=$harness_status
 if (( harness_status == 0 )); then
-    timed "$logs/routine-checks.elapsed" check_routines > "$logs/routine-checks.log" 2>&1 ||
-        routine_status=$?
+    start_routine_checks
+    finish_routine_checks "$logs" "$statement_job" || routine_status=$?
     routine_failure_reported=0
     report_routine_stage statements "Statement approval"
     report_routine_stage linked-bytes "Linked-byte verification"
@@ -170,19 +188,17 @@ if (( harness_status == 0 )); then
         show_failure routine-checks
     else
         # Lean can fail during import or elaboration before a check starts.
-        report_stage routine-checks "Routine checker" "$routine_status"
+        report_time FAIL "Routine checker" 0 " (exit $routine_status). Log: $logs/routine-checks.log" >&2
+        show_failure routine-checks
     fi
 fi
-# Wait for the declaration audit before `check_axiom_paths` invokes
-# `lake build --rehash`, so no Lake build runs while `audit_job` reads `.olean`s.
 audit_status=0
 wait "$audit_job" || audit_status=$?
 report_stage axiom-audit "Declaration axiom audit" "$audit_status"
-if (( routine_status == 0 )); then
-    run_stage axiom-paths "Executed-instruction axiom audit" check_axiom_paths ||
-        routine_status=$?
-fi
-if (( routine_status != 0 || audit_status != 0 )); then exit 1; fi
+axiom_path_status=0
+wait "$axiom_path_job" || axiom_path_status=$?
+report_stage axiom-paths "Executed-instruction axiom audit" "$axiom_path_status"
+if (( routine_status != 0 || audit_status != 0 || axiom_path_status != 0 )); then exit 1; fi
 
 mapfile -t counterexamples < "$logs/counterexamples"
 for symbol in "${counterexamples[@]}"; do

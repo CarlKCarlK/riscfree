@@ -51,7 +51,7 @@ def callerRegions (args : Arguments) : List CallerRegion :=
 def Spec : Behavior Arguments (BitVec 128) where
   stackBudget := stackBudget
   domain := fun _ => True
-  regions := callerRegions
+  regions args _ := callerRegions args
   bind := fun machine args bits =>
     machine.regs.get? Register.x10 = some args.pointer ∧
     InputWords machine args.pointer args.words ∧
